@@ -312,8 +312,8 @@ function buildShot(
       shooter_association_confidence: shooterMotion.shooterAssociationConfidence,
       motion_events: motionEvents,
       crossing_frame: null,
-      outcome_basis: flight ? "Release estimated from ball departure · choose the visible outcome in Review this outcome"
-        : "Browser motion window · choose the visible outcome in Review this outcome",
+      outcome_basis: flight ? "Release estimated from ball departure · inspect the video around release"
+        : "Browser motion window · inspect the video around release",
       shot_type: shotMode === "jump_shot" ? "unknown" : "free_throw",
       statistics_eligibility: { status: "review", reason: "Confirm the attempt after watching the clip" },
     },
