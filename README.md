@@ -6,11 +6,11 @@
 
 ARCade Hoops is a free basketball toolkit for reviewing shooting footage, designing plays, testing defenses, playing quick basketball games, and making private silhouette clips and quizzes · Use it in the browser or run the downloaded app for full local shot analysis and video processing
 
-The hosted Shot Analyzer uses ball flight and prepared player tracks to find the shooter in supplied examples · Open **Tracking** to jump to the estimated motion start or release · Normal is the default, and Deep samples the most frames and checks the most ball observations · The overlay stays hidden when the shooter is ambiguous · With a clear view, examples recheck the rim directly in the video and estimate entry angle, release speed and height, and arc peak in the camera view · The tracked shooting arm supports elbow extension at release and follow-through duration · Hosted uploads use scene motion for manual review
+The hosted Shot Analyzer uses ball flight and prepared player tracks to find the shooter in supplied examples · Open **Tracking** to jump to the estimated motion start or release · Normal is the default, and Deep samples the most frames and checks the most ball observations · The overlay stays hidden when the shooter is ambiguous · With a clear view, examples recheck the rim directly in the video and estimate entry angle, release speed and height, and arc peak in the camera view · The tracked shooting arm supports elbow extension at release and follow-through duration · Hosted uploads use scene motion to find possible shots and mark uncertain results for review
 
 The app opens in **Shot Analyzer** · Use **Try other tools** above the upload controls or select the **ARC** logo for demos
 
-Confirm a free throw as **Make** or **Miss** to update **Observed FT%**. **Future FT%** requires a validated forecasting model and is currently unavailable.
+**Observed FT%** uses attempts classified as makes and misses. **Future FT%** requires a validated forecasting model and is currently unavailable.
 
 Drag the Shot Analyzer’s playback bar to scrub through a clip. The bar follows the video smoothly during playback. Press **Tab** to move between controls and see which one has keyboard focus.
 
@@ -24,7 +24,7 @@ On GitHub Pages, add personal videos again after a reload · The downloaded app 
 
 | **Workspace**                                                                        | **What you can do**                                                                                           |
 | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
-| [Shot Analyzer](https://stiwarilbj.github.io/Arc-Shot-Evaluator/#shot-analyzer)      | Upload footage, review available poses and shot evidence, keep per-shot drafts, add missed attempts at unused release frames, and export corrected shot data |
+| [Shot Analyzer](https://stiwarilbj.github.io/Arc-Shot-Evaluator/#shot-analyzer)      | Upload footage, review detected poses and shot evidence, and export shot data |
 | [Playbook](https://stiwarilbj.github.io/Arc-Shot-Evaluator/#playbook)                | Draw and simulate plays, choreograph timing, rehearse roles, teach reads, check spacing, connect bait to payoff, build walkthroughs, and exchange player responsibilities across endings |
 | [Counter Lab](https://stiwarilbj.github.io/Arc-Shot-Evaluator/#counter-lab)          | Test defenses, follow recorded openings through a possession, compare repairs, and replay a defender’s dilemma |
 | [Others → Guess the Jumper](https://stiwarilbj.github.io/Arc-Shot-Evaluator/#jumper) | Mask and edit jumpshots, keep a private library, and guess the shooter · Desktop and split-screen layouts fit without page scrolling |

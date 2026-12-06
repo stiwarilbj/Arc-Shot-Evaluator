@@ -54,37 +54,21 @@ ARCade Hoops opens here by default · **Try other tools** above the upload contr
   automatically when no review is open · Later results appear in the queue
   without interrupting the clip you’re reviewing · Select a completed item to
   open it
-- Use **Overview**, **Shot**, and **Tracking** to inspect the session, individual
-  attempts, and available movement evidence · On desktop, scroll the review panel
-  to reach notes and exports
+- Use **Overview**, **Shot**, and **Tracking** to inspect the session, detected
+  attempts, and available movement evidence · Export the source video and shot
+  data from the **Shot** view
 - Select a shot thumbnail to jump to its lead-in or select an available
   **Evidence frames** button in **Tracking** to revisit that frame · **Previous
   shot** and **Next shot** keep the selected thumbnail visible
 - Reopening a result starts its preview paused · Switching between available
   **Pose**, **Annotated**, and **Original** views preserves the playhead and
   playback state · The progress bar and elapsed time follow playback smoothly, and you can scrub to a specific moment · Full screen keeps the overlay and transport visible
-- Review makes, misses, and uncertain attempts · Use a whole release frame within
-  the clip to correct timing or add a missed attempt · If an attempt already
-  uses that frame, review the existing shot or choose another frame · Jump-shot
-  evidence links and exported timing follow saved release and takeoff corrections · Leave
-  the shooter label, takeoff frame, or optional height blank to clear it · If
-  browser storage is unavailable, per-shot notes last while the result stays open
-- Shot corrections and court setup drafts stay in place while you switch shots
-  or save a different part of the review · Save each form to keep its edits
-  after reload · Each timing or shooter save applies only the fields you edited,
-  preserving other recorded measurements in the export
-- Hosted JSON and downloaded-app JSONL include saved corrections and manually
-  added attempts · The best streak uses release order · Local corrections are
-  reapplied when a finished result reopens from the queue
-- In jump-shot reviews, use **Shot classification** to exclude layups, dunks,
-  passes, and pump fakes from the summary · Excluded attempts remain in the
-  review and export · Saved classifications take precedence over court estimates,
-  and three-point percentage uses confirmed makes and misses
-- **Defender track labels** saves the reviewer’s list, including unmatched labels
-  and an intentionally empty list · The tracked count and **Contest** seek use
-  recorded defender evidence · Removing and later restoring a tracked label
-  restores its evidence · Older hosted reviews recover saved labels, with
-  overwritten measurements unavailable
+- Shot outcomes, release timing, shooter tracks, and form measurements appear as
+  analysis results · Use **Tracking** and the **Evidence frames** buttons to
+  inspect the frames that support each result
+- Jump-shot summaries identify excluded proposals and show the detected shot
+  subtype and defender evidence · Shot exports include model evidence and
+  available measurements; unavailable measurements remain blank
 - Download the source video in hosted review or the rendered annotated video in
   the downloaded app · The local app keeps original model evidence on disk
 
@@ -100,10 +84,11 @@ recorded pose even after a timing correction.
 
 Fast, Normal, and Deep progressively sample more frames and require more
 observations of the ball after release. If the ball and shooter cannot be
-matched, the analyzer proposes scene-motion windows for manual review. Hosted
-uploads use the same scene-motion review with browser decoding. Confirm each
-attempt’s outcome in review. After finding a release in a supplied example, the
-browser decodes additional frames to locate the metal rim. Fast, Normal, and
+matched, the analyzer returns lower-confidence scene-motion estimates and marks
+uncertain results for review. Hosted uploads use the same scene-motion estimate
+with browser decoding. Outcomes appear as analysis results. After finding a
+release in a supplied example, the browser decodes additional frames to locate
+the metal rim. Fast, Normal, and
 Deep check up to 5, 8, and 12 rim frames per shot. A ball path fit estimates entry
 angle, release speed, release height, and arc peak in the camera view. The ranges
 show sensitivity to the ball detections, rim reference, and release timing.
@@ -112,9 +97,8 @@ left blank.
 
 Elbow extension uses the tracked shooting arm at the estimated release.
 Follow-through measures how long that arm stays raised and extended. A hold with
-no visible end is reported as a minimum. Open a saved example to refresh recent
-measurements while keeping review edits, or analyze it again to refresh the
-entire result.
+no visible end is reported as a minimum. Opening a saved example refreshes its
+measurements while preserving its saved analysis and outcome.
 
 Hosted uploads use your browser’s video decoder · If a clip cannot be read, try
 converting it to H.264 MP4 or use the downloaded app
@@ -1115,7 +1099,7 @@ for corrections, device support, models, privacy, and verification details, and 
 
 | Area                               | GitHub Pages website                                                                                               | Downloaded app                                                                                 |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
-| Shot Analyzer                      | Prepared ball and player detections for example clips · Scene-motion windows for uploads · Manual outcome review. | Full local Python vision pipeline, available measurements, annotated exports, and Coach Notes |
+| Shot Analyzer                      | Prepared ball and player detections for example clips · Scene-motion windows for uploads · Read-only detected outcomes and evidence. | Full local Python vision pipeline, available measurements, annotated exports, and Coach Notes |
 | Playbook / Counter Lab             | Shared browser editor, simulation engine, and worker analysis.                                                     | Same browser editor, simulation engine, and worker analysis                                   |
 | Saved plays                        | Browser storage.                                                                                                   | Local `playbooks/` directory                                                                  |
 | Personal clip processing           | WebGPU worker with SAM 2.1 Tiny ONNX tracking and browser video decoding/encoding.                                 | Native SAM 2.1 through the Python server; available acceleration with CPU fallback            |
