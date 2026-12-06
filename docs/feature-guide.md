@@ -44,7 +44,10 @@ ARCade Hoops opens here by default · **Try other tools** above the upload contr
 
 - Select one or several videos, drag them onto the upload area, or use a supplied
   example · The current upload workflow is **Free throw**
-- Choose **Fast**, **Normal** (default), or **Deep** analysis · The queue shows
+- Choose **Fast**, **Normal** (default), or **Deep** analysis · Hosted scans
+  sample about 1.75, 3.25, or 6 frames per second, with progressively larger
+  caps of 72, 108, and 180 samples and up to 4, 7, or 10 candidate windows · The
+  queue shows
   waiting, running, completed, and failed jobs · **Stop** removes the running
   item and lets the next waiting clip start · **Clear queue** removes the other
   entries and leaves the current analysis running · The first result opens
@@ -88,11 +91,15 @@ ARCade Hoops opens here by default · **Try other tools** above the upload contr
 ### Hosted review versus full local analysis
 
 The GitHub Pages version samples video motion to propose windows for **manual
-review** · Supplied examples can include prepared pose tracks and joint-angle
-overlays · **Pose unavailable here** marks gaps in the track · Joint angles at
-release and pose-based quality require a nearby recorded sample, including after a timing
-correction · Ordinary uploaded videos do not receive full pose, ball, or rim
-tracking in this hosted analysis path, and their outcomes start as **review**
+review** · Supplied examples include prepared multi-player pose tracks; the
+analysis matches the likely shooter from hand, elbow, and leg movement, then
+estimates when the shot motion starts and when release occurs · Orange pose
+angles follow the selected shooter, and stay hidden when the identity is
+ambiguous · Timing includes an uncertainty estimate · Joint angles at release
+require a nearby recorded sample, including after a timing correction · Ordinary
+uploaded videos do not receive full pose, ball, or rim tracking in this hosted
+analysis path, and their outcomes start as **review** · Uploads use the longer
+motion scan but still need a person to review the shooter and release
 
 Hosted uploads use your browser’s video decoder · If a clip cannot be read, try
 converting it to H.264 MP4 or use the downloaded app

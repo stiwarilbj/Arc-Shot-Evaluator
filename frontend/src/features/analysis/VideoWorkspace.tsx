@@ -162,7 +162,7 @@ export function VideoWorkspace({ session, shot, mode, onMode, seekRequest = null
       const offsetX = (displayWidth - overlay.width * scale) / 2;
       const offsetY = (displayHeight - overlay.height * scale) / 2;
       context.setTransform(pixelRatio * scale, 0, 0, pixelRatio * scale, pixelRatio * offsetX, pixelRatio * offsetY);
-      const frame = browserPoseAtTime(overlay, video.currentTime);
+      const frame = browserPoseAtTime(overlay, video.currentTime, shot?.evidence.shooter_id ?? undefined);
       const unavailable = frame === undefined;
       if (unavailable !== lastUnavailable) {
         lastUnavailable = unavailable;
@@ -224,7 +224,7 @@ export function VideoWorkspace({ session, shot, mode, onMode, seekRequest = null
         context.fillRect(14, 14, 142, 23);
         context.fillStyle = "#ffd2a3";
         context.font = `${Math.max(10, overlay.width / 120)}px ui-monospace, monospace`;
-        context.fillText("POSE + JOINT ANGLES", 21, 30);
+        context.fillText("SHOOTER POSE + ANGLES", 21, 30);
       }
     };
     let frameCallback: number | undefined;
@@ -251,7 +251,7 @@ export function VideoWorkspace({ session, shot, mode, onMode, seekRequest = null
       video.removeEventListener("timeupdate", render);
       document.removeEventListener("visibilitychange", render);
     };
-  }, [active, overlay, showPose, source]);
+  }, [active, overlay, showPose, source, shot?.evidence.shooter_id]);
 
   function switchMode(nextMode: VideoMode) {
     const video = videoRef.current;

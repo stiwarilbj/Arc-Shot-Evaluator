@@ -8,7 +8,7 @@ import type {
   ShotMode,
 } from "../domain/analysisTypes";
 import { browserSamplingPlan } from "../domain/analysisModes";
-import { browserReleasePose, BROWSER_MOTION_WINDOW_FLAG, VISIBLE_FORM_REVIEW_FLAG } from "../domain/browserPose";
+import { browserReleasePose, browserShotMotion, BROWSER_MOTION_WINDOW_FLAG, VISIBLE_FORM_REVIEW_FLAG } from "../domain/browserPose";
 import { browserShotEndFrame, browserShotReview } from "../domain/shotReview";
 
 export type BrowserAnalysisProgress = (progress: number, stage: string) => void;
@@ -113,11 +113,20 @@ async function loadPoseOverlay(filename: string, signal: AbortSignal): Promise<B
         const candidate = item as BrowserPoseFrame;
         return Number.isFinite(candidate.frame) && Array.isArray(candidate.keypoints) && candidate.keypoints.length >= 17;
       })
-      .map((item) => ({
-        frame: Math.max(0, Math.round(item.frame)),
-        confidence: Number.isFinite(item.confidence) ? item.confidence : 0,
-        keypoints: item.keypoints.map((point) => [Number(point[0]), Number(point[1]), Number(point[2])] as PoseKeypoint),
-      }))
+      .map((item) => {
+        const candidate = item as BrowserPoseFrame;
+        const box = Array.isArray(candidate.box) && candidate.box.length === 4
+          && candidate.box.every(Number.isFinite)
+          ? candidate.box.map(Number) as [number, number, number, number]
+          : undefined;
+        return {
+          frame: Math.max(0, Math.round(item.frame)),
+          confidence: Number.isFinite(item.confidence) ? item.confidence : 0,
+          keypoints: item.keypoints.map((point) => [Number(point[0]), Number(point[1]), Number(point[2])] as PoseKeypoint),
+          ...(typeof candidate.track_id === "string" ? { track_id: candidate.track_id } : {}),
+          ...(box ? { box } : {}),
+        };
+      })
       .filter((item) => item.keypoints.every((point) => point.every(Number.isFinite)));
     if (!frames.length) return undefined;
     return {
@@ -142,9 +151,14 @@ function buildShot(
   frameCount: number,
   shotMode: ShotMode,
   poseOverlay?: BrowserPoseOverlay,
+  sceneMotion?: Array<{ time: number; score: number }>,
 ): ShotAnalysis {
-  const releaseFrame = Math.min(frameCount - 1, Math.round(time * fps));
-  const pose = browserReleasePose(poseOverlay, time);
+  const sceneEvent = estimateSceneMotionEvents(sceneMotion ?? [], time, fps, frameCount);
+  const shooterMotion = browserShotMotion(poseOverlay, time);
+  const releaseFrame = Math.min(frameCount - 1, shooterMotion.releaseFrame ?? sceneEvent.release_frame ?? Math.round(time * fps));
+  const releaseTime = shooterMotion.releaseTime ?? releaseFrame / fps;
+  const hasTrackedPeople = Boolean(poseOverlay?.frames.some((frame) => typeof frame.track_id === "string"));
+  const pose = browserReleasePose(poseOverlay, releaseTime, shooterMotion.shooterTrackId);
   const visibleQuality = pose.evidence.shot_quality ?? 0.62;
   // The hosted pass is intentionally conservative. Motion alone should not
   // make a difficult or poorly formed attempt look certain; static pose data
@@ -158,6 +172,18 @@ function buildShot(
   );
   const flags = [BROWSER_MOTION_WINDOW_FLAG];
   if (visibleQuality < 0.45) flags.push(VISIBLE_FORM_REVIEW_FLAG);
+  if (hasTrackedPeople && !shooterMotion.shooterTrackId) flags.push("Shooter identity needs review · player tracks are ambiguous");
+  if (!poseOverlay) flags.push("Shooter and body motion need pose tracking · scene timing is an estimate");
+  const motionEvents = {
+    ...sceneEvent,
+    motion_start_frame: shooterMotion.motionStartFrame ?? sceneEvent.motion_start_frame,
+    motion_start_time: shooterMotion.motionStartTime ?? sceneEvent.motion_start_time,
+    motion_start_source: shooterMotion.motionStartFrame != null ? "tracked_shooter_pose" as const : "scene_motion" as const,
+    release_frame: releaseFrame,
+    release_time: releaseTime,
+    timing_source: shooterMotion.releaseFrame != null ? "tracked_shooter_pose" as const : "scene_motion" as const,
+    uncertainty_frames: shooterMotion.uncertaintyFrames ?? sceneEvent.uncertainty_frames,
+  };
   return {
     id,
     outcome: "review",
@@ -166,7 +192,7 @@ function buildShot(
     confidence_label: "review",
     shot_mode: shotMode,
     release_frame: releaseFrame,
-    release_time: time,
+    release_time: releaseTime,
     end_frame: browserShotEndFrame(releaseFrame, fps, frameCount),
     release_speed_ms: null,
     release_height_m: null,
@@ -180,11 +206,43 @@ function buildShot(
       tracked_frames: Math.max(1, Math.round(fps * 0.8)),
       rim_track_confidence: 0,
       ...pose.evidence,
+      shooter_id: shooterMotion.shooterTrackId ?? null,
+      shooter_association_confidence: shooterMotion.shooterAssociationConfidence,
+      motion_events: motionEvents,
       crossing_frame: null,
       outcome_basis: "Browser motion window; choose the visible outcome in Review this outcome",
       shot_type: shotMode === "jump_shot" ? "unknown" : "free_throw",
       statistics_eligibility: { status: "review", reason: "Confirm the attempt after watching the clip" },
     },
+  };
+}
+
+function estimateSceneMotionEvents(
+  motion: Array<{ time: number; score: number }>,
+  peakTime: number,
+  fps: number,
+  frameCount: number,
+) {
+  const peakIndex = motion.reduce((best, item, index) =>
+    Math.abs(item.time - peakTime) < Math.abs(motion[best]?.time - peakTime) ? index : best, 0);
+  const peak = motion[peakIndex];
+  const neighborhood = motion.slice(Math.max(0, peakIndex - 5), peakIndex + 1);
+  const baseline = neighborhood.length > 1
+    ? Math.min(...neighborhood.slice(0, -1).map((item) => item.score))
+    : 0;
+  const threshold = baseline + Math.max(0.006, ((peak?.score ?? baseline) - baseline) * 0.34);
+  const onset = neighborhood.find((item, index) => item.time < peakTime
+    && item.score >= threshold
+    && (neighborhood[index + 1]?.score ?? 0) >= threshold * 0.75);
+  const releaseFrame = Math.min(frameCount - 1, Math.max(0, Math.round(peakTime * fps)));
+  const startTime = onset?.time ?? null;
+  return {
+    timing_available: true,
+    motion_start_frame: startTime == null ? null : Math.min(frameCount - 1, Math.max(0, Math.round(startTime * fps))),
+    motion_start_time: startTime,
+    release_frame: releaseFrame,
+    release_time: peakTime,
+    uncertainty_frames: Math.max(1, Math.round(fps * 0.25)),
   };
 }
 
@@ -266,7 +324,7 @@ export async function analyzeVideoInBrowser(
     }
     selected.sort((left, right) => left.time - right.time);
     onProgress(84, "Building shot review");
-    const shots = selected.map((item, index) => buildShot(index + 1, item.time, fps, item.score, frameCount, shotMode, poseOverlay));
+    const shots = selected.map((item, index) => buildShot(index + 1, item.time, fps, item.score, frameCount, shotMode, poseOverlay, motion));
     const sessionId = makeId();
     const { summary, shotArtifacts } = browserShotReview(sessionId, shots, shotMode);
     const session: AnalysisSession = {
@@ -296,7 +354,7 @@ export async function analyzeVideoInBrowser(
         orientation: height > width * 1.08 ? "portrait" : width > height * 1.08 ? "landscape" : "square",
         normalized: false,
         rim_coverage: 0,
-        pose_coverage: poseOverlay ? clamp(poseOverlay.frames.length / Math.max(1, frameCount), 0, 1) : 0,
+        pose_coverage: poseOverlay ? clamp(new Set(poseOverlay.frames.map((frame) => frame.frame)).size / Math.max(1, frameCount), 0, 1) : 0,
         model_ball_coverage: 0,
         ball_candidate_coverage: 0,
         camera_motion: clamp(mean * 8, 0, 1),

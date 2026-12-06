@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { browserPoseAtTime, browserReleasePose, BROWSER_MOTION_WINDOW_FLAG } from "../frontend/src/domain/browserPose.ts";
+import { readFile } from "node:fs/promises";
+import { browserPoseAtTime, browserReleasePose, browserShotMotion, BROWSER_MOTION_WINDOW_FLAG } from "../frontend/src/domain/browserPose.ts";
 import { refreshBrowserShotReview } from "../frontend/src/domain/shotReview.ts";
 
 function sample(frame) {
@@ -27,6 +28,53 @@ assert.equal(browserPoseAtTime(track, NaN), undefined);
 const hidden = { ...sample(8), keypoints: Array.from({ length: 17 }, () => [0, 0, 0.1]) };
 assert.equal(browserPoseAtTime({ ...track, frames: [...track.frames, hidden] }, 8 / 60), undefined);
 
+function playerPose(frame, trackId, centerX, progress) {
+  const keypoints = Array.from({ length: 17 }, () => [0, 0, 0]);
+  const raisedElbowY = 300 - progress * 110;
+  const raisedWristY = 350 - progress * 240;
+  const ankleX = centerX - 60 + progress * 42;
+  const ankleY = 590 + progress * 40;
+  for (const [index, x, y] of [
+    [5, centerX - 18, 250], [6, centerX + 18, 250],
+    [7, centerX - 18, 300], [8, centerX + 20, raisedElbowY],
+    [9, centerX - 22, 350], [10, centerX + 20, raisedWristY],
+    [11, centerX - 15, 400], [12, centerX + 15, 400],
+    [13, centerX - 16, 505], [14, centerX + 16, 505],
+    [15, centerX - 58, 590], [16, ankleX, ankleY],
+  ]) keypoints[index] = [x, y, 0.95];
+  return {
+    frame, track_id: trackId, confidence: 0.9,
+    box: [centerX - 50, 85, centerX + 50, 660], keypoints,
+  };
+}
+
+const trackedFrames = [];
+for (let frame = 12; frame <= 72; frame += 3) {
+  const time = frame / 30;
+  const progress = Math.max(0, Math.min(1, (time - 1.2) / 0.7));
+  trackedFrames.push(playerPose(frame, "shooter", 450, progress));
+  trackedFrames.push(playerPose(frame, "referee", 700, 0));
+}
+const multiPerson = { width: 1280, height: 720, fps: 30, stride: 3, frames: trackedFrames };
+assert.equal(browserPoseAtTime(multiPerson, 2, undefined), undefined, "Do not guess which person to draw");
+assert.equal(browserPoseAtTime(multiPerson, 2, "referee")?.track_id, "referee");
+const motion = browserShotMotion(multiPerson, 2);
+assert.equal(motion.shooterTrackId, "shooter", "Hand and leg motion should beat a static official");
+assert.ok(motion.motionStartTime >= 1.0 && motion.motionStartTime <= 1.4, `Unexpected motion start ${motion.motionStartTime}`);
+assert.ok(motion.releaseTime >= 1.8 && motion.releaseTime <= 2.2, `Unexpected release ${motion.releaseTime}`);
+assert.ok(motion.uncertaintyFrames >= 6);
+assert.equal(browserReleasePose(multiPerson, motion.releaseTime, motion.shooterTrackId).evidence.pose_sample_frame, motion.releaseFrame);
+
+const suppliedExample = JSON.parse(await readFile(new URL(
+  "../examples/pose-data/a9dbfe7f-11d3-b580-fefc-dc310cdd9e0d_1280x720.mp4.json",
+  import.meta.url,
+), "utf8"));
+const suppliedMotion = browserShotMotion(suppliedExample, 3.8);
+const suppliedShooterPose = browserPoseAtTime(suppliedExample, suppliedMotion.releaseTime, suppliedMotion.shooterTrackId);
+assert.ok(suppliedShooterPose, "The supplied broadcast clip should resolve a shooter track");
+assert.ok((suppliedShooterPose.box[0] + suppliedShooterPose.box[2]) / 2 > 800, "The overlay should follow the shooter at screen right, not the referee in the foreground");
+assert.ok(suppliedMotion.motionStartTime < suppliedMotion.releaseTime - 0.25, "Shot movement should start before the release estimate");
+
 const supported = browserReleasePose(track, 6 / 60);
 assert.equal(supported.evidence.pose_sample_frame, 6);
 assert.equal(supported.evidence.pose_confidence, 0.8);
@@ -43,7 +91,12 @@ const correction = { source: "local_user", fields: ["release_frame", "outcome"] 
 const shot = {
   id: 1, outcome: "make", release_time: 8 / 60, release_frame: 8, observation_confidence: 0.62,
   form: supported.form, flags: [BROWSER_MOTION_WINDOW_FLAG, "Visible form needs review", "Other evidence"],
-  evidence: { ...supported.evidence, metric_availability: { entry_angle_deg: true }, correction },
+  evidence: {
+    ...supported.evidence,
+    metric_availability: { entry_angle_deg: true },
+    motion_events: { motion_start_time: 0.3, release_frame: 8, release_time: 8 / 60, timing_source: "tracked_shooter_pose" },
+    correction,
+  },
 };
 const manual = { ...shot, id: 2, outcome: "miss", flags: ["Added in browser review"] };
 const session = { session: { id: "browser-pose", fps: 60 }, shots: [shot, manual], artifacts: {}, pose_overlay: track };
@@ -66,5 +119,7 @@ const corrected = refreshBrowserShotReview({ ...refreshed, shots: [moved, manual
 assert.deepEqual(corrected.shots[0].form, supported.form);
 assert.equal(corrected.shots[0].evidence.pose_sample_frame, 6);
 assert.equal(corrected.shots[0].evidence.metric_availability.elbow, true);
+assert.equal(corrected.shots[0].evidence.motion_events.release_time, 6 / 60);
+assert.equal(corrected.shots[0].evidence.motion_events.timing_source, "manual_review");
 assert.equal(corrected.summary.observed_ft_pct, 50);
-console.log("Prepared pose cadence, gaps, legacy restores, corrected releases, and shot-data exports passed");
+console.log("Shooter matching, motion start, release timing, pose cadence, corrections, and shot-data exports passed");

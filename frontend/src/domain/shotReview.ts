@@ -89,7 +89,8 @@ export function browserShotReview(sessionId: string, shots: ShotAnalysis[], shot
 
 export function reviewShotMotion(shot: ShotAnalysis, fps: number, takeoffFrame?: number | null): ShotAnalysis {
   const events = shot.evidence.motion_events;
-  if (takeoffFrame === undefined && (!events || events.release_frame == null || events.release_frame === shot.release_frame)) return shot;
+  if (takeoffFrame === undefined && (!events || events.release_frame == null
+      || (events.release_frame === shot.release_frame && events.release_time === shot.release_time))) return shot;
   const takeoff = takeoffFrame === undefined ? events?.takeoff_frame ?? null : takeoffFrame;
   function interval(start: number | null, end: number | null | undefined) {
     return start != null && end != null && end >= start && events?.timing_available !== false && fps > 0
@@ -100,6 +101,8 @@ export function reviewShotMotion(shot: ShotAnalysis, fps: number, takeoffFrame?:
     ...events,
     takeoff_frame: takeoff,
     release_frame: shot.release_frame,
+    release_time: shot.release_time,
+    ...(events?.release_frame !== shot.release_frame ? { timing_source: "manual_review" as const } : {}),
     release_after_takeoff_ms: interval(takeoff, shot.release_frame),
     follow_through_duration_ms: interval(shot.release_frame, events?.follow_through_end_frame ?? events?.landing_frame),
   };
@@ -146,7 +149,7 @@ export function refreshBrowserShotReview(session: AnalysisSession): AnalysisSess
     let updated = reviewShotMotion(shot, session.session.fps);
     // The persisted motion-window flag also identifies generated shots in older browser reviews.
     if (session.pose_overlay && shot.flags.includes(BROWSER_MOTION_WINDOW_FLAG)) {
-      const pose = browserReleasePose(session.pose_overlay, shot.release_time);
+      const pose = browserReleasePose(session.pose_overlay, shot.release_time, shot.evidence.shooter_id ?? undefined);
       const flags = updated.flags.filter((flag) => flag !== VISIBLE_FORM_REVIEW_FLAG);
       if (pose.evidence.shot_quality != null && pose.evidence.shot_quality < 0.45) flags.push(VISIBLE_FORM_REVIEW_FLAG);
       updated = {

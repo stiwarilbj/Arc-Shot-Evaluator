@@ -11,6 +11,8 @@ export interface BrowserPoseFrame {
   frame: number;
   keypoints: PoseKeypoint[];
   confidence: number;
+  track_id?: string;
+  box?: [x1: number, y1: number, x2: number, y2: number];
 }
 
 export interface BrowserPoseOverlay {
@@ -143,10 +145,15 @@ export interface ShotAnalysis {
     statistics_eligibility?: { status: string; reason?: string };
     motion_events?: {
       timing_available?: boolean;
+      motion_start_frame?: number | null;
+      motion_start_time?: number | null;
+      motion_start_source?: "tracked_shooter_pose" | "scene_motion";
       gather_frame?: number | null;
       loading_frame?: number | null;
       takeoff_frame?: number | null;
       release_frame?: number | null;
+      release_time?: number | null;
+      timing_source?: "tracked_shooter_pose" | "scene_motion" | "manual_review";
       landing_frame?: number | null;
       follow_through_end_frame?: number | null;
       follow_through_duration_ms?: number | null;

@@ -259,6 +259,7 @@ export function ShotDataPanel({ session, shot, tab, onSessionChange, onSeekFrame
               <div className="event-links" aria-label="Jump-shot evidence frames">
                 <h4>Evidence frames</h4>
                 {[
+                  ["Shot motion start", shot.evidence.motion_events?.motion_start_frame],
                   ["Preparation", shot.evidence.motion_events?.gather_frame],
                   ["Takeoff", shot.evidence.motion_events?.takeoff_frame],
                   ["Release", shot.release_frame],
@@ -291,6 +292,29 @@ export function ShotDataPanel({ session, shot, tab, onSessionChange, onSeekFrame
           <Metric icon={<Activity size={15} />} label="Pose confidence" result={shot.evidence.pose_sample_frame === null
             ? "Unavailable"
             : `${Math.round(shot.evidence.pose_confidence * 100)}%`} />
+          {shot.evidence.motion_events ? (
+            <>
+              <Metric
+                label="Shot motion starts"
+                result={shot.evidence.motion_events.motion_start_time == null
+                  ? "Unavailable · review the clip"
+                  : releaseTime(shot.evidence.motion_events.motion_start_time)}
+              />
+              <Metric
+                label="Shooter match"
+                result={shot.evidence.shooter_id
+                  ? `Tracked · ${Math.round((shot.evidence.shooter_association_confidence ?? 0) * 100)}%`
+                  : shot.evidence.motion_events.timing_source === "tracked_shooter_pose"
+                    ? "Single prepared track"
+                    : "Needs review"}
+              />
+              <p className="basis-note">
+                {shot.evidence.motion_events.motion_start_source === "tracked_shooter_pose"
+                  ? `Hands, elbows, and knees · timing uncertainty ±${((shot.evidence.motion_events.uncertainty_frames ?? 0) / Math.max(1, session.session.fps)).toFixed(2)} s`
+                  : "Scene motion estimate · confirm the shooter and release frame in the video"}
+              </p>
+            </>
+          ) : null}
           {session.session.timing_preserved === false ? (
             <Metric label="Source timing" result="Converted · speed unavailable" />
           ) : null}
