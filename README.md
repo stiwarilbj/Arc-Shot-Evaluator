@@ -16,6 +16,8 @@ The hosted analyzer shows **Make** or **Miss** when it tracks the ball through t
 
 **Observed FT%** uses observed makes and misses. The session overview lists trajectory predictions separately. **Future FT%** requires a validated forecasting model and is currently unavailable.
 
+The shot evidence panel lets you correct an outcome, release frame, or shooter label, and add a missed attempt at a frame. These review corrections stay in the browser or downloaded app; exports retain the original model evidence.
+
 Drag the Shot Analyzer’s playback bar to scrub through a clip. The bar follows the video smoothly during playback. Press **Tab** to move between controls and see which one has keyboard focus.
 
 For hosted uploads, use a video your browser can decode, preferably H.264 MP4 · The downloaded app normalizes orientation and playback formats where supported

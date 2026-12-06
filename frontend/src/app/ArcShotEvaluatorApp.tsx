@@ -3,7 +3,7 @@ import { BarChart3, CircleDot, Waypoints } from "lucide-react";
 import { CoachNotes } from "../features/analysis/CoachNotes";
 import { ShotDataPanel } from "../features/analysis/ShotDataPanel";
 import { ShotSelector } from "../features/analysis/ShotSelector";
-import { shotPreviewStart, VideoWorkspace } from "../features/analysis/VideoWorkspace";
+import { VideoWorkspace } from "../features/analysis/VideoWorkspace";
 import { AnalysisQueue } from "../features/queue/AnalysisQueue";
 import { ExampleVideoLibrary } from "../features/upload/ExampleVideoLibrary";
 import { VideoUpload } from "../features/upload/VideoUpload";
@@ -122,13 +122,11 @@ export function ArcShotEvaluatorApp() {
   const [error, setError] = useState<string | null>(null);
   const [selectedShot, setSelectedShot] = useState(0);
   const [reviewOpening, setReviewOpening] = useState(0);
-  const [reviewSeek, setReviewSeek] = useState<{ time: number } | null>(null);
   const [mode, setMode] = useState<VideoMode>("pose");
   const { workspace, changeWorkspace, analysisView: tab, changeAnalysisView: setTab, jumperView, changeJumperView, playbookView, rolePlayerId, changePlaybookView } = useWorkspaceNavigation();
   const [processingMode, setProcessingMode] = useState<ProcessingMode>("normal");
   // The selected analysis depth is captured into each queue item so changing
   // it never mutates a queued or active job.
-  const [shotMode, setShotMode] = useState<ShotMode>("free_throw");
   const [shotformHasOpened, setShotformHasOpened] = useState(workspace === "shotform");
   const [freezeFloorHasOpened, setFreezeFloorHasOpened] = useState(workspace === "freezefloor");
   const [jumperHasOpened, setJumperHasOpened] = useState(workspace === "jumper");
@@ -422,12 +420,12 @@ export function ArcShotEvaluatorApp() {
   function enqueueUploadedVideos(files: File[]) {
     if (!files.length) return;
     setError(null);
-    setQueue((current) => [...current, ...files.map((file) => createQueuedAnalysis(file.name, file, undefined, processingMode, shotMode))]);
+    setQueue((current) => [...current, ...files.map((file) => createQueuedAnalysis(file.name, file, undefined, processingMode, "free_throw"))]);
   }
 
   function enqueueExampleVideo(example: ExampleVideo) {
     setError(null);
-    setQueue((current) => [...current, createQueuedAnalysis(example.filename, undefined, example.id, processingMode, shotMode)]);
+    setQueue((current) => [...current, createQueuedAnalysis(example.filename, undefined, example.id, processingMode, "free_throw")]);
   }
 
   function requestQueueCancellation(item: AnalysisQueueItem) {
@@ -532,7 +530,6 @@ export function ArcShotEvaluatorApp() {
     setSession(result);
     setReviewOpening((opening) => opening + 1);
     setSelectedShot(0);
-    setReviewSeek(null);
     setMode("pose");
     setTab(result.shots.length ? "shot" : "overview");
     setError(null);
@@ -550,7 +547,6 @@ export function ArcShotEvaluatorApp() {
     setTab("shot");
     changeWorkspace("analyzer");
     setSession(null);
-    setReviewSeek(null);
     setError(null);
     setSelectedShot(0);
     setMode("pose");
@@ -589,19 +585,18 @@ export function ArcShotEvaluatorApp() {
 
       <main className="analysis-grid">
         <div className="analysis-main">
-          <VideoWorkspace key={reviewKey} session={session} shot={shot} mode={mode} onMode={setMode} seekRequest={reviewSeek} active={workspace === "analyzer"} />
+          <VideoWorkspace key={reviewKey} session={session} shot={shot} mode={mode} onMode={setMode} active={workspace === "analyzer"} />
           <ShotSelector key={`shots:${reviewKey}`} session={session} selected={selectedShot} onSelect={(index) => {
             setSelectedShot(index);
-            setReviewSeek({ time: shotPreviewStart(session.shots[index].release_time) });
             setTab("shot");
           }} />
           {session.warnings.length ? <div className="warning-row" role="status">{session.warnings.map((warning) => warning.replace(/[.!]+$/, "")).join(" · ")}</div> : null}
         </div>
         <aside className="analysis-side-workspace">
-          <AnalysisQueue items={queue} compact activeSessionId={session.session.id} {...queueActions} />
+          <AnalysisQueue items={queue} compact {...queueActions} />
           <div className={`analysis-detail-columns ${shot?.coaching ? "" : "analysis-detail-legacy"}`}>
             {shot?.coaching ? <CoachNotes shot={shot} /> : null}
-            <ShotDataPanel key={session.session.id} session={session} shot={shot} tab={tab} onSeekFrame={(frame) => setReviewSeek({ time: frame / Math.max(1, session.session.fps) })} />
+            <ShotDataPanel key={session.session.id} session={session} shot={shot} tab={tab} onSessionChange={handleSessionChange} />
           </div>
         </aside>
       </main>
@@ -615,10 +610,8 @@ export function ArcShotEvaluatorApp() {
           onFiles={enqueueUploadedVideos}
           processingMode={processingMode}
           onProcessingModeChange={setProcessingMode}
-          shotMode={shotMode}
-          onShotModeChange={setShotMode}
         />
-        <ExampleVideoLibrary examples={examples} loading={examplesLoading} error={examplesError} shotMode={shotMode} onSelect={enqueueExampleVideo} />
+        <ExampleVideoLibrary examples={examples} loading={examplesLoading} error={examplesError} onSelect={enqueueExampleVideo} />
       </div>
     </main>
   );

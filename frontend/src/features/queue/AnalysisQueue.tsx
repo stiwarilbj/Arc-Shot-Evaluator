@@ -11,13 +11,11 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { useRef } from "react";
-import { processingModeLabel } from "../../domain/analysisModes";
 import type { AnalysisQueueItem } from "../../domain/analysisTypes";
 
 interface AnalysisQueueProps {
   items: AnalysisQueueItem[];
   compact?: boolean;
-  activeSessionId?: string;
   hiddenIds: Set<string>;
   onFiles: (files: File[]) => void;
   onSelectResult: (item: AnalysisQueueItem) => void;
@@ -47,7 +45,6 @@ function StatusIcon({ status }: { status: AnalysisQueueItem["status"] }) {
 export function AnalysisQueue({
   items,
   compact = false,
-  activeSessionId,
   hiddenIds,
   onFiles,
   onSelectResult,
@@ -76,7 +73,7 @@ export function AnalysisQueue({
       <div className="queue-topline">
         <div className="queue-heading">
           <div>
-            <span className="section-kicker">ARCade Hoops workflow</span>
+            <span className="section-kicker">Local workflow</span>
             <h2>Analysis Queue</h2>
           </div>
           <span className="queue-count">{countLabel}</span>
@@ -115,66 +112,55 @@ export function AnalysisQueue({
       />
       {visibleItems.length ? (
         <div className="queue-list">
-          {visibleItems.map((item, index) => {
-            const current = activeSessionId !== undefined && item.result?.session.id === activeSessionId;
-            return (
-              <div className={`queue-row queue-${item.status}`} key={item.id}>
-                <button
-                  className="queue-item"
-                  type="button"
-                  disabled={!item.result}
-                  onClick={() => onSelectResult(item)}
-                  title={item.result ? "Open this analysis" : item.error ?? STATUS_LABEL[item.status]}
-                  aria-busy={item.status === "processing"}
-                  aria-current={current || undefined}
-                >
-                  <span className="queue-index">{String(index + 1).padStart(2, "0")}</span>
-                  <span className="queue-item-copy">
-                    <strong title={item.filename}>{item.filename}</strong>
-                    <span>
-                      <StatusIcon status={item.status} />
-                      {current ? "Viewing · " : ""}
-                      {item.shotMode === "jump_shot" ? "Jump shot · " : "Free throw · "}
-                      {processingModeLabel(item.processingMode)}
-                      {item.status === "processing" && item.progress ? ` · ${item.progress}%` : ""}
-                      {current ? null : ` · ${item.error ?? item.stage ?? STATUS_LABEL[item.status]}`}
-                    </span>
-                    {item.status === "processing" ? (
-                      <span className="queue-progress" aria-label={`${item.progress}% complete`}>
-                        <i style={{ width: `${Math.max(3, Math.min(98, item.progress))}%` }} />
-                      </span>
-                    ) : null}
-                  </span>
-                  <span className="queue-status" aria-label={STATUS_LABEL[item.status]}><StatusIcon status={item.status} /></span>
-                </button>
-                <div className="queue-item-actions">
+          {visibleItems.map((item, index) => (
+            <div className={`queue-row queue-${item.status}`} key={item.id}>
+              <button
+                className="queue-item"
+                type="button"
+                disabled={!item.result}
+                onClick={() => onSelectResult(item)}
+                title={item.result ? "Open this analysis" : item.error ?? STATUS_LABEL[item.status]}
+                aria-busy={item.status === "processing"}
+              >
+                <span className="queue-index">{String(index + 1).padStart(2, "0")}</span>
+                <span className="queue-item-copy">
+                  <strong title={item.filename}>{item.filename}</strong>
+                  <span><StatusIcon status={item.status} />{item.processingMode === "deep" ? "Deep · " : ""}{item.status === "processing" && item.progress ? `${item.progress}% · ` : ""}{item.error ?? item.stage ?? STATUS_LABEL[item.status]}</span>
                   {item.status === "processing" ? (
-                    <button className="queue-action queue-stop" type="button" onClick={() => onCancel(item)} title="Stop this analysis" aria-label={`Stop ${item.filename}`}>
-                      <CircleStop size={14} />
-                    </button>
-                  ) : (
-                    <button className="queue-action" type="button" onClick={() => onHide(item)} title="Hide this video" aria-label={`Hide ${item.filename}`}>
-                      <EyeOff size={14} />
-                    </button>
-                  )}
-                  <button className="queue-action queue-delete" type="button" onClick={() => onDelete(item)} title="Remove this video" aria-label={`Remove ${item.filename}`}>
-                    <Trash2 size={14} />
+                    <span className="queue-progress" aria-label={`${item.progress}% complete`}>
+                      <i style={{ width: `${Math.max(3, Math.min(98, item.progress))}%` }} />
+                    </span>
+                  ) : null}
+                </span>
+                <span className="queue-status" aria-label={STATUS_LABEL[item.status]}><StatusIcon status={item.status} /></span>
+              </button>
+              <div className="queue-item-actions">
+                {item.status === "processing" ? (
+                  <button className="queue-action queue-stop" type="button" onClick={() => onCancel(item)} title="Stop this analysis" aria-label={`Stop ${item.filename}`}>
+                    <CircleStop size={14} />
                   </button>
-                </div>
+                ) : (
+                  <button className="queue-action" type="button" onClick={() => onHide(item)} title="Hide this video" aria-label={`Hide ${item.filename}`}>
+                    <EyeOff size={14} />
+                  </button>
+                )}
+                <button className="queue-action queue-delete" type="button" onClick={() => onDelete(item)} title="Remove this video" aria-label={`Remove ${item.filename}`}>
+                  <Trash2 size={14} />
+                </button>
               </div>
-            );
-          })}
+            </div>
+          ))}
         </div>
       ) : items.length ? (
         <div className="queue-hidden-empty">
           <EyeOff size={16} />
-          <span>Queue videos are hidden</span>
+          <span>Queue videos are hidden.</span>
           <button type="button" onClick={onShowHidden}>Unhide</button>
         </div>
       ) : (
-        <div className="queue-empty"><Film size={18} /><p>Choose an example or add a few clips; local analysis runs one at a time and stays available here</p></div>
+        <div className="queue-empty"><Film size={18} /><p>Choose an example or add a few clips. One local worker will process them in order and keep completed analyses available here.</p></div>
       )}
-      <p className="queue-footnote">One local worker keeps analyses fast · completed results stay in this session</p>
+      <p className="queue-footnote">One local worker · no cloud upload · completed analyses stay in this session.</p>
     </aside>
   );
 }
