@@ -8,7 +8,7 @@ ARCade Hoops is a free basketball toolkit for reviewing shooting footage, design
 
 The hosted Shot Analyzer uses ball flight and prepared player tracks to find the shooter in supplied examples · Open **Tracking** to jump to the estimated motion start or release · Normal is the default, and Deep samples the most frames · The overlay stays hidden when the shooter is ambiguous · Examples recheck the rim when possible and estimate entry angle, release speed and height, and arc peak · The tracked shooting arm supports elbow extension at release and follow-through duration · Hosted uploads scan for the ball and rim around possible releases to estimate entry angle
 
-When the ball disappears near the rim, the analyzer can estimate the angle from its visible descent and show a range. If the footage provides too little evidence, the row explains why an angle is unavailable.
+When the ball disappears near the rim, the analyzer can estimate the angle from its visible descent. Measurement rows show a single value. If the footage provides too little evidence, the row explains why an angle is unavailable.
 
 The app opens in **Shot Analyzer** · Use **Try other tools** above the upload controls or select the **ARC** logo for demos
 

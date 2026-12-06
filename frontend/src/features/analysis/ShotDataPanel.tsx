@@ -26,12 +26,6 @@ function value(value: number | null, suffix = "°", digits = 1) {
   return value === null ? "—" : `${value.toFixed(digits)}${suffix}`;
 }
 
-function measured(value: number | null, uncertainty: number | null | undefined, suffix = "°", digits = 1) {
-  if (value === null) return "—";
-  const formatted = `${value.toFixed(digits)}${suffix}`;
-  return uncertainty != null && uncertainty >= 0.3 ? `${formatted} · estimated` : formatted;
-}
-
 function releaseTime(seconds: number) {
   const minutes = Math.floor(seconds / 60);
   return `${String(minutes).padStart(2, "0")}:${(seconds % 60).toFixed(2).padStart(5, "0")}`;
@@ -72,19 +66,11 @@ export function ShotDataPanel({ session, shot, tab, onSeekFrame }: ShotDataPanel
   const extensionTime = mechanics?.elbow_extension_timing_ms;
   const followThrough = mechanics?.follow_through_duration_ms;
   const browserFlight = shot.evidence.browser_flight_fit?.verified_measurement;
-  const flightMetric = (key: "entry_angle_deg" | "release_speed_ms" | "release_height_m" | "arc_peak_m",
-    suffix = "°", digits = 1) => {
-    const reading = shot[key];
-    const spread = shot.evidence.metric_uncertainty?.[key];
-    if (!browserFlight || reading == null || spread == null) return measured(reading, spread, suffix, digits);
-    const precision = suffix === "°" ? 0 : 1;
-    return `${reading.toFixed(precision)} ± ${spread.toFixed(precision)}${suffix}`;
-  };
+  const heightDigits = browserFlight ? 1 : 2;
   const recordedEstimate = shot.evidence.entry_angle_estimate;
   const entryEstimate = recordedEstimate?.degrees === shot.entry_angle_deg ? recordedEstimate : undefined;
-  const entryAngle = entryEstimate
-    ? `≈${entryEstimate.degrees.toFixed(0)}° (±${Math.ceil(entryEstimate.spread_deg)}°)`
-    : shot.entry_angle_deg == null ? "Unavailable" : flightMetric("entry_angle_deg");
+  const entryAngle = shot.entry_angle_deg == null
+    ? "Unavailable" : value(shot.entry_angle_deg, "°", entryEstimate || browserFlight ? 0 : 1);
   const entryNote = entryEstimate
     ? `Camera-view estimate from ${entryEstimate.ball_samples} ball positions ${entryEstimate.method === "projected_rim_height"
       ? "with the descent projected to rim height." : "near the rim before the flight was interrupted."}`
@@ -93,13 +79,12 @@ export function ShotDataPanel({ session, shot, tab, onSeekFrame }: ShotDataPanel
     || (shot.entry_angle_deg != null && !entryEstimate);
   const events = shot.evidence.motion_events;
   const shooterMatch = shot.evidence.shooter_association_confidence ?? 0;
-  const releaseUncertainty = ((events?.uncertainty_frames ?? 0) / Math.max(1, session.session.fps)).toFixed(2);
   const timingBasis = events?.timing_source === "ball_departure"
-    ? `Ball departure · estimated release ±${releaseUncertainty} s`
+    ? "Release estimated from ball departure"
     : events?.timing_source === "manual_review"
       ? "Release frame set in review"
       : events?.motion_start_source === "tracked_shooter_pose"
-        ? `Hands, elbows, and knees · timing uncertainty ±${releaseUncertainty} s`
+        ? "Timing estimated from hand, elbow, and knee movement"
         : "Scene motion estimate · confirm the shooter and release frame in the video";
   return (
     <aside className="shot-data-panel" aria-label={`Shot ${shot.id} evidence`}>
@@ -132,7 +117,7 @@ export function ShotDataPanel({ session, shot, tab, onSeekFrame }: ShotDataPanel
                 icon={<Ruler size={15} />}
                 label="Takeoff distance"
                 result={shot.evidence.distance?.availability && shot.evidence.distance.value != null
-                  ? `${shot.evidence.distance.value.toFixed(2)} ${shot.evidence.distance.units}${shot.evidence.distance.uncertainty != null ? ` ± ${shot.evidence.distance.uncertainty.toFixed(2)}` : ""}${shot.evidence.distance.calibration_quality === "projected_basket_assumption_review" ? " · review" : ""}`
+                  ? `${shot.evidence.distance.value.toFixed(2)} ${shot.evidence.distance.units}${shot.evidence.distance.calibration_quality === "projected_basket_assumption_review" ? " · review" : ""}`
                   : "Unavailable · calibrate court"}
               />
               <Metric label="Motion" result={shot.evidence.motion_events?.motion_type?.replaceAll("_", " ") ?? "Unknown"} />
@@ -262,12 +247,11 @@ export function ShotDataPanel({ session, shot, tab, onSeekFrame }: ShotDataPanel
               <Metric label="Release" result={releaseTime(shot.release_time)} />
               <Metric label="Entry angle" result={entryAngle} />
               {entryNote ? <p className="basis-note">{entryNote}</p> : null}
-              <Metric label="Release speed" result={flightMetric("release_speed_ms", " m/s")} />
-              <Metric label="Release height" result={flightMetric("release_height_m", " m", 2)} />
-              <Metric label="Arc peak" result={flightMetric("arc_peak_m", " m", 2)} />
+              <Metric label="Release speed" result={value(shot.release_speed_ms, " m/s")} />
+              <Metric label="Release height" result={value(shot.release_height_m, " m", heightDigits)} />
+              <Metric label="Arc peak" result={value(shot.arc_peak_m, " m", heightDigits)} />
               {browserFlight && hasFlightMetrics ? (
-                <p className="basis-note">Camera-view estimates from {browserFlight.ball_samples} ball positions and {browserFlight.rim_samples} checked rim frames.
-                  The ranges show sensitivity to tracking and release timing. Camera perspective adds error.</p>
+                <p className="basis-note">Camera-view estimates from {browserFlight.ball_samples} ball positions and {browserFlight.rim_samples} checked rim frames.</p>
               ) : null}
               {IS_GITHUB_PAGES && !hasFlightMetrics ? (
                 <p className="basis-note">{session.artifacts.original.startsWith("blob:")
