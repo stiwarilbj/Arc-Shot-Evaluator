@@ -172,7 +172,7 @@
 }
 .home-feature-link:focus-visible,
 .home-preview button:focus-visible {
-  outline: 2px solid var(--orange);
+  outline: var(--focus-outline);
   outline-offset: 4px;
 }
 .home-feature-detail {
@@ -197,7 +197,7 @@
   align-items: center;
 }
 .arc-home :is(a, button):focus-visible {
-  outline: 2px solid var(--orange);
+  outline: var(--focus-outline);
   outline-offset: 4px;
 }
 .home-preview {

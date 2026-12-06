@@ -168,6 +168,35 @@ export function ArcShotEvaluatorApp() {
   }, [theme]);
 
   useEffect(() => {
+    const root = document.documentElement;
+    const controller = new AbortController();
+    const listenerOptions = { capture: true, signal: controller.signal };
+    let keyboardInput = true;
+
+    document.addEventListener("pointerdown", () => {
+      keyboardInput = false;
+      root.toggleAttribute("data-pointer-focus", true);
+    }, listenerOptions);
+    document.addEventListener("keydown", (event) => {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.key === "Shift") return;
+      keyboardInput = true;
+      const range = event.target instanceof HTMLInputElement && event.target.type === "range";
+      if (event.key === "Tab" || (range && /^(Arrow|Home$|End$|Page)/.test(event.key))) {
+        root.removeAttribute("data-pointer-focus");
+      }
+    }, listenerOptions);
+    document.addEventListener("focusin", () => {
+      // Roving focus and dialogs can move focus from a keyboard handler.
+      if (keyboardInput) root.removeAttribute("data-pointer-focus");
+    }, listenerOptions);
+
+    return () => {
+      controller.abort();
+      root.removeAttribute("data-pointer-focus");
+    };
+  }, []);
+
+  useEffect(() => {
     const controller = new AbortController();
     fetchExampleVideos(controller.signal)
       .then(setExamples)

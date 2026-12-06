@@ -113,7 +113,7 @@
 .jumper-workspace button:focus-visible,
 .jumper-workspace select:focus-visible,
 .workspace-others button:focus-visible {
-  outline: 2px solid var(--orange);
+  outline: var(--focus-outline);
   outline-offset: 3px;
 }
 .jumper-workspace [hidden] {
@@ -772,7 +772,7 @@
   content: "−";
 }
 .jumper-backup summary:focus-visible {
-  outline: 2px solid var(--orange);
+  outline: var(--focus-outline);
   outline-offset: 4px;
 }
 .jumper-backup-actions {
@@ -937,7 +937,7 @@
   border-right: 2px solid currentColor;
 }
 .jumper-trim-handle:focus-visible {
-  outline: 2px solid var(--text);
+  outline: var(--focus-outline);
   outline-offset: 2px;
 }
 .jumper-trim-preview {
@@ -951,7 +951,7 @@
   box-shadow: inset 0 0 0 1px #ff753c;
 }
 .jumper-edit-panel button.jumper-edit-piece:focus-visible {
-  outline: 2px solid var(--text);
+  outline: var(--focus-outline);
   outline-offset: 2px;
 }
 .jumper-piece-thumbnails {
@@ -1165,7 +1165,7 @@
   box-sizing: border-box;
 }
 .jumper-caption-grip:focus-visible {
-  outline: 3px solid #ff753c;
+  outline: var(--focus-outline);
   outline-offset: 2px;
   z-index: 4;
 }
@@ -1357,7 +1357,7 @@
     scrollbar-gutter: stable;
   }
   .jumper-app-shell .jumper-view:focus-visible {
-    outline: 2px solid var(--orange);
+    outline: var(--focus-outline);
     outline-offset: -2px;
   }
   .jumper-app-shell .jumper-view-guess,

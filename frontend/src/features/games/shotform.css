@@ -53,7 +53,7 @@
   border-color:var(--sj-accent)
 }
 .shotform-game button:focus-visible,.shotform-game input:focus-visible{
-  outline:2px solid var(--sj-accent);
+  outline: var(--focus-outline);
   outline-offset:3px
 }
 .shotform-game button:disabled{

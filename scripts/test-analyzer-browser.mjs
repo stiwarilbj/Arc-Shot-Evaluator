@@ -166,9 +166,8 @@ async function checkUploads() {
   const page = await openPage({ width: 1440, height: 900 });
   const button = page.getByRole("button", { name: /Choose basketball videos/ });
   const choose = async (file) => {
-    await button.focus();
     const picker = page.waitForEvent("filechooser");
-    await page.keyboard.press("Enter");
+    await button.press("Enter");
     await (await picker).setFiles(file);
   };
   const transfer = await page.evaluateHandle(() => {
@@ -800,6 +799,98 @@ async function checkHostedShooterModes() {
   console.log("Example 07 identifies the shooter, estimates start and release, and preserves the pose and review in all three modes");
 }
 
+async function checkPlaybackFocus(width) {
+  const mobile = width < 620;
+  const page = await openPage({ width, height: mobile ? 700 : 900 }, mobile);
+  const activate = (control) => mobile ? control.tap() : control.click();
+  const screenshotDirectory = process.env.ARC_ANALYZER_FOCUS_SCREENSHOTS;
+  try {
+    if (mobile) await activate(page.getByRole("button", { name: "Light", exact: true }));
+    await activate(page.locator(".example-card").filter({ hasText: "Example 05" }));
+    const player = page.getByRole("region", { name: "Video analysis workspace" });
+    const play = player.locator(".play-button");
+    const slider = player.getByRole("slider", { name: "Video position" });
+    const mode = player.getByRole("button", { name: "Original", exact: true });
+    const notes = page.getByRole("textbox", { name: "Shot notes" });
+    const guide = page.getByRole("button", { name: "How to use ARCade Hoops" });
+
+    await activate(play);
+    await expect(play).toHaveAccessibleName("Pause");
+    await page.keyboard.press("ArrowRight");
+    await expect(play).toHaveCSS("outline-style", "none");
+    await activate(play);
+    await expect(play).toHaveAccessibleName("Play");
+
+    await activate(mode);
+    await page.keyboard.press("Tab");
+    await expect(play).toBeFocused();
+    await expect(play).toHaveCSS("outline-style", "solid");
+    await expect(play).toHaveCSS("outline-color", mobile ? "rgb(27, 38, 33)" : "rgb(243, 241, 236)");
+    if (screenshotDirectory && !mobile) {
+      await player.locator(".transport").screenshot({ path: `${screenshotDirectory}/arc-keyboard-focus.png` });
+    }
+    await activate(play);
+    await expect(play).toHaveAccessibleName("Pause");
+    await expect(play).toHaveCSS("outline-style", "none");
+    await activate(play);
+    await expect(play).toHaveAccessibleName("Play");
+    if (mobile) await expect(play).toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
+    if (screenshotDirectory) {
+      if (!mobile) await page.mouse.move(0, 0);
+      await player.locator(".transport").screenshot({ path: `${screenshotDirectory}/arc-pointer-${width}.png` });
+    }
+
+    await activate(slider);
+    await expect(slider).toHaveCSS("outline-style", "none");
+    await activate(mode);
+    await page.keyboard.press("Tab");
+    await expect(play).toBeFocused();
+    if (!mobile) {
+      await page.keyboard.press("Tab");
+      await expect(player.getByRole("button", { name: "Back 10 seconds" })).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(player.getByRole("button", { name: "Forward 10 seconds" })).toBeFocused();
+    }
+    await page.keyboard.press("Tab");
+    await expect(slider).toBeFocused();
+    await expect(slider).toHaveCSS("outline-style", "none");
+    await expect(slider).toHaveCSS("--focus-outline", /^2px solid #/);
+    await page.keyboard.press("ArrowRight");
+    if (screenshotDirectory && !mobile) {
+      await player.locator(".transport").screenshot({ path: `${screenshotDirectory}/arc-keyboard-scrub.png` });
+    }
+
+    await activate(notes);
+    await expect(notes).toBeFocused();
+    await expect(notes).toHaveCSS("outline-style", "none");
+    await page.keyboard.type("Keep the follow-through");
+    await expect(notes).toHaveValue("Keep the follow-through");
+    await expect(notes).toHaveCSS("outline-style", "none");
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Tab");
+    await expect(notes).toBeFocused();
+    await expect(notes).toHaveCSS("outline-style", "solid");
+
+    await activate(guide);
+    const closeGuide = page.getByRole("button", { name: "Close guide" });
+    await expect(closeGuide).toBeFocused();
+    await expect(closeGuide).toHaveCSS("outline-style", "none");
+    await activate(closeGuide);
+    await expect(guide).toBeFocused();
+    await expect(guide).toHaveCSS("outline-style", "none");
+
+    await activate(page.getByRole("button", { name: "Games", exact: true }));
+    await page.keyboard.press("ArrowDown");
+    const menuItem = page.getByRole("menuitem", { name: "Shotform Jenga" });
+    await expect(menuItem).toBeFocused();
+    await expect(menuItem).toHaveCSS("outline-style", "solid");
+    await page.keyboard.press("Escape");
+  } finally {
+    await page.close();
+  }
+  console.log(`Focus at ${width}px kept keyboard navigation visible and removed unwanted outlines on pointer playback, scrubbing, notes, and dialog buttons`);
+}
+
 async function checkSmoothPlayback(width) {
   const touch = width < 620;
   const page = await openPage({ width, height: 780 }, touch);
@@ -1400,6 +1491,8 @@ async function checkHostedAnalyzer() {
   console.log("Review math, current JSON downloads, frame limits, duplicate-attempt protection, note storage failure, and reload passed on desktop and mobile");
   await checkHostedShooterModes();
   await checkHostedShotStatistics();
+  await checkPlaybackFocus(1440);
+  await checkPlaybackFocus(390);
   await checkSmoothPlayback(1440);
   await checkSmoothPlayback(390);
   await checkPlaybackReview(1440, 900);
@@ -1418,6 +1511,10 @@ try {
     console.log("Local queue restored one status poll per job, recovered missing results, and resumed the next example after stopping a stalled poll");
     console.log("Overlapping local corrections submitted explicit clears in order and restored them after reload");
     console.log("A pending local manual add blocked repeat clicks and an occupied frame restored the control");
+  } else if (process.env.ARC_ANALYZER_FOCUS_ONLY) {
+    await checkPlaybackFocus(1440);
+    await checkPlaybackFocus(390);
+    expect(errors).toEqual([]);
   } else if (process.env.ARC_ANALYZER_PLAYBACK_ONLY) {
     await checkSmoothPlayback(1440);
     await checkSmoothPlayback(390);

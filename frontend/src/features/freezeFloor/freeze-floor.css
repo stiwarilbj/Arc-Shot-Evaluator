@@ -40,7 +40,7 @@
   font-weight: 650;
 }
 .freeze-floor :focus-visible {
-  outline: 2px solid var(--orange);
+  outline: var(--focus-outline);
   outline-offset: 3px;
 }
 .ff-heading {

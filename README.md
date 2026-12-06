@@ -12,7 +12,7 @@ The app opens in **Shot Analyzer** · Use **Try other tools** above the upload c
 
 Confirm a free throw as **Make** or **Miss** to see a rough Future FT% estimate based on that shooter’s confirmed attempts in the current video.
 
-Drag the Shot Analyzer’s playback bar to scrub through a clip. The bar follows the video smoothly during playback.
+Drag the Shot Analyzer’s playback bar to scrub through a clip. The bar follows the video smoothly during playback. Press **Tab** to move between controls and see which one has keyboard focus.
 
 For hosted uploads, use a video your browser can decode, preferably H.264 MP4 · The downloaded app normalizes orientation and playback formats where supported
 
