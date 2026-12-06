@@ -90,16 +90,20 @@ ARCade Hoops opens here by default · **Try other tools** above the upload contr
 
 ### Hosted review versus full local analysis
 
-The GitHub Pages version samples video motion to propose windows for **manual
-review** · Supplied examples include prepared multi-player pose tracks; the
-analysis matches the likely shooter from hand, elbow, and leg movement, then
-estimates when the shot motion starts and when release occurs · Orange pose
-angles follow the selected shooter, and stay hidden when the identity is
-ambiguous · Timing includes an uncertainty estimate · Joint angles at release
-require a nearby recorded sample, including after a timing correction · Ordinary
-uploaded videos do not receive full pose, ball, or rim tracking in this hosted
-analysis path, and their outcomes start as **review** · Uploads use the longer
-motion scan but still need a person to review the shooter and release
+The supplied GitHub Pages examples include prepared basketball detections and
+multi-player pose tracks. The analyzer looks for rising ball flight that begins
+at a player’s raised hand, then uses that player’s hand, elbow, and knee motion
+to estimate the start of the shot. Open **Tracking** to jump to either event.
+Orange angles follow the selected shooter and stay hidden when the evidence is
+ambiguous. Release timing is an estimate, and joint angles require a nearby
+recorded pose even after a timing correction.
+
+Fast, Normal, and Deep progressively sample more frames and require more
+observations of the ball after release. If the ball and shooter cannot be
+matched, the analyzer proposes scene-motion windows for manual review. Hosted
+uploads use the same scene-motion review with browser decoding. Confirm each
+attempt’s outcome in review. Reopen a supplied example to analyze it with the
+new tracker while keeping any earlier review in the queue.
 
 Hosted uploads use your browser’s video decoder · If a clip cannot be read, try
 converting it to H.264 MP4 or use the downloaded app
@@ -1104,7 +1108,7 @@ for corrections, device support, models, privacy, and verification details, and 
 
 | Area                               | GitHub Pages website                                                                                               | Downloaded app                                                                                 |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
-| Shot Analyzer                      | Browser motion review; prepared example pose tracks where available · Uploaded footage needs manual outcome review. | Full local Python vision pipeline, available measurements, annotated exports, and Coach Notes |
+| Shot Analyzer                      | Prepared ball and player detections for example clips · Scene-motion windows for uploads · Manual outcome review. | Full local Python vision pipeline, available measurements, annotated exports, and Coach Notes |
 | Playbook / Counter Lab             | Shared browser editor, simulation engine, and worker analysis.                                                     | Same browser editor, simulation engine, and worker analysis                                   |
 | Saved plays                        | Browser storage.                                                                                                   | Local `playbooks/` directory                                                                  |
 | Personal clip processing           | WebGPU worker with SAM 2.1 Tiny ONNX tracking and browser video decoding/encoding.                                 | Native SAM 2.1 through the Python server; available acceleration with CPU fallback            |

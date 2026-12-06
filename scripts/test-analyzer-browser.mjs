@@ -106,7 +106,7 @@ async function waitForRequest(delayed) {
 async function sampleInfo(card) {
   const source = await card.locator("video").evaluate((video) => video.src);
   const filename = decodeURIComponent(new URL(source).pathname.split("/").at(-1));
-  const pose = new URL(`pose-data/${encodeURIComponent(filename)}.json`, source).href;
+  const pose = new URL(`pose-data/${encodeURIComponent(filename)}.json?v=3`, source).href;
   return { source, filename, pose };
 }
 
@@ -647,111 +647,93 @@ async function checkShotReview(width) {
   }
 }
 
-async function checkHostedPoseCoverage(width) {
+async function checkHostedShooterTrack(width, mode) {
   const mobile = width < 620;
   const page = await openPage({ width, height: mobile ? 700 : 900 }, mobile);
   const activate = (control) => mobile ? control.tap() : control.click();
+  const queueKey = "arc-analysis-queue-pages-v1";
+  const result = () => page.evaluate((key) => JSON.parse(localStorage.getItem(key))[0].result, queueKey);
   try {
-    await activate(page.locator(".example-card").filter({ hasText: "Example 12" }));
+    const depth = page.getByRole("radio", { name: new RegExp(`^${mode}`) });
+    if (mode === "Normal") await expect(depth).toHaveAttribute("aria-checked", "true");
+    else await activate(depth);
+    await activate(page.locator(".example-card").filter({ hasText: "Example 07" }));
     const player = page.getByRole("region", { name: "Video analysis workspace" });
-    await expect(player).toBeVisible({ timeout: 45000 });
+    await expect(page.getByRole("group", { name: "Correct shot outcome" })).toBeVisible({ timeout: 45000 });
+    const assessment = await result();
+    expect(assessment.processing_mode).toBe(mode.toLowerCase());
+    expect(assessment.shots).toHaveLength(1);
+    const [shot] = assessment.shots;
+    const { fps } = assessment.session;
+    const { pose_track_id: person, motion_events: motion } = shot.evidence;
+    expect(person).toBeTruthy();
+    expect(motion.timing_source).toBe("ball_departure");
+    expect(motion.motion_start_source).toBe("tracked_shooter_pose");
+    expect(motion.motion_start_time).toBeGreaterThan(3.05);
+    expect(motion.motion_start_time).toBeLessThan(3.5);
+    expect(shot.release_time).toBeGreaterThan(3.65);
+    expect(shot.release_time).toBeLessThan(3.80);
+    expect(shot.evidence.observed_ball_frames).toBeGreaterThanOrEqual({ Fast: 3, Normal: 4, Deep: 5 }[mode]);
+    const poses = assessment.pose_overlay.frames;
+    expect([...new Set(poses.map(({ track_id }) => track_id))]).toEqual([person]);
+    const releasePose = poses.find(({ frame }) => frame === shot.evidence.pose_sample_frame);
+    expect((releasePose.box[0] + releasePose.box[2]) / 2).toBeGreaterThan(840);
+
+    const tracking = page.getByRole("button", { name: "Tracking", exact: true });
+    await activate(tracking);
+    await expect(page.getByText(/Ball departure · estimated release/)).toBeVisible();
     const video = player.locator("video");
-    await expect.poll(() => video.evaluate((element) => element.readyState)).toBeGreaterThan(0);
-    await activate(player.getByRole("button", { name: "Pose", exact: true }));
-    const queueKey = "arc-analysis-queue-pages-v1";
-    const track = await page.evaluate((key) => JSON.parse(localStorage.getItem(key))[0].result.pose_overlay, queueKey);
-    const { frames, fps, stride } = track;
-    const gapIndex = frames.findIndex((sample, index) => index > 0 && sample.frame - frames[index - 1].frame > stride);
-    expect(gapIndex).toBeGreaterThan(0);
-    const gap = frames[gapIndex - 1].frame + stride;
-    const last = frames.at(-1).frame;
-    expect(await video.evaluate((element) => element.duration)).toBeGreaterThan(last / fps + 1);
-    const coverageNote = player.getByText("Pose unavailable here", { exact: true });
-    const canvas = player.locator("canvas");
-    async function checkPoseAt(time, available) {
-      await video.evaluate(async (element, time) => {
-        await new Promise((resolve) => {
-          element.addEventListener("seeked", resolve, { once: true });
-          element.currentTime = time;
-        });
-      }, time);
-      await expect.poll(() => canvas.evaluate((element) => {
-        const pixels = element.getContext("2d").getImageData(0, 0, element.width, element.height).data;
-        return pixels.some((value, index) => index % 4 === 3 && value > 0);
-      })).toBe(available);
-      if (available) await expect(coverageNote).toBeHidden();
-      else await expect(coverageNote).toBeVisible();
-    }
-    await checkPoseAt(frames[gapIndex - 1].frame / fps, true);
-    await checkPoseAt(gap / fps, false);
-    const hiddenSample = frames.find((sample) => sample.keypoints.every((point) => point[2] < 0.16));
-    expect(hiddenSample).toBeDefined();
-    await checkPoseAt(hiddenSample.frame / fps, false);
-    const firstVisibleAfterGap = frames.slice(gapIndex).find((sample) => sample.keypoints.some((point) => point[2] >= 0.16));
-    expect(firstVisibleAfterGap).toBeDefined();
-    await checkPoseAt(firstVisibleAfterGap.frame / fps, true);
-    await checkPoseAt(last / fps + 1, false);
-    await checkPoseAt(last / fps, true);
-    await activate(player.getByRole("button", { name: "Play", exact: true }));
-    await expect(coverageNote).toBeVisible();
-    await activate(player.getByRole("button", { name: "Pause", exact: true }));
-
-    const readExport = async () => {
-      const href = await page.getByRole("link", { name: "Shot data JSON" }).getAttribute("href");
-      return page.evaluate(async (url) => (await (await fetch(url)).json()), href);
+    const currentTime = () => video.evaluate((element) => element.currentTime);
+    const seekTo = async (label, time) => {
+      await activate(page.getByRole("button", { name: new RegExp(`^${label}\\s*Frame`) }));
+      await expect.poll(async () => Math.abs(await currentTime() - time)).toBeLessThan(1 / fps);
     };
-    const original = await readExport();
-    for (const shot of original.filter((shot) => shot.release_time * fps > last + stride / 2)) {
-      expect(shot.evidence.pose_sample_frame).toBeNull();
-      expect(Object.values(shot.form).every((angle) => angle === null)).toBe(true);
-    }
-    const supported = original.find((shot) => shot.evidence.pose_sample_frame != null && shot.form.elbow != null);
-    expect(supported).toBeTruthy();
-
-    const release = page.getByRole("spinbutton", { name: "Release frame" });
-    const save = page.getByRole("button", { name: "Save timing / shooter correction" });
-    const noReleasePose = page.getByText("No recorded pose at this release", { exact: true });
-    await activate(page.getByRole("group", { name: "Correct shot outcome" }).getByRole("button", { name: "MAKE", exact: true }));
-    await release.fill(String(gap));
-    await activate(save);
-    await expect(noReleasePose).toBeVisible();
-    const unsupported = (await readExport())[0];
-    expect(unsupported).toMatchObject({
-      outcome: "make", release_frame: gap, form: { elbow: null, knee: null, shoulder: null, hip: null },
-      evidence: { pose_sample_frame: null, pose_confidence: 0, shot_quality: null, mechanics_quality: null },
+    await seekTo("Shot motion start", motion.motion_start_time);
+    await seekTo("Release", shot.release_time);
+    const showPose = player.getByRole("button", { name: "Pose", exact: true });
+    await activate(showPose);
+    const canvas = player.locator("canvas");
+    const overlayVisible = () => canvas.evaluate((element) => {
+      const { width, height } = element;
+      const pixels = element.getContext("2d").getImageData(0, 0, width, height).data;
+      return pixels.some((value, index) => index % 4 === 3 && value > 0);
     });
-    await expect(page.getByText("Visible shot quality", { exact: true })).toHaveCount(0);
-    await activate(page.getByRole("button", { name: "Tracking", exact: true }));
-    await expect(page.locator(".metric-row").filter({ hasText: "Pose confidence" }).locator("strong")).toHaveText("Unavailable");
+    await expect.poll(overlayVisible).toBe(true);
+    const coverageNote = player.getByText("Pose unavailable here");
+    await expect(coverageNote).toBeHidden();
+    if (mode === "Normal") {
+      const stride = assessment.pose_overlay.stride;
+      const gapIndex = poses.findIndex((sample, index) => index > 0 && sample.frame - poses[index - 1].frame > stride);
+      expect(gapIndex).toBeGreaterThan(0);
+      const gap = (poses[gapIndex - 1].frame + stride) / fps;
+      await video.evaluate((element, time) => { element.currentTime = time; }, gap);
+      await expect.poll(overlayVisible).toBe(false);
+      await expect(coverageNote).toBeVisible();
+      await seekTo("Release", shot.release_time);
+      await expect.poll(overlayVisible).toBe(true);
+    }
 
-    // Reopening a pre-fix result must discard stale derived measures without rerunning analysis.
-    await page.evaluate(({ key, supported }) => {
-      const queue = JSON.parse(localStorage.getItem(key));
-      const { result } = queue[0];
-      const first = result.shots[0];
-      delete result.pose_overlay.stride;
-      delete first.evidence.pose_sample_frame;
-      first.form = supported.form;
-      first.evidence.shot_quality = supported.evidence.shot_quality;
-      first.evidence.pose_confidence = supported.evidence.pose_confidence;
-      localStorage.setItem(key, JSON.stringify(queue));
-    }, { key: queueKey, supported });
+    await page.getByRole("textbox", { name: "Shooter label (optional)" }).fill("Verified shooter");
+    await activate(page.getByRole("button", { name: "Save timing / shooter correction" }));
+    await expect.poll(async () => (await result()).shots[0].evidence).toMatchObject({
+      shooter_id: "Verified shooter", pose_track_id: person,
+    });
     await page.reload();
     await activate(page.getByTitle("Open this analysis"));
-    await activate(page.getByRole("button", { name: "Shot 01", exact: true }));
-    await expect(noReleasePose).toBeVisible();
-    await expect(release).toHaveValue(String(gap));
-    expect((await readExport())[0]).toEqual(unsupported);
-    await release.fill(String(supported.evidence.pose_sample_frame));
-    await activate(save);
-    await expect(noReleasePose).toBeHidden();
-    expect((await readExport())[0]).toMatchObject({
-      outcome: "make", form: supported.form, evidence: { pose_sample_frame: supported.evidence.pose_sample_frame },
-    });
+    await expect(page.getByRole("textbox", { name: "Shooter label (optional)" })).toHaveValue("Verified shooter");
+    expect((await result()).shots[0].evidence.pose_sample_frame).toBe(releasePose.frame);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   } finally {
     await page.close();
   }
+}
+
+async function checkHostedShooterModes() {
+  await checkHostedShooterTrack(1440, "Fast");
+  await checkHostedShooterTrack(1440, "Normal");
+  await checkHostedShooterTrack(320, "Deep");
+  expect(errors).toEqual([]);
+  console.log("Example 07 identifies the shooter, estimates start and release, and preserves the pose and review in all three modes");
 }
 
 async function checkPlaybackReview(width, height) {
@@ -951,7 +933,7 @@ async function checkCorrectionDetails() {
       result.shot_mode = "jump_shot";
       const shot = result.shots[0];
       const fps = result.session.fps;
-      result.shots = [shot, { ...shot, id: shot.id + 1, evidence: { ...shot.evidence } }];
+      result.shots = [shot, { ...shot, id: shot.id + 1, evidence: { ...shot.evidence, shooter_id: null } }];
       shot.evidence.shooter_id = "model-player";
       shot.evidence.defenders = [{ id: "guard-2", role: "opponent", evidence_frames: [shot.release_frame] }];
       shot.evidence.player_height_m = 1.95;
@@ -1278,9 +1260,7 @@ async function checkHostedAnalyzer() {
   await checkShotReview(1440);
   await checkShotReview(320);
   console.log("Review math, current JSON downloads, frame limits, duplicate-attempt protection, note storage failure, and reload passed on desktop and mobile");
-  await checkHostedPoseCoverage(1440);
-  await checkHostedPoseCoverage(320);
-  console.log("Example 12 pose gaps, unsupported release measurements, and saved corrections passed on desktop and mobile");
+  await checkHostedShooterModes();
   await checkPlaybackReview(1440, 900);
   await checkPlaybackReview(1280, 780);
   await checkPlaybackReview(1050, 780);
@@ -1297,6 +1277,8 @@ try {
     console.log("Local queue restored one status poll per job, recovered missing results, and resumed the next example after stopping a stalled poll");
     console.log("Overlapping local corrections submitted explicit clears in order and restored them after reload");
     console.log("A pending local manual add blocked repeat clicks and an occupied frame restored the control");
+  } else if (process.env.ARC_ANALYZER_SHOOTER_ONLY) {
+    await checkHostedShooterModes();
   } else {
     await checkHostedAnalyzer();
   }

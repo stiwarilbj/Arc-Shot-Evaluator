@@ -3,10 +3,10 @@ import { browserSamplingPlan, isProcessingMode, processingModeLabel, PROCESSING_
 
 assert.deepEqual(PROCESSING_MODE_OPTIONS.map((option) => option.value), ['fast', 'normal', 'deep']);
 assert.deepEqual(PROCESSING_MODE_OPTIONS.map((option) => option.label), ['Fast', 'Normal', 'Deep']);
-assert.deepEqual(browserSamplingPlan('fast', 20), { sampleCount: 35, candidateLimit: 4 });
-assert.deepEqual(browserSamplingPlan('normal', 20), { sampleCount: 65, candidateLimit: 7 });
-assert.deepEqual(browserSamplingPlan('deep', 20), { sampleCount: 120, candidateLimit: 10 });
-assert.deepEqual(browserSamplingPlan('fast', 0), { sampleCount: 12, candidateLimit: 4 });
+assert.deepEqual(browserSamplingPlan('fast', 20), { sampleCount: 40, candidateLimit: 4 });
+assert.deepEqual(browserSamplingPlan('normal', 20), { sampleCount: 75, candidateLimit: 7 });
+assert.deepEqual(browserSamplingPlan('deep', 20), { sampleCount: 150, candidateLimit: 10 });
+assert.deepEqual(browserSamplingPlan('fast', 0), { sampleCount: 14, candidateLimit: 4 });
 assert.ok(browserSamplingPlan('fast', 20).sampleCount < browserSamplingPlan('normal', 20).sampleCount);
 assert.ok(browserSamplingPlan('normal', 20).sampleCount < browserSamplingPlan('deep', 20).sampleCount);
 assert.equal(isProcessingMode('fast'), true);

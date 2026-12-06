@@ -97,8 +97,10 @@ export function reviewShotMotion(shot: ShotAnalysis, fps: number, takeoffFrame?:
       ? Number(((end - start) / fps * 1000).toFixed(1))
       : null;
   }
+  const invalidateOnset = events?.motion_start_frame != null && events.motion_start_frame >= shot.release_frame;
   const motion = {
     ...events,
+    ...(invalidateOnset ? { motion_start_frame: null, motion_start_time: null, motion_start_source: undefined } : {}),
     takeoff_frame: takeoff,
     release_frame: shot.release_frame,
     release_time: shot.release_time,
@@ -149,7 +151,7 @@ export function refreshBrowserShotReview(session: AnalysisSession): AnalysisSess
     let updated = reviewShotMotion(shot, session.session.fps);
     // The persisted motion-window flag also identifies generated shots in older browser reviews.
     if (session.pose_overlay && shot.flags.includes(BROWSER_MOTION_WINDOW_FLAG)) {
-      const pose = browserReleasePose(session.pose_overlay, shot.release_time, shot.evidence.shooter_id ?? undefined);
+      const pose = browserReleasePose(session.pose_overlay, shot.release_time, shot.evidence.pose_track_id ?? shot.evidence.shooter_id ?? undefined);
       const flags = updated.flags.filter((flag) => flag !== VISIBLE_FORM_REVIEW_FLAG);
       if (pose.evidence.shot_quality != null && pose.evidence.shot_quality < 0.45) flags.push(VISIBLE_FORM_REVIEW_FLAG);
       updated = {

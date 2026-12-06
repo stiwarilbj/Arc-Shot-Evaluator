@@ -1,8 +1,7 @@
-"""Generate multi-person pose tracks for the static GitHub Pages overlay.
+"""Generate player pose tracks and ball observations for the GitHub Pages analyzer.
 
-The browser uses these tracks to associate body motion with the shooter before
-drawing joint angles. Keeping every credible player pose avoids choosing a
-referee or foreground player just because they are near the center of a frame.
+The browser compares player poses with the ball’s flight to identify the
+shooter before estimating motion timing and drawing joint angles.
 The downloaded app continues to run its full local model pipeline.
 """
 
@@ -23,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "examples"
 OUTPUT = EXAMPLES / "pose-data"
 MODEL_PATH = ROOT / "models" / "yolo11n-pose.pt"
+BALL_MODEL_PATH = ROOT / "models" / "ebard-yolov8n.pt"
 SAMPLES_PER_SECOND = 12
 MAX_PEOPLE_PER_FRAME = 20
 MAX_TRACK_GAP = 3
@@ -162,7 +162,25 @@ class PoseTracker:
         return rows
 
 
-def generate(path: Path, model: YOLO) -> None:
+def ball_and_rim(result) -> tuple[list[list[float]], list[float] | None]:
+    balls = []
+    rim = None
+    if result.boxes is None:
+        return balls, rim
+    boxes = result.boxes.data.cpu().tolist()
+    for x1, y1, x2, y2, confidence, class_id in boxes:
+        label = result.names[int(class_id)]
+        if label not in {"basketball", "hoop"}:
+            continue
+        observation = [round((x1 + x2) / 2, 1), round((y1 + y2) / 2, 1), round(confidence, 3)]
+        if label == "basketball" and len(balls) < 4:
+            balls.append(observation)
+        elif label == "hoop" and rim is None and confidence >= 0.45:
+            rim = observation
+    return balls, rim
+
+
+def generate(path: Path, model: YOLO, ball_model: YOLO) -> None:
     capture = cv2.VideoCapture(str(path))
     if not capture.isOpened():
         raise RuntimeError(f"Could not open {path}")
@@ -173,6 +191,7 @@ def generate(path: Path, model: YOLO) -> None:
     stride = max(1, round(fps / SAMPLES_PER_SECOND))
     tracker = PoseTracker(width, height)
     frames: list[dict] = []
+    ball_frames = []
     frame_index = 0
     sample_index = 0
     previous_gray = None
@@ -191,13 +210,20 @@ def generate(path: Path, model: YOLO) -> None:
             previous_gray = gray
             result = model.predict(frame, verbose=False, device="cpu", conf=0.18, imgsz=960)[0]
             frames.extend(tracker.update(frame_index, sample_index, pose_candidates(result, width, height)))
+            ball_result = ball_model.predict(frame, verbose=False, device="cpu", conf=0.22, imgsz=960)[0]
+            balls, rim = ball_and_rim(ball_result)
+            if balls:
+                ball_frames.append({"frame": frame_index, "balls": balls, "rim": rim})
             sample_index += 1
         frame_index += 1
         if frame_index % 120 == 0:
             print(f"{path.name}: {frame_index}/{frame_count}", flush=True)
     capture.release()
     output = OUTPUT / f"{path.name}.json"
-    payload = {"version": 2, "width": width, "height": height, "fps": fps, "stride": stride, "frames": frames}
+    payload = {
+        "version": 3, "width": width, "height": height, "fps": fps, "stride": stride,
+        "frames": frames, "ball_frames": ball_frames,
+    }
     output.write_text(json.dumps(payload, separators=(",", ":")) + "\n")
     tracks = len({item["track_id"] for item in frames})
     print(f"wrote {output} ({len(frames)} person samples across {tracks} tracks)", flush=True)
@@ -208,9 +234,10 @@ def main() -> int:
     parser.add_argument("--clip", help="Generate only the named example clip")
     args = parser.parse_args()
     OUTPUT.mkdir(parents=True, exist_ok=True)
-    if not MODEL_PATH.exists():
-        print(f"Pose model is missing: {MODEL_PATH}", file=sys.stderr)
-        return 1
+    for checkpoint in (MODEL_PATH, BALL_MODEL_PATH):
+        if not checkpoint.exists():
+            print(f"Model is missing: {checkpoint}", file=sys.stderr)
+            return 1
     paths = sorted(path for path in EXAMPLES.glob("*.mp4") if path.is_file())
     if args.clip:
         paths = [path for path in paths if path.name == args.clip]
@@ -221,8 +248,9 @@ def main() -> int:
         print("No example clips found", file=sys.stderr)
         return 1
     model = YOLO(str(MODEL_PATH))
+    ball_model = YOLO(str(BALL_MODEL_PATH))
     for path in paths:
-        generate(path, model)
+        generate(path, model, ball_model)
     return 0
 
 

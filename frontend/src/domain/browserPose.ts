@@ -138,26 +138,40 @@ function armAndLegMovement(first: PoseMotionSample, second: PoseMotionSample) {
   return movement([7, 8, 9, 10]) * 0.75 + movement([13, 14, 15, 16]) * 0.25;
 }
 
-function motionStart(samples: PoseMotionSample[], releaseFrame: number, baselineHand: number, baselineKnee: number | null, fps: number) {
-  const throughRelease = samples.filter((sample) => sample.frame.frame <= releaseFrame);
+function motionStart(samples: PoseMotionSample[], releaseFrame: number, baselineHand: number, baselineKnee: number | null, fps: number, earliestFrame = 0) {
+  const throughRelease = samples.filter((sample) => sample.frame.frame < releaseFrame);
   const activities: Array<{ frame: number; value: number }> = [];
   for (let index = 1; index < throughRelease.length; index += 1) {
     const previous = throughRelease[index - 1];
     const current = throughRelease[index];
-    if ((current.frame.frame - previous.frame.frame) / fps > 0.14) continue;
+    if (previous.frame.frame < earliestFrame || (current.frame.frame - previous.frame.frame) / fps > 0.14) continue;
     activities.push({ frame: previous.frame.frame, value: armAndLegMovement(previous, current) });
   }
   const activeThreshold = Math.max(0.045, median(activities.map((item) => item.value)) * 2.2);
   for (let index = 0; index < activities.length; index += 1) {
     const current = activities[index];
     const next = activities[index + 1];
-    if (current.value < activeThreshold || !next || next.value < activeThreshold * 0.55) continue;
+    if (current.value < activeThreshold || !next || next.frame - current.frame > fps * 0.14
+      || next.value < activeThreshold * 0.55) continue;
     return current.frame;
   }
 
-  const change = throughRelease.find((sample) => sample.handLift >= baselineHand + 0.16
-    || (baselineKnee != null && sample.kneeAngle != null && sample.kneeAngle >= baselineKnee + 14));
+  const change = throughRelease.find((sample) => sample.frame.frame >= earliestFrame
+    && (sample.handLift >= baselineHand + 0.16
+      || (baselineKnee != null && sample.kneeAngle != null && sample.kneeAngle >= baselineKnee + 14)));
   return change?.frame.frame ?? null;
+}
+
+/** Estimate the final shooting movement on the player who held the ball. */
+export function browserPoseMotionStart(overlay: BrowserPoseOverlay, trackId: string, releaseFrame: number) {
+  const samples = trackSamples(overlay, trackId, releaseFrame / overlay.fps);
+  const baseline = samples.filter((sample) => sample.frame.frame < releaseFrame - overlay.fps * 0.55);
+  if (baseline.length < 2) return null;
+  const baselineHand = median(baseline.map((sample) => sample.handLift));
+  const knees = baseline.flatMap((sample) => sample.kneeAngle == null ? [] : [sample.kneeAngle]);
+  // Preserve a longer baseline, then look for movement close to the launch.
+  return motionStart(samples, releaseFrame, baselineHand, knees.length ? median(knees) : null, overlay.fps,
+    releaseFrame - overlay.fps * 1.05);
 }
 
 function scoreShooterTrack(samples: PoseMotionSample[], eventTime: number, overlay: BrowserPoseOverlay) {
@@ -166,8 +180,8 @@ function scoreShooterTrack(samples: PoseMotionSample[], eventTime: number, overl
   const baselineSamples = before.length >= 2 ? before : samples.slice(0, Math.max(1, Math.floor(samples.length / 2)));
   const baselineHand = median(baselineSamples.map((sample) => sample.handLift));
   const baselineKnee = median(baselineSamples.flatMap((sample) => sample.kneeAngle == null ? [] : [sample.kneeAngle]));
-  const releaseCandidates = samples.filter((sample) => Math.abs(sample.time - eventTime) <= 0.25);
-  const releasePool = releaseCandidates.length ? releaseCandidates : samples.slice(-Math.min(4, samples.length));
+  const releasePool = samples.filter((sample) => Math.abs(sample.time - eventTime) <= 0.25);
+  if (!releasePool.length) return null;
   const releaseScore = (sample: PoseMotionSample) => {
     return sample.handLift * 0.62 + clamp((sample.elbowExtension - 90) / 90, 0, 1) * 0.38;
   };

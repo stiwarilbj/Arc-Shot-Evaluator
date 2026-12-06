@@ -74,6 +74,7 @@ export function VideoWorkspace({ session, shot, mode, onMode, seekRequest = null
   const [fullscreen, setFullscreen] = useState(false);
   const sources = session.artifacts;
   const overlay = session.pose_overlay?.frames.length ? session.pose_overlay : undefined;
+  const poseTrackId = shot?.evidence.pose_track_id ?? shot?.evidence.shooter_id ?? undefined;
   const modes: Array<{ id: VideoMode; label: string }> = [];
   if (overlay || (sources.pose && sources.pose !== sources.original)) modes.push({ id: "pose", label: "Pose" });
   if (sources.annotated && sources.annotated !== sources.original && sources.annotated !== sources.pose) {
@@ -162,7 +163,7 @@ export function VideoWorkspace({ session, shot, mode, onMode, seekRequest = null
       const offsetX = (displayWidth - overlay.width * scale) / 2;
       const offsetY = (displayHeight - overlay.height * scale) / 2;
       context.setTransform(pixelRatio * scale, 0, 0, pixelRatio * scale, pixelRatio * offsetX, pixelRatio * offsetY);
-      const frame = browserPoseAtTime(overlay, video.currentTime, shot?.evidence.shooter_id ?? undefined);
+      const frame = browserPoseAtTime(overlay, video.currentTime, poseTrackId);
       const unavailable = frame === undefined;
       if (unavailable !== lastUnavailable) {
         lastUnavailable = unavailable;
@@ -251,7 +252,7 @@ export function VideoWorkspace({ session, shot, mode, onMode, seekRequest = null
       video.removeEventListener("timeupdate", render);
       document.removeEventListener("visibilitychange", render);
     };
-  }, [active, overlay, showPose, source, shot?.evidence.shooter_id]);
+  }, [active, overlay, showPose, source, poseTrackId]);
 
   function switchMode(nextMode: VideoMode) {
     const video = videoRef.current;

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { browserPoseAtTime, browserReleasePose, browserShotMotion, BROWSER_MOTION_WINDOW_FLAG } from "../frontend/src/domain/browserPose.ts";
+import { browserFlightReleases } from "../frontend/src/domain/browserShotFlight.ts";
 import { refreshBrowserShotReview } from "../frontend/src/domain/shotReview.ts";
 
 function sample(frame) {
@@ -69,11 +70,34 @@ const suppliedExample = JSON.parse(await readFile(new URL(
   "../examples/pose-data/a9dbfe7f-11d3-b580-fefc-dc310cdd9e0d_1280x720.mp4.json",
   import.meta.url,
 ), "utf8"));
-const suppliedMotion = browserShotMotion(suppliedExample, 3.8);
-const suppliedShooterPose = browserPoseAtTime(suppliedExample, suppliedMotion.releaseTime, suppliedMotion.shooterTrackId);
-assert.ok(suppliedShooterPose, "The supplied broadcast clip should resolve a shooter track");
-assert.ok((suppliedShooterPose.box[0] + suppliedShooterPose.box[2]) / 2 > 800, "The overlay should follow the shooter at screen right, not the referee in the foreground");
-assert.ok(suppliedMotion.motionStartTime < suppliedMotion.releaseTime - 0.25, "Shot movement should start before the release estimate");
+for (const mode of ["fast", "normal", "deep"]) {
+  const releases = browserFlightReleases(suppliedExample, mode);
+  assert.equal(releases.length, 1, `${mode} should find the one visible free throw across the whole clip`);
+  const [release] = releases;
+  const pose = browserPoseAtTime(suppliedExample, release.releaseTime, release.shooterTrackId);
+  assert.ok(pose && (pose.box[0] + pose.box[2]) / 2 > 840, "The overlay follows the shooter on screen right");
+  assert.ok(release.motionStartTime >= 3.10 && release.motionStartTime <= 3.45);
+  assert.ok(release.releaseTime >= 3.65 && release.releaseTime <= 3.80);
+}
+const occludedExample = JSON.parse(await readFile(new URL(
+  "../examples/pose-data/6780e35b-0ddf-cba1-a979-1c2634c51eea_1280x720.mp4.json",
+  import.meta.url,
+), "utf8"));
+const [occludedRelease] = browserFlightReleases(occludedExample, "deep");
+assert.ok(occludedRelease?.releaseTime >= 5.0 && occludedRelease.releaseTime <= 5.2);
+assert.ok(occludedRelease.motionStartTime < occludedRelease.releaseTime);
+const occludedShooter = browserPoseAtTime(occludedExample, occludedRelease.releaseTime, occludedRelease.shooterTrackId);
+assert.ok(occludedShooter && (occludedShooter.box[0] + occludedShooter.box[2]) / 2 < 500);
+const insufficientFlight = { ...suppliedExample, ball_frames: suppliedExample.ball_frames.filter(({ frame }) => frame >= 220 && frame <= 235) };
+assert.equal(browserFlightReleases(insufficientFlight, "fast").length, 1);
+assert.equal(browserFlightReleases(insufficientFlight, "normal").length, 1);
+assert.deepEqual(browserFlightReleases(insufficientFlight, "deep"), []);
+const ambiguous = {
+  ...suppliedExample,
+  frames: suppliedExample.frames.flatMap((frame) => frame.track_id === "p013"
+    ? [frame, { ...frame, track_id: "competing-track" }] : [frame]),
+};
+assert.deepEqual(browserFlightReleases(ambiguous, "normal"), [], "A competing shooter with equal evidence must not be drawn");
 
 const supported = browserReleasePose(track, 6 / 60);
 assert.equal(supported.evidence.pose_sample_frame, 6);

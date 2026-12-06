@@ -223,6 +223,16 @@ export function ShotDataPanel({ session, shot, tab, onSessionChange, onSeekFrame
   const outcome = OUTCOME[shot.outcome];
   const OutcomeIcon = outcome.Icon;
   const isJumpShot = (session.shot_mode ?? shot.shot_mode) === "jump_shot";
+  const events = shot.evidence.motion_events;
+  const shooterMatch = shot.evidence.shooter_association_confidence ?? 0;
+  const releaseUncertainty = ((events?.uncertainty_frames ?? 0) / Math.max(1, session.session.fps)).toFixed(2);
+  const timingBasis = events?.timing_source === "ball_departure"
+    ? `Ball departure · estimated release ±${releaseUncertainty} s`
+    : events?.timing_source === "manual_review"
+      ? "Release frame set in review"
+      : events?.motion_start_source === "tracked_shooter_pose"
+        ? `Hands, elbows, and knees · timing uncertainty ±${releaseUncertainty} s`
+        : "Scene motion estimate · confirm the shooter and release frame in the video";
   return (
     <aside className="shot-data-panel" aria-label={`Shot ${shot.id} evidence`}>
       <h2>Shot {String(shot.id).padStart(2, "0")}</h2>
@@ -256,27 +266,33 @@ export function ShotDataPanel({ session, shot, tab, onSessionChange, onSeekFrame
               <Metric label="Release after takeoff" result={shot.evidence.motion_events?.release_after_takeoff_ms == null ? "Unavailable" : `${shot.evidence.motion_events.release_after_takeoff_ms.toFixed(0)} ms`} />
               <Metric label="Defenders tracked" result={String(shot.evidence.defenders?.length ?? 0)} />
               <p className="basis-note">{shot.evidence.statistics_eligibility?.reason ?? "Shot subtype remains subject to review"}</p>
-              <div className="event-links" aria-label="Jump-shot evidence frames">
-                <h4>Evidence frames</h4>
-                {[
-                  ["Shot motion start", shot.evidence.motion_events?.motion_start_frame],
-                  ["Preparation", shot.evidence.motion_events?.gather_frame],
-                  ["Takeoff", shot.evidence.motion_events?.takeoff_frame],
-                  ["Release", shot.release_frame],
-                  ["Contest", shot.evidence.defenders?.[0]?.evidence_frames?.[0]],
-                  ["Rim interaction", shot.evidence.crossing_frame ?? undefined],
-                  ["Landing", shot.evidence.motion_events?.landing_frame],
-                ].map(([label, frame]) => (
-                  <button key={label} type="button" className="evidence-link" disabled={typeof frame !== "number"} onClick={() => {
-                    if (typeof frame === "number") onSeekFrame?.(frame);
-                  }}>
-                    {label}<span>{typeof frame === "number" ? `Frame ${frame}` : "Unavailable"}</span>
-                  </button>
-                ))}
-              </div>
             </>
           ) : null}
-          <Metric icon={<ScanLine size={15} />} label="Ball coverage" result={`${shot.evidence.observed_ball_frames} / ${shot.evidence.tracked_frames}`} />
+          {isJumpShot || (IS_GITHUB_PAGES && events) ? (
+            <div className="event-links" aria-label={isJumpShot ? "Jump-shot evidence frames" : "Shot timing frames"}>
+              <h4>Evidence frames</h4>
+              {([
+                ["Shot motion start", events?.motion_start_frame],
+                ...(isJumpShot ? [
+                  ["Preparation", events?.gather_frame],
+                  ["Takeoff", events?.takeoff_frame],
+                ] : []),
+                ["Release", shot.release_frame],
+                ...(isJumpShot ? [
+                  ["Contest", shot.evidence.defenders?.[0]?.evidence_frames?.[0]],
+                  ["Rim interaction", shot.evidence.crossing_frame],
+                  ["Landing", events?.landing_frame],
+                ] : []),
+              ] as Array<[string, number | null | undefined]>).map(([label, frame]) => (
+                <button key={label} type="button" className="evidence-link" disabled={typeof frame !== "number"} onClick={() => {
+                  if (typeof frame === "number") onSeekFrame?.(frame);
+                }}>
+                  {label}<span>{typeof frame === "number" ? `Frame ${frame}` : "Unavailable"}</span>
+                </button>
+              ))}
+            </div>
+          ) : null}
+          <Metric icon={<ScanLine size={15} />} label={events?.timing_source === "ball_departure" ? "Ball samples at release" : "Ball coverage"} result={`${shot.evidence.observed_ball_frames} / ${shot.evidence.tracked_frames}`} />
           <Metric
             icon={<CircleDot size={15} />}
             label="Rim track"
@@ -292,27 +308,19 @@ export function ShotDataPanel({ session, shot, tab, onSessionChange, onSeekFrame
           <Metric icon={<Activity size={15} />} label="Pose confidence" result={shot.evidence.pose_sample_frame === null
             ? "Unavailable"
             : `${Math.round(shot.evidence.pose_confidence * 100)}%`} />
-          {shot.evidence.motion_events ? (
+          {events ? (
             <>
               <Metric
                 label="Shot motion starts"
-                result={shot.evidence.motion_events.motion_start_time == null
-                  ? "Unavailable · review the clip"
-                  : releaseTime(shot.evidence.motion_events.motion_start_time)}
+                result={events.motion_start_time == null ? "Unavailable · review the clip" : releaseTime(events.motion_start_time)}
               />
               <Metric
                 label="Shooter match"
-                result={shot.evidence.shooter_id
-                  ? `Tracked · ${Math.round((shot.evidence.shooter_association_confidence ?? 0) * 100)}%`
-                  : shot.evidence.motion_events.timing_source === "tracked_shooter_pose"
-                    ? "Single prepared track"
-                    : "Needs review"}
+                result={shooterMatch > 0
+                  ? `Tracked · ${Math.round(shooterMatch * 100)}%`
+                  : events.timing_source === "tracked_shooter_pose" ? "Single prepared track" : "Needs review"}
               />
-              <p className="basis-note">
-                {shot.evidence.motion_events.motion_start_source === "tracked_shooter_pose"
-                  ? `Hands, elbows, and knees · timing uncertainty ±${((shot.evidence.motion_events.uncertainty_frames ?? 0) / Math.max(1, session.session.fps)).toFixed(2)} s`
-                  : "Scene motion estimate · confirm the shooter and release frame in the video"}
-              </p>
+              <p className="basis-note">{timingBasis}</p>
             </>
           ) : null}
           {session.session.timing_preserved === false ? (

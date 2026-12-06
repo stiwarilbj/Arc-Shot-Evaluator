@@ -21,6 +21,15 @@ export interface BrowserPoseOverlay {
   fps: number;
   stride?: number;
   frames: BrowserPoseFrame[];
+  ball_frames?: BrowserBallFrame[];
+}
+
+export type BrowserBallObservation = [x: number, y: number, confidence: number];
+
+export interface BrowserBallFrame {
+  frame: number;
+  balls: BrowserBallObservation[];
+  rim: BrowserBallObservation | null;
 }
 
 export interface JumpPrediction {
@@ -118,6 +127,7 @@ export interface ShotAnalysis {
     pose_confidence: number;
     pose_sample_frame?: number | null;
     shooter_id?: string | null;
+    pose_track_id?: string;
     shooting_hand?: "left" | "right" | "unknown";
     handedness_confidence?: number;
     temporal_mechanics?: {
@@ -153,7 +163,7 @@ export interface ShotAnalysis {
       takeoff_frame?: number | null;
       release_frame?: number | null;
       release_time?: number | null;
-      timing_source?: "tracked_shooter_pose" | "scene_motion" | "manual_review";
+      timing_source?: "ball_departure" | "tracked_shooter_pose" | "scene_motion" | "manual_review";
       landing_frame?: number | null;
       follow_through_end_frame?: number | null;
       follow_through_duration_ms?: number | null;
