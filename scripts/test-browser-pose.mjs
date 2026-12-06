@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { browserPoseAtTime, browserReleasePose, browserShotMotion, browserTemporalMechanics, BROWSER_MOTION_WINDOW_FLAG } from "../frontend/src/domain/browserPose.ts";
 import { browserFlightReleases } from "../frontend/src/domain/browserShotFlight.ts";
 import { browserFlightMetrics, fitBrowserBallFlight } from "../frontend/src/domain/browserShotMetrics.ts";
+import { browserRimReference, measureRimPixels } from "../frontend/src/domain/browserRim.ts";
 import { browserShotReview, refreshBrowserShotReview } from "../frontend/src/domain/shotReview.ts";
 
 function sample(frame) {
@@ -129,7 +130,7 @@ const refreshed = refreshBrowserShotReview(session);
 assert.equal(refreshed.pose_overlay, track);
 assert.equal(refreshed.shots[1], manual);
 assert.equal(refreshed.shots[0].evidence.correction, correction);
-assert.equal(refreshed.shots[0].evidence.metric_availability.entry_angle_deg, true);
+assert.equal(refreshed.shots[0].evidence.metric_availability.entry_angle_deg, false);
 assert.equal(refreshed.shots[0].evidence.metric_availability.elbow, false);
 assert.equal(refreshed.shots[0].evidence.pose_sample_frame, null);
 assert.equal(refreshed.shots[0].observation_confidence, 0.62);
@@ -157,7 +158,21 @@ const syntheticRows = Array.from({ length: 13 }, (_, index) => {
   return { frame: 100 + index * 6, balls: [[20, 20, 0.99], ball], rim, rim_width_px: 60 };
 });
 const seed = syntheticRows.slice(0, 5).map(({ frame, balls }) => ({ frame, ball: balls[1] }));
-const fit = fitBrowserBallFlight(syntheticRows, seed, 100, 60);
+const rimSample = { xOffset: 0, yOffset: 0, widthRatio: 1 };
+const reference = browserRimReference([rimSample, rimSample, rimSample, { ...rimSample, yOffset: 0.45 }], 5);
+assert.equal(reference.sampleCount, 3, "Require agreement and ignore a conflicting rim measurement");
+assert.equal(browserRimReference([rimSample, rimSample], 5), undefined);
+const pixels = { width: 66, height: 25, data: new Uint8ClampedArray(66 * 25 * 4) };
+assert.equal(measureRimPixels(pixels, 60), undefined, "A missing rim has no usable reference");
+for (let y = 9; y < 12; y++) {
+  for (let x = 4; x < 55; x++) pixels.data.set([170, 66, 30, 255], (y * pixels.width + x) * 4);
+  pixels.data.set([190, 65, 32, 255], (y * pixels.width + 65) * 4);
+}
+const metal = measureRimPixels(pixels, 60);
+assert.equal(metal.width, 51, "Ignore detached red objects beside the rim");
+assert.ok(Math.abs(metal.centerY - 10) <= 2);
+
+const fit = fitBrowserBallFlight(syntheticRows, seed, 100, 60, reference, 3);
 assert.ok(fit, "Follow the accepted ball even through camera panning and competing detections");
 const metrics = browserFlightMetrics(fit, 100, 60);
 const scale = 0.4572 / 60;
@@ -166,10 +181,16 @@ assert.ok(Math.abs(metrics.release_height_m - (3.048 - 70 * scale)) < 0.01);
 assert.ok(Math.abs(metrics.arc_peak_m - (3.048 - (70 - (520 ** 2) / 1800) * scale)) < 0.01);
 assert.ok(Math.abs(metrics.entry_angle_deg - Math.atan2(380, 400) * 180 / Math.PI) < 0.01);
 assert.equal(browserFlightMetrics(fit, 150, 60).release_speed_ms, null, "A correction away from the fitted release clears the flight stats");
-const ascent = fitBrowserBallFlight(syntheticRows.slice(0, 5), seed, 100, 60);
+assert.ok(metrics.metric_uncertainty.release_height_m > 0);
+assert.ok(browserFlightMetrics(fit, 100, 60, true).metric_uncertainty.release_height_m < metrics.metric_uncertainty.release_height_m);
+const ascent = fitBrowserBallFlight(syntheticRows.slice(0, 5), seed, 100, 60, reference, 3);
 assert.ok(ascent);
 assert.equal(ascent.arc_peak_m, null);
 assert.equal(ascent.entry_angle_deg, null);
+const wideMiss = syntheticRows.map((row) => ({ ...row, rim: [row.rim[0] + 100, ...row.rim.slice(1)] }));
+const missedRim = fitBrowserBallFlight(wideMiss, seed, 100, 60, reference, 3);
+assert.ok(missedRim.arc_peak_m);
+assert.equal(missedRim.entry_angle_deg, null, "A descending ball away from the rim does not have an entry angle");
 
 const screenshotExample = JSON.parse(await readFile(new URL(
   "../examples/pose-data/5927dc9e-af89-0ed3-ab1f-8a0acdfdf7be_1280x720.mp4.json",
@@ -177,10 +198,8 @@ const screenshotExample = JSON.parse(await readFile(new URL(
 ), "utf8"));
 for (const mode of ["fast", "normal", "deep"]) {
   const [release] = browserFlightReleases(screenshotExample, mode);
-  const stats = browserFlightMetrics(release.fit, release.releaseFrame, screenshotExample.fps);
-  assert.ok(Object.values(stats.metric_availability).every(Boolean));
   const mechanics = browserTemporalMechanics(screenshotExample, release.releaseTime, release.shooterTrackId, release.releaseArm);
-  assert.ok(mechanics.elbow_extension_angle_deg > 150);
+  assert.ok(Math.abs(mechanics.elbow_extension_angle_deg - 161) < 1);
   assert.ok(mechanics.follow_through_duration_ms > 400);
   assert.equal(mechanics.follow_through_truncated, true);
 }
@@ -189,12 +208,15 @@ const confirmedMake = { ...shot, evidence: { ...shot.evidence, pose_track_id: "s
 const unreviewed = { ...confirmedMake, id: 2, outcome: "review" };
 const forecast = browserShotReview("forecast", [confirmedMake, unreviewed], "free_throw");
 assert.equal(forecast.summary.observed_ft_pct, 100);
-assert.equal(forecast.summary.predicted_ft_pct.toFixed(0), "67");
-assert.equal(forecast.shots[1].evidence.prediction_sample_size, 1);
-const otherShooter = { ...unreviewed, evidence: { ...unreviewed.evidence, pose_track_id: "shooter-two" } };
-const mixed = browserShotReview("forecast", [confirmedMake, otherShooter], "free_throw");
-assert.equal(mixed.summary.predicted_ft_pct, null);
-assert.equal(mixed.shots[1].evidence.predicted_ft_pct, undefined);
+assert.equal(forecast.summary.predicted_ft_pct, null);
+assert.equal(forecast.shots[1].evidence.predicted_ft_pct, undefined);
+const legacy = { ...confirmedMake, evidence: {
+  ...confirmedMake.evidence, predicted_ft_pct: 67, prediction_status: "confirmed_attempt_estimate", prediction_sample_size: 1,
+} };
+const migrated = browserShotReview("legacy", [legacy], "free_throw");
+assert.equal(migrated.summary.observed_ft_pct, 100);
+assert.equal(migrated.shots[0].evidence.predicted_ft_pct, undefined);
+assert.equal(migrated.shots[0].evidence.prediction_sample_size, undefined);
 assert.equal(browserShotReview("forecast", [unreviewed], "free_throw").summary.predicted_ft_pct, null);
 assert.equal(browserShotReview("forecast", [confirmedMake], "jump_shot").summary.predicted_ft_pct, null);
-console.log("Flight measurements, partial trajectories, the reported example, and shooter-specific FT% estimates passed");
+console.log("Rim checks, projected flight, incomplete evidence, release pose, and observed FT% passed");

@@ -227,9 +227,15 @@ export function ShotDataPanel({ session, shot, tab, onSessionChange, onSeekFrame
   const extensionAngle = mechanics?.elbow_extension_angle_deg;
   const extensionTime = mechanics?.elbow_extension_timing_ms;
   const followThrough = mechanics?.follow_through_duration_ms;
-  const forecastAttempts = shot.evidence.prediction_sample_size ?? 0;
-  const reviewEstimate = shot.evidence.prediction_status === "confirmed_attempt_estimate";
-  const hasBrowserFlight = Boolean(shot.evidence.browser_flight_fit);
+  const browserFlight = shot.evidence.browser_flight_fit?.verified_measurement;
+  const flightMetric = (key: "entry_angle_deg" | "release_speed_ms" | "release_height_m" | "arc_peak_m",
+    suffix = "°", digits = 1) => {
+    const reading = shot[key];
+    const spread = shot.evidence.metric_uncertainty?.[key];
+    if (!browserFlight || reading == null || spread == null) return measured(reading, spread, suffix, digits);
+    const precision = suffix === "°" ? 0 : 1;
+    return `${reading.toFixed(precision)} ± ${spread.toFixed(precision)}${suffix}`;
+  };
   const hasFlightMetrics = [shot.entry_angle_deg, shot.release_speed_ms, shot.release_height_m, shot.arc_peak_m].some((metric) => metric != null);
   const events = shot.evidence.motion_events;
   const shooterMatch = shot.evidence.shooter_association_confidence ?? 0;
@@ -393,30 +399,28 @@ export function ShotDataPanel({ session, shot, tab, onSessionChange, onSeekFrame
             ) : null}
             {!isJumpShot ? <>
               <Metric label="Release" result={releaseTime(shot.release_time)} />
-              <Metric label="Entry angle" result={measured(shot.entry_angle_deg, shot.evidence.metric_uncertainty?.entry_angle_deg)} />
-              <Metric label="Release speed" result={measured(shot.release_speed_ms, shot.evidence.metric_uncertainty?.release_speed_ms, " m/s", 1)} />
-              <Metric label="Release height" result={measured(shot.release_height_m, shot.evidence.metric_uncertainty?.release_height_m, " m", 2)} />
-              <Metric label="Arc peak" result={measured(shot.arc_peak_m, shot.evidence.metric_uncertainty?.arc_peak_m, " m", 2)} />
-              {hasBrowserFlight && hasFlightMetrics ? (
-                <p className="basis-note">Flight measurements are estimates from the camera view, scaled using the rim.</p>
+              <Metric label="Entry angle" result={flightMetric("entry_angle_deg")} />
+              <Metric label="Release speed" result={flightMetric("release_speed_ms", " m/s")} />
+              <Metric label="Release height" result={flightMetric("release_height_m", " m", 2)} />
+              <Metric label="Arc peak" result={flightMetric("arc_peak_m", " m", 2)} />
+              {browserFlight && hasFlightMetrics ? (
+                <p className="basis-note">Camera-view estimates from {browserFlight.ball_samples} ball positions and {browserFlight.rim_samples} checked rim frames.
+                  The ranges show sensitivity to tracking and release timing. Camera perspective adds error.
+                  {shot.entry_angle_deg == null ? " Entry angle needs a clear descending path to the rim." : ""}</p>
               ) : null}
               {IS_GITHUB_PAGES && !hasFlightMetrics ? (
                 <p className="basis-note">{session.artifacts.original.startsWith("blob:")
                   ? "Hosted uploads use scene motion. Ball flight and form measurements are available for tracked examples and in the downloaded app."
-                  : "Flight measurements need a visible ball path and rim near this release."}</p>
+                  : "Flight measurements need a consistent ball track and a clear view of the rim near this release."}</p>
               ) : null}
               <Metric label="Elbow extension" result={extensionAngle != null ? value(extensionAngle, "°", 0)
-                : extensionTime == null ? "—" : `${extensionTime.toFixed(0)} ms`} />
+                : IS_GITHUB_PAGES || extensionTime == null ? "—" : `${extensionTime.toFixed(0)} ms`} />
               <Metric label="Follow-through" result={followThrough == null ? "—"
                 : `${mechanics?.follow_through_truncated ? "At least " : ""}${followThrough.toFixed(0)} ms`} />
               <Metric label="Future FT%" result={shot.evidence.predicted_ft_pct == null ? "Unavailable"
-                : `${value(shot.evidence.predicted_ft_pct, "%", 0)}${reviewEstimate ? " · estimate" : ""}`} />
-              {reviewEstimate ? (
-                <p className="basis-note">Based on {forecastAttempts} confirmed {forecastAttempts === 1 ? "attempt" : "attempts"} for this shooter in the current video. Small samples give a rough estimate.</p>
-              ) : shot.evidence.predicted_ft_pct == null ? (
-                <p className="basis-note">{IS_GITHUB_PAGES
-                  ? "Confirm a make or miss for this shooter to estimate Future FT%."
-                  : "Future probability is withheld until a model passes held-out calibration."}</p>
+                : value(shot.evidence.predicted_ft_pct, "%", 0)} />
+              {shot.evidence.predicted_ft_pct == null ? (
+                <p className="basis-note">A future free-throw percentage requires a model validated on prior attempts. Confirmed makes and misses count toward Observed FT%.</p>
               ) : null}
             </> : null}
           </section>

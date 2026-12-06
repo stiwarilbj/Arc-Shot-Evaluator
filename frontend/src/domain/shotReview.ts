@@ -33,35 +33,11 @@ export function reviewJumpShotClassification(shot: ShotAnalysis, shotType: strin
 }
 
 export function browserShotReview(sessionId: string, reviewedShots: ShotAnalysis[], shotMode?: ShotMode) {
-  const shooterKey = (shot: ShotAnalysis) => shot.evidence.pose_track_id ?? shot.evidence.shooter_id ?? null;
-  const keys = new Set(reviewedShots.map(shooterKey));
-  const singleShooter = reviewedShots.length === 1 || (keys.size === 1 && !keys.has(null));
-  const confirmed = new Map<string | null, { attempts: number; makes: number }>();
-  for (const shot of reviewedShots) {
-    const key = shooterKey(shot);
-    if (shotMode === "jump_shot" || (!singleShooter && key == null) || shot.outcome === "review") continue;
-    const tally = confirmed.get(key) ?? { attempts: 0, makes: 0 };
-    tally.attempts += 1;
-    if (shot.outcome === "make") tally.makes += 1;
-    confirmed.set(key, tally);
-  }
   const shots = reviewedShots.map((shot) => {
-    const tally = confirmed.get(shooterKey(shot));
-    if (!tally && shot.evidence.prediction_status !== "confirmed_attempt_estimate") return shot;
-    // A uniform Beta prior contributes one make and one miss, so a single
-    // reviewed attempt cannot imply certainty about the shooter's next one.
-    const estimate = tally ? 100 * (tally.makes + 1) / (tally.attempts + 2) : null;
-    return {
-      ...shot,
-      evidence: {
-        ...shot.evidence,
-        predicted_ft_pct: estimate,
-        prediction_sample_size: tally?.attempts,
-        prediction_status: tally ? "confirmed_attempt_estimate" : undefined,
-      },
-    };
+    if (shot.evidence.prediction_status !== "confirmed_attempt_estimate") return shot;
+    const { predicted_ft_pct, prediction_sample_size, prediction_status, ...evidence } = shot.evidence;
+    return { ...shot, evidence };
   });
-  const summaryEstimate = singleShooter ? shots[0]?.evidence : undefined;
   const isJumpShot = shotMode === "jump_shot";
   const counted = isJumpShot ? shots.filter((shot) => shot.evidence.statistics_eligibility?.status !== "excluded") : shots;
   const attempts = counted.length;
@@ -99,9 +75,7 @@ export function browserShotReview(sessionId: string, reviewedShots: ShotAnalysis
     fg_pct: observed,
     observed_fg_pct: observed,
     observed_ft_pct: observed,
-    predicted_ft_pct: summaryEstimate?.predicted_ft_pct ?? null,
-    prediction_sample_size: summaryEstimate?.prediction_sample_size,
-    prediction_status: summaryEstimate?.prediction_status,
+    predicted_ft_pct: null,
     best_streak: bestStreak,
     average_confidence: attempts ? Number((confidence / attempts * 100).toFixed(1)) : 0,
     ...(isJumpShot ? {
@@ -182,14 +156,16 @@ function reviewBrowserDefenders(shot: ShotAnalysis): ShotAnalysis {
 export function refreshBrowserShotReview(session: AnalysisSession): AnalysisSession {
   const shots = session.shots.map((shot) => {
     let updated = reviewShotMotion(shot, session.session.fps);
-    if (shot.evidence.browser_flight_fit) {
-      const metrics = browserFlightMetrics(shot.evidence.browser_flight_fit, shot.release_frame, session.session.fps);
+    if (shot.flags.includes(BROWSER_MOTION_WINDOW_FLAG)) {
+      const metrics = browserFlightMetrics(shot.evidence.browser_flight_fit, shot.release_frame, session.session.fps,
+        updated.evidence.motion_events?.timing_source === "manual_review");
       updated = {
         ...updated,
         ...metrics,
         evidence: {
           ...updated.evidence,
           metric_availability: { ...updated.evidence.metric_availability, ...metrics.metric_availability },
+          metric_uncertainty: { ...updated.evidence.metric_uncertainty, ...metrics.metric_uncertainty },
         },
       };
     }

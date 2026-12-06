@@ -652,12 +652,13 @@ async function checkHostedShotStatistics() {
   const metric = (label) => page.locator(".metric-row")
     .filter({ has: page.getByText(label, { exact: true }) }).locator("strong");
   const assertMeasurements = async () => {
-    await expect(metric("Entry angle")).toHaveText(/^38\.8°$/);
-    await expect(metric("Release speed")).toHaveText(/^4\.2 m\/s$/);
-    await expect(metric("Release height")).toHaveText(/^2\.87 m$/);
-    await expect(metric("Arc peak")).toHaveText(/^3\.75 m$/);
-    await expect(metric("Elbow extension")).toHaveText("175°");
+    await expect(metric("Entry angle")).toHaveText(/^4[34567] ± [1-9]°$/);
+    await expect(metric("Release speed")).toHaveText(/^4\.[4-9] ± 0\.[5-9] m\/s$/);
+    await expect(metric("Release height")).toHaveText(/^2\.[56789] ± 0\.[2345] m$/);
+    await expect(metric("Arc peak")).toHaveText(/^3\.[5678] ± 0\.[12] m$/);
+    await expect(metric("Elbow extension")).toHaveText("161°");
     await expect(metric("Follow-through")).toHaveText("At least 867 ms");
+    await expect(page.getByText(/Camera-view estimates from \d+ ball positions and \d+ checked rim frames/)).toBeVisible();
   };
   try {
     await page.locator(".example-card").filter({ hasText: "Example 05" }).click();
@@ -665,49 +666,59 @@ async function checkHostedShotStatistics() {
     await expect(metric("Future FT%")).toHaveText("Unavailable");
     const outcomes = page.getByRole("group", { name: "Correct shot outcome" });
     await outcomes.getByRole("button", { name: "MAKE", exact: true }).click();
-    await expect(metric("Future FT%")).toHaveText("67% · estimate");
-    await expect(page.getByText(/Based on 1 confirmed attempt for this shooter/)).toBeVisible();
+    await expect(metric("Future FT%")).toHaveText("Unavailable");
     const note = page.getByRole("textbox", { name: "Shot notes" });
     await note.fill("Review the release and follow-through");
     const original = await readResult();
 
-    // Opening a prior saved example should recover measurement evidence
+    // Opening a prior saved example should recalculate measurement evidence
     // without requiring the user to repeat review outcomes or notes.
     await page.evaluate(() => {
       const key = "arc-analysis-queue-pages-v1";
       const queue = JSON.parse(localStorage.getItem(key));
       const { result } = queue[0];
-      result.analysis_version = "browser-motion-3";
+      result.analysis_version = "browser-motion-4";
       const [shot] = result.shots;
-      for (const metric of ["entry_angle_deg", "release_speed_ms", "release_height_m", "arc_peak_m"]) shot[metric] = null;
-      for (const field of ["browser_flight_fit", "browser_release_arm", "temporal_mechanics"]) delete shot.evidence[field];
+      delete shot.evidence.browser_flight_fit.verified_measurement;
+      Object.assign(shot.evidence, { predicted_ft_pct: 67, prediction_status: "confirmed_attempt_estimate", prediction_sample_size: 1 });
+      result.summary.predicted_ft_pct = 67;
       localStorage.setItem(key, JSON.stringify(queue));
     });
     await page.reload();
     await page.getByTitle("Open this analysis").click();
     await assertMeasurements();
     await expect(note).toHaveValue("Review the release and follow-through");
-    await expect(metric("Future FT%")).toHaveText("67% · estimate");
+    await expect(metric("Future FT%")).toHaveText("Unavailable");
     const restored = await readResult();
     expect(restored.session.id).toBe(original.session.id);
     expect(restored.shots[0]).toMatchObject({ outcome: "make", release_frame: original.shots[0].release_frame });
-    expect(restored.analysis_version).toBe("browser-motion-4");
+    expect(restored.analysis_version).toBe("browser-motion-5");
+    expect(restored.summary.observed_ft_pct).toBe(100);
+    expect(restored.summary.predicted_ft_pct).toBeNull();
 
     await outcomes.getByRole("button", { name: "MISS", exact: true }).click();
-    await expect(metric("Future FT%")).toHaveText("33% · estimate");
+    await expect(metric("Future FT%")).toHaveText("Unavailable");
     const href = await page.getByRole("link", { name: "Shot data JSON" }).getAttribute("href");
     const [exported] = await page.evaluate(async (url) => (await fetch(url)).json(), href);
     expect(exported).toMatchObject({
-      entry_angle_deg: original.shots[0].entry_angle_deg,
       outcome: "miss",
-      evidence: { prediction_sample_size: 1, temporal_mechanics: { follow_through_duration_ms: 867 } },
+      evidence: { temporal_mechanics: { follow_through_duration_ms: 867 } },
     });
+    expect(exported.entry_angle_deg).toBeCloseTo(original.shots[0].entry_angle_deg, 0);
+    expect(exported.evidence.metric_uncertainty.entry_angle_deg).toBeGreaterThan(0);
+    expect(exported.evidence.browser_flight_fit.verified_measurement.rim_samples).toBeGreaterThanOrEqual(5);
+    expect(exported.evidence.predicted_ft_pct).toBeUndefined();
     await outcomes.getByRole("button", { name: "REVIEW", exact: true }).click();
     await expect(metric("Future FT%")).toHaveText("Unavailable");
+    await page.getByRole("button", { name: "Analyze another" }).click();
+    await page.locator(".example-card").filter({ hasText: "Example 02" }).click();
+    await expect(metric("Release speed")).toHaveText(/m\/s$/);
+    await expect(metric("Entry angle")).toHaveText("—");
+    await expect(page.getByText(/Entry angle needs a clear descending path to the rim/)).toBeVisible();
   } finally {
     await page.close();
   }
-  console.log("Example 05 measurements, reviewed-outcome forecast, current export, and upgrade of saved notes and outcomes passed");
+  console.log("Example 05 checked measurements, observed results, exports, and upgrade of saved notes and outcomes passed");
 }
 
 async function checkHostedShooterTrack(width, mode) {
@@ -737,6 +748,9 @@ async function checkHostedShooterTrack(width, mode) {
     expect(shot.release_time).toBeGreaterThan(3.65);
     expect(shot.release_time).toBeLessThan(3.80);
     expect(shot.evidence.observed_ball_frames).toBeGreaterThanOrEqual({ Fast: 3, Normal: 4, Deep: 5 }[mode]);
+    const rimSamples = shot.evidence.browser_flight_fit.verified_measurement.rim_samples;
+    expect(rimSamples).toBeGreaterThanOrEqual({ Fast: 3, Normal: 6, Deep: 9 }[mode]);
+    expect(rimSamples).toBeLessThanOrEqual({ Fast: 5, Normal: 8, Deep: 12 }[mode]);
     const poses = assessment.pose_overlay.frames;
     expect([...new Set(poses.map(({ track_id }) => track_id))]).toEqual([person]);
     const releasePose = poses.find(({ frame }) => frame === shot.evidence.pose_sample_frame);

@@ -321,39 +321,60 @@ export function browserTemporalMechanics(
     const time = pose.frame / overlay.fps - releaseTime;
     if (pose.track_id !== trackId || time < -0.28 || time > 1.6) return [];
     const [shoulder, elbow, wrist] = [5 + arm, 7 + arm, 9 + arm].map((index) => pose.keypoints[index]);
-    if ([shoulder, elbow, wrist].some((joint) => !joint || joint[2] < 0.35)) return [];
+    if ([shoulder, elbow, wrist].some((joint) => !joint || joint[2] < 0.45)) return [];
     const extension = angle(shoulder, elbow, wrist);
     if (extension == null) return [];
-    const armLength = Math.hypot(shoulder[0] - elbow[0], shoulder[1] - elbow[1])
-      + Math.hypot(elbow[0] - wrist[0], elbow[1] - wrist[1]);
-    return [{ time, extension, lifted: shoulder[1] - wrist[1] >= armLength * 0.30 }];
+    const upper = Math.hypot(shoulder[0] - elbow[0], shoulder[1] - elbow[1]);
+    const lower = Math.hypot(elbow[0] - wrist[0], elbow[1] - wrist[1]);
+    if (Math.min(upper, lower) < Math.max(upper, lower) * 0.25) return [];
+    const lift = (shoulder[1] - wrist[1]) / (upper + lower);
+    return [{ time, extension, lift, hold: Math.min(lift / 0.30, extension / 135) - 1 }];
   }).sort((a, b) => a.time - b.time);
-  const maxGap = (overlay.stride ?? Math.round(overlay.fps / 12)) * 2.2 / overlay.fps;
-  const nearRelease = samples.filter(({ time, lifted }) => lifted && time >= -0.14 && time <= 0.19);
-  const extended = nearRelease.find((sample, index) => {
-    const next = nearRelease[index + 1];
-    return next && next.time - sample.time <= maxGap && sample.extension >= 150 && next.extension >= 145;
-  });
-  const held = (sample: typeof samples[number]) => sample.lifted && sample.extension >= 135;
+  const cadence = (overlay.stride ?? Math.max(1, Math.round(overlay.fps / 12))) / overlay.fps;
+  const maxGap = cadence * 2.1;
+  const before = samples.filter((sample) => sample.time <= 0).at(-1);
+  const after = samples.find((sample) => sample.time >= 0);
+  const bracketed = before && after && after.time - before.time <= maxGap && before.lift >= 0.25 && after.lift >= 0.25;
+  const elbowAngle = bracketed
+    ? before === after ? before.extension
+      : before.extension + (after.extension - before.extension) * (-before.time) / (after.time - before.time)
+    : null;
+  const nearRelease = samples.filter(({ time }) => time >= -0.18 && time <= 0.22);
+  const thresholdCrossing = (left: typeof samples[number], right: typeof samples[number], a: number, b: number) =>
+    left.time + (right.time - left.time) * (-a) / (b - a);
+  let extensionTime: number | null = null;
+  for (let i = 1; i + 1 < nearRelease.length; i++) {
+    const [prior, sample, next] = nearRelease.slice(i - 1, i + 2);
+    if (sample.time - prior.time > maxGap || next.time - sample.time > maxGap) continue;
+    if (sample.lift >= 0.30 && next.lift >= 0.30 && prior.extension < 150 && sample.extension >= 150 && next.extension >= 145) {
+      extensionTime = thresholdCrossing(prior, sample, prior.extension - 150, sample.extension - 150);
+      break;
+    }
+  }
+
   let lastHeld: typeof samples[number] | undefined;
-  let lowered = false;
+  let loweredTime: number | null = null;
   let heldCount = 0;
-  for (const sample of samples) {
+  for (let i = 0; i < samples.length; i++) {
+    const sample = samples[i];
     if (sample.time < 0) continue;
-    if (lastHeld ? sample.time - lastHeld.time > maxGap : sample.time > 0.19) break;
-    if (!held(sample)) {
+    if (lastHeld ? sample.time - lastHeld.time > maxGap : sample.time > cadence * 1.75) break;
+    if (sample.hold < 0) {
       if (!lastHeld) continue;
-      lowered = true;
+      const next = samples[i + 1];
+      if (next && next.time - sample.time <= maxGap && next.hold < 0) {
+        loweredTime = thresholdCrossing(lastHeld, sample, lastHeld.hold, sample.hold);
+      }
       break;
     }
     heldCount += 1;
     lastHeld = sample;
   }
-  const duration = lastHeld && heldCount >= 2 ? Math.round(lastHeld.time * 1000) : null;
+  const duration = lastHeld && heldCount >= 2 ? Math.round((loweredTime ?? lastHeld.time) * 1000) : null;
   return {
-    elbow_extension_angle_deg: nearRelease.length ? Math.max(...nearRelease.map((sample) => sample.extension)) : null,
-    elbow_extension_timing_ms: extended ? Math.round(extended.time * 1000) : null,
+    elbow_extension_angle_deg: elbowAngle,
+    elbow_extension_timing_ms: extensionTime != null ? Math.round(extensionTime * 1000) : null,
     follow_through_duration_ms: duration,
-    follow_through_truncated: duration != null && !lowered,
+    follow_through_truncated: duration != null && loweredTime == null,
   };
 }

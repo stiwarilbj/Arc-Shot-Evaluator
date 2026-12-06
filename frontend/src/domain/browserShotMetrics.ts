@@ -1,4 +1,5 @@
 import type { BrowserBallFrame, BrowserBallObservation, BrowserFlightFit, ShotAnalysis } from "./analysisTypes";
+import { median, type BrowserRimReference } from "./browserRim.ts";
 
 const RIM_HEIGHT_M = 3.048;
 const RIM_DIAMETER_M = 0.4572;
@@ -14,43 +15,69 @@ interface FlightPoint {
   y: number;
   width: number;
   confidence: number;
+  rimConfidence: number;
 }
 
-function mean(values: number[]) {
-  return values.reduce((sum, value) => sum + value, 0) / values.length;
-}
-
-function linearFit(times: number[], values: number[]) {
-  const timeMean = mean(times);
-  const valueMean = mean(values);
-  const variance = times.reduce((sum, time) => sum + (time - timeMean) ** 2, 0);
-  const slope = times.reduce((sum, time, index) => sum + (time - timeMean) * (values[index] - valueMean), 0) / variance;
+function linearFit(times: number[], values: number[], weights: number[]) {
+  const total = weights.reduce((sum, weight) => sum + weight, 0);
+  const timeMean = times.reduce((sum, time, i) => sum + time * weights[i], 0) / total;
+  const valueMean = values.reduce((sum, value, i) => sum + value * weights[i], 0) / total;
+  const variance = times.reduce((sum, time, i) => sum + weights[i] * (time - timeMean) ** 2, 0);
+  const slope = times.reduce((sum, time, i) => sum + weights[i] * (time - timeMean) * (values[i] - valueMean), 0) / variance;
   return { slope, intercept: valueMean - slope * timeMean };
 }
 
 function fitPath(points: FlightPoint[]) {
   const times = points.map((point) => point.t);
-  const horizontal = linearFit(times, points.map((point) => point.x));
+  const weights = points.map((point) => point.confidence);
+  const horizontal = linearFit(times, points.map((point) => point.x), weights);
   const vertical = points.map((point) => point.y);
   const squaredTimes = times.map((time) => time ** 2);
-  const trend = linearFit(times, squaredTimes);
-  // Remove the linear trend from t² so the quadratic coefficient can be fit
-  // independently of the intercept and the initial vertical velocity.
-  const residuals = squaredTimes.map((timeSquared, index) => timeSquared - trend.intercept - trend.slope * times[index]);
-  const curvature = residuals.reduce((sum, residual, index) => sum + residual * vertical[index], 0)
-    / residuals.reduce((sum, residual) => sum + residual ** 2, 0);
-  const start = linearFit(times, vertical.map((y, index) => y - curvature * squaredTimes[index]));
+  const trend = linearFit(times, squaredTimes, weights);
+  // Remove the linear trend from t² before fitting the vertical curvature.
+  const residuals = squaredTimes.map((timeSquared, i) => timeSquared - trend.intercept - trend.slope * times[i]);
+  const curvature = residuals.reduce((sum, residual, i) => sum + weights[i] * residual * vertical[i], 0)
+    / residuals.reduce((sum, residual, i) => sum + weights[i] * residual ** 2, 0);
+  const start = linearFit(times, vertical.map((y, i) => y - curvature * squaredTimes[i]), weights);
   const at = (t: number) => ({ x: horizontal.intercept + horizontal.slope * t, y: start.intercept + start.slope * t + curvature * t ** 2 });
-  return { horizontal, start, curvature, at };
+  const residual = (point: FlightPoint) => {
+    const expected = at(point.t);
+    return Math.hypot(point.x - expected.x, point.y - expected.y);
+  };
+  return { horizontal, start, curvature, at, residual };
 }
 
-/** Extend the accepted launch track in rim-relative image coordinates. */
+type FlightPath = ReturnType<typeof fitPath>;
+
+function plausiblePath(path: FlightPath) {
+  return path.curvature > 0 && path.start.slope < 0;
+}
+
+function descendingAngle(path: FlightPath, rimY: number, width: number, points: FlightPoint[]) {
+  const { horizontal, start, curvature } = path;
+  const discriminant = start.slope ** 2 - 4 * curvature * (start.intercept - rimY);
+  if (discriminant <= 0) return null;
+  const crossing = (-start.slope + Math.sqrt(discriminant)) / (2 * curvature);
+  const last = points[points.length - 1];
+  // Allow at most one sample of extrapolation near the rim, including a ball
+  // that hit the rim before its center reached rim height.
+  const step = last.t - points[points.length - 2].t;
+  if (crossing > last.t + Math.min(0.12, step * 1.1) || Math.abs(path.at(crossing).x) > width * 0.7) return null;
+  if (!points.some((point) => Math.abs(point.t - crossing) <= 0.14 && Math.abs(point.x) <= width * 0.8
+    && Math.abs(point.y - rimY) <= width * 0.55)) return null;
+  return inRange(Math.atan2(Math.sqrt(discriminant), Math.abs(horizontal.slope)) * 180 / Math.PI, 12, 85);
+}
+
+/** Follow the associated ball in image coordinates relative to the verified rim. */
 export function fitBrowserBallFlight(
   rows: BrowserBallFrame[],
   trace: FlightObservation[],
   releaseFrame: number,
   fps: number,
+  rimReference: BrowserRimReference,
+  releaseUncertaintyFrames: number,
 ): BrowserFlightFit | undefined {
+  if (!trace.length) return undefined;
   const firstFrame = trace[0].frame;
   const lastSeedFrame = trace[trace.length - 1].frame;
   const seed = new Map(trace.map(({ frame, ball }) => [frame, ball]));
@@ -62,10 +89,16 @@ export function fitBrowserBallFlight(
     const last = points.at(-1);
     if (last && t - last.t > 0.25) break;
     const rim = row.rim;
-    const width = row.rim_width_px;
-    if (!rim || rim[2] < 0.6 || width == null || width < 8) continue;
-    if (last && (width < last.width * 0.75 || width > last.width * 1.30)) break;
-    const pointFor = (ball: readonly number[]) => ({ t, x: ball[0] - rim[0], y: ball[1] - rim[1], width, confidence: rim[2] });
+    const boxWidth = row.rim_width_px;
+    if (!rim || rim[2] < 0.6 || boxWidth == null || boxWidth < 8) continue;
+    const width = boxWidth * rimReference.widthRatio;
+    if (last && Math.abs(width / last.width - 1) > 0.23) break;
+    const pointFor = (ball: BrowserBallObservation) => ({
+      t, width, x: ball[0] - rim[0] - boxWidth * rimReference.xOffset,
+      y: ball[1] - rim[1] - boxWidth * rimReference.yOffset,
+      confidence: Math.min(1, ball[2] * rim[2]),
+      rimConfidence: rim[2],
+    });
     const observed = seed.get(row.frame);
     if (row.frame <= lastSeedFrame) {
       if (observed) points.push(pointFor(observed));
@@ -73,40 +106,59 @@ export function fitBrowserBallFlight(
     }
     if (points.length < 3) break;
     const path = fitPath(points);
-    const expected = path.at(t);
-    const error = (point: FlightPoint) => Math.hypot(point.x - expected.x, point.y - expected.y);
-    const next = row.balls.map(pointFor).sort((a, b) => error(a) - error(b))[0];
-    if (!next || error(next) > width * 0.45) continue;
+    const next = row.balls.reduce<FlightPoint | undefined>((best, ball) => {
+      const point = pointFor(ball);
+      return !best || path.residual(point) < path.residual(best) ? point : best;
+    }, undefined);
+    if (!next || path.residual(next) > width * 0.42) continue;
     points.push(next);
-    if (next.y >= 0 && Math.abs(next.x) < width * 1.4 && path.start.slope + 2 * path.curvature * t > 0) break;
+    if (next.y >= 0 && Math.abs(next.x) <= width * 1.05 && path.start.slope + 2 * path.curvature * t > 0) break;
   }
 
-  if (points.length < 3 || points[0].t > 0.12 || (firstFrame - releaseFrame) / fps > 0.18) return undefined;
-  const last = points[points.length - 1];
-  const width = [...points].sort((a, b) => a.width - b.width)[Math.floor(points.length / 2)].width;
-  const path = fitPath(points);
-  const { horizontal, start, curvature } = path;
-  if (!(curvature > 0) || start.slope >= 0 || last.t - points[0].t < 0.14) return undefined;
-  const error = mean(points.map((point) => {
-    const expected = path.at(point.t);
-    return Math.hypot(point.x - expected.x, point.y - expected.y);
-  }));
-  if (error > width * 0.22) return undefined;
+  if (points.length < 5 || points[0].t > 0.10 || (firstFrame - releaseFrame) / fps > 0.18) return undefined;
+  const width = median(points.map((point) => point.width));
+  const initial = fitPath(points);
+  const robustLimit = Math.min(width * 0.24, Math.max(width * 0.09, 3 * median(points.map(initial.residual))));
+  const inliers = points.filter((point) => initial.residual(point) <= robustLimit);
+  if (inliers.length < 5 || inliers.length < points.length * 0.75 || inliers[0].t > 0.10) return undefined;
+  const first = inliers[0];
+  const last = inliers[inliers.length - 1];
+  if (last.t - first.t < 0.28 || inliers.some((point) => Math.abs(point.width / width - 1) > 0.15)) return undefined;
 
+  const path = fitPath(inliers);
+  if (!plausiblePath(path)) return undefined;
+  const variants = inliers.map((_, i) => fitPath(inliers.filter((_, j) => i !== j)));
+  if (!variants.every(plausiblePath)) return undefined;
+  const residualPx = Math.max(0.8, Math.sqrt(inliers.reduce((sum, point) => sum + path.residual(point) ** 2, 0) / inliers.length));
+  if (residualPx > width * 0.15) return undefined;
+  const { horizontal, start, curvature } = path;
   const apexTime = -start.slope / (2 * curvature);
-  const coversApex = points.some((point) => point.t <= apexTime - 0.07)
-    && points.some((point) => point.t >= apexTime + 0.07);
-  // A descending ball near the hoop can support an angle even if the rim
-  // hides the crossing itself. Never extend an ascent into an assumed entry.
-  const hoopTime = -horizontal.intercept / horizontal.slope;
-  const approach = points.some((point) => point.t >= apexTime + 0.10
-    && Math.abs(point.x) <= width * 1.15 && Math.abs(point.y) <= width * 1.35
-    && Math.abs(hoopTime - point.t) <= 0.18);
-  const entry = approach && hoopTime > apexTime
-    ? Math.atan2(start.slope + 2 * curvature * hoopTime, Math.abs(horizontal.slope)) * 180 / Math.PI
-    : null;
+  const coversApex = inliers.some((point) => point.t <= apexTime - 0.07) && inliers.some((point) => point.t >= apexTime + 0.07);
+  const scale = RIM_DIAMETER_M / width;
+  const scaleFraction = rimReference.widthSpread / rimReference.widthRatio;
+  const rimYSpread = rimReference.offsetSpread * width / rimReference.widthRatio;
+  const peak = coversApex ? inRange(RIM_HEIGHT_M - path.at(apexTime).y * scale, 2, 9) : null;
+  const peakSpread = peak == null ? 0 : Math.max(...variants.map((candidate) => {
+    const vertex = -candidate.start.slope / (2 * candidate.curvature);
+    return Math.abs(RIM_HEIGHT_M - candidate.at(vertex).y * scale - peak);
+  })) + (residualPx + rimYSpread) * scale + Math.abs(peak - RIM_HEIGHT_M) * scaleFraction;
+  // A rim touch can deflect the final tracked sample away from the fitted
+  // flight. It can still corroborate the approach if it immediately follows
+  // the fitted observations and is close to the basket.
+  const approach = points.filter((point) => point.t <= last.t + 0.10);
+  const entry = coversApex ? descendingAngle(path, 0, width, approach) : null;
+  const angleVariants = entry == null ? [] : [
+    ...variants.map((candidate) => descendingAngle(candidate, 0, width, approach)),
+    descendingAngle(path, rimYSpread, width, approach),
+    descendingAngle(path, -rimYSpread, width, approach),
+  ].filter((angle) => angle != null);
+  const entrySpread = entry != null && angleVariants.length >= variants.length
+    ? Math.max(...angleVariants.map((angle) => Math.abs(angle - entry))) : Infinity;
+  const spread = (select: (candidate: FlightPath) => number) =>
+    Math.max(...variants.map((candidate) => Math.abs(select(candidate) - select(path))));
+
   return {
-    first_frame: firstFrame + Math.round(points[0].t * fps),
+    first_frame: firstFrame + Math.round(first.t * fps),
     last_frame: firstFrame + Math.round(last.t * fps),
     origin_frame: firstFrame,
     horizontal_px_per_second: horizontal.slope,
@@ -114,9 +166,22 @@ export function fitBrowserBallFlight(
     vertical_acceleration_px_per_second2: 2 * curvature,
     vertical_origin_px: start.intercept,
     rim_width_px: width,
-    rim_confidence: mean(points.map((point) => point.confidence)),
-    entry_angle_deg: inRange(entry, 12, 85),
-    arc_peak_m: coversApex ? inRange(RIM_HEIGHT_M - path.at(apexTime).y * RIM_DIAMETER_M / width, 2, 9) : null,
+    rim_confidence: median(inliers.map((point) => point.rimConfidence)),
+    entry_angle_deg: entrySpread <= 10 ? entry : null,
+    arc_peak_m: peakSpread <= 0.35 ? peak : null,
+    verified_measurement: {
+      ball_samples: inliers.length,
+      rim_samples: rimReference.sampleCount,
+      residual_px: residualPx,
+      release_uncertainty_frames: releaseUncertaintyFrames,
+      scale_fraction: scaleFraction,
+      x_velocity_spread: spread((candidate) => candidate.horizontal.slope),
+      y_velocity_spread: spread((candidate) => candidate.start.slope),
+      y_acceleration_spread: spread((candidate) => 2 * candidate.curvature),
+      y_position_spread: spread((candidate) => candidate.start.intercept) + rimYSpread + residualPx,
+      entry_angle_spread: entrySpread <= 10 ? Math.max(1, entrySpread) : null,
+      peak_spread: peak != null && peakSpread <= 0.35 ? peakSpread : null,
+    },
   };
 }
 
@@ -124,23 +189,38 @@ function inRange(value: number | null, minimum: number, maximum: number) {
   return value !== null && value >= minimum && value <= maximum ? value : null;
 }
 
-export function browserFlightMetrics(fit: BrowserFlightFit | undefined, releaseFrame: number, fps: number) {
+export function browserFlightMetrics(fit: BrowserFlightFit | undefined, releaseFrame: number, fps: number, manualRelease = false) {
+  const stats = fit?.verified_measurement;
   const nearRelease = fit && releaseFrame >= fit.first_frame - 0.18 * fps && releaseFrame <= fit.first_frame + 0.09 * fps;
   const metrics: Pick<ShotAnalysis, "release_speed_ms" | "release_height_m" | "entry_angle_deg" | "arc_peak_m"> = {
     release_speed_ms: null, release_height_m: null, entry_angle_deg: null, arc_peak_m: null,
   };
-  if (nearRelease) {
+  const uncertainty: Record<string, number | null> = {};
+  if (stats && nearRelease) {
     const t = (releaseFrame - fit.origin_frame) / fps;
+    const dt = (manualRelease ? 0.5 : stats.release_uncertainty_frames) / fps;
     const scale = RIM_DIAMETER_M / fit.rim_width_px;
-    const vy = fit.vertical_px_per_second + fit.vertical_acceleration_px_per_second2 * t;
-    const y = fit.vertical_origin_px + fit.vertical_px_per_second * t + 0.5 * fit.vertical_acceleration_px_per_second2 * t ** 2;
-    metrics.release_speed_ms = inRange(Math.hypot(fit.horizontal_px_per_second, vy) * scale, 2, 18);
-    metrics.release_height_m = inRange(RIM_HEIGHT_M - y * scale, 1, 4);
+    const acceleration = fit.vertical_acceleration_px_per_second2;
+    const vy = fit.vertical_px_per_second + acceleration * t;
+    const y = fit.vertical_origin_px + fit.vertical_px_per_second * t + 0.5 * acceleration * t ** 2;
+    const speed = Math.hypot(fit.horizontal_px_per_second, vy) * scale;
+    const speedSpread = Math.hypot(stats.x_velocity_spread,
+      stats.y_velocity_spread + stats.y_acceleration_spread * Math.abs(t) + acceleration * dt) * scale + speed * stats.scale_fraction;
+    const heightSpread = (stats.y_position_spread + stats.y_velocity_spread * Math.abs(t)
+      + 0.5 * stats.y_acceleration_spread * t ** 2 + Math.abs(vy) * dt + 0.5 * acceleration * dt ** 2) * scale
+      + Math.abs(y) * scale * stats.scale_fraction;
+    metrics.release_speed_ms = speedSpread <= 1.6 ? inRange(speed, 2, 18) : null;
+    metrics.release_height_m = heightSpread <= 0.55 ? inRange(RIM_HEIGHT_M - y * scale, 0.8, 4.5) : null;
     metrics.entry_angle_deg = fit.entry_angle_deg;
     metrics.arc_peak_m = fit.arc_peak_m;
+    uncertainty.release_speed_ms = metrics.release_speed_ms == null ? null : speedSpread;
+    uncertainty.release_height_m = metrics.release_height_m == null ? null : heightSpread;
+    uncertainty.entry_angle_deg = stats.entry_angle_spread;
+    uncertainty.arc_peak_m = stats.peak_spread;
   }
   return {
     ...metrics,
+    metric_uncertainty: uncertainty,
     metric_availability: Object.fromEntries(Object.entries(metrics).map(([key, value]) => [key, value !== null])),
   };
 }

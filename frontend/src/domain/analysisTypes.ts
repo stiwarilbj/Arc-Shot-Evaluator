@@ -110,6 +110,19 @@ export interface BrowserFlightFit {
   rim_confidence: number;
   entry_angle_deg: number | null;
   arc_peak_m: number | null;
+  verified_measurement?: {
+    ball_samples: number;
+    rim_samples: number;
+    residual_px: number;
+    release_uncertainty_frames: number;
+    scale_fraction: number;
+    x_velocity_spread: number;
+    y_velocity_spread: number;
+    y_acceleration_spread: number;
+    y_position_spread: number;
+    entry_angle_spread: number | null;
+    peak_spread: number | null;
+  };
 }
 
 export interface ShotAnalysis {

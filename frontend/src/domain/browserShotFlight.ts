@@ -1,5 +1,5 @@
 import type { BrowserBallFrame, BrowserBallObservation, BrowserFlightFit, BrowserPoseFrame, BrowserPoseOverlay, ProcessingMode } from "./analysisTypes";
-import { fitBrowserBallFlight, type FlightObservation } from "./browserShotMetrics.ts";
+import type { FlightObservation } from "./browserShotMetrics.ts";
 import { browserPoseMotionStart } from "./browserPose.ts";
 
 export interface BrowserFlightRelease {
@@ -13,6 +13,7 @@ export interface BrowserFlightRelease {
   ballChecks: number;
   ballSampleFrames: number;
   releaseArm: 0 | 1;
+  trace: FlightObservation[];
   fit?: BrowserFlightFit;
 }
 
@@ -217,7 +218,7 @@ export function browserFlightReleases(overlay: BrowserPoseOverlay, mode: Process
       uncertaintyFrames: Math.max(stride, launch.firstFlightFrame - releaseFrame),
       ballChecks: launch.ballChecks,
       releaseArm: launch.arm,
-      fit: fitBrowserBallFlight(rows, launch.trace, releaseFrame, fps),
+      trace: launch.trace,
       ballSampleFrames: Math.round((launch.lastFlightFrame - launch.frame) / stride) + 1,
     });
   }

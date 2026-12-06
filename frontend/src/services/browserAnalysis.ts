@@ -11,7 +11,8 @@ import type {
 import { browserSamplingPlan } from "../domain/analysisModes";
 import { browserReleasePose, browserShotMotion, browserTemporalMechanics, BROWSER_MOTION_WINDOW_FLAG, VISIBLE_FORM_REVIEW_FLAG } from "../domain/browserPose";
 import { browserFlightReleases } from "../domain/browserShotFlight";
-import { browserFlightMetrics } from "../domain/browserShotMetrics";
+import { browserFlightMetrics, fitBrowserBallFlight } from "../domain/browserShotMetrics";
+import { browserRimReference, measureRimPixels } from "../domain/browserRim";
 import type { BrowserFlightRelease } from "../domain/browserShotFlight";
 import { browserShotEndFrame, browserShotReview } from "../domain/shotReview";
 
@@ -19,7 +20,7 @@ export type BrowserAnalysisProgress = (progress: number, stage: string) => void;
 
 type BrowserSource = File | string;
 
-export const BROWSER_ANALYSIS_VERSION = "browser-motion-4";
+export const BROWSER_ANALYSIS_VERSION = "browser-motion-5";
 
 const VIDEO_READ_ERROR = "This browser couldn’t read the video · Try an H.264 MP4 or use the downloaded app";
 const VIDEO_FRAME_ERROR = "This browser couldn’t load a video frame · Try again with an H.264 MP4 or use the downloaded app";
@@ -162,11 +163,77 @@ async function loadPoseOverlay(filename: string, signal: AbortSignal): Promise<B
   }
 }
 
-export async function loadExampleFlightReleases(filename: string, mode: ProcessingMode, signal: AbortSignal) {
+const RIM_FRAME_CHECKS = { fast: 5, normal: 8, deep: 12 } as const;
+
+async function measureExampleFlights(
+  video: HTMLVideoElement,
+  overlay: BrowserPoseOverlay,
+  releases: BrowserFlightRelease[],
+  mode: ProcessingMode,
+  signal: AbortSignal,
+) {
+  const rows = overlay.ball_frames;
+  const context = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  if (!rows?.length || !context) return releases;
+  const { fps, width, height } = overlay;
+  const sx = video.videoWidth / width;
+  const sy = video.videoHeight / height;
+  if (!Number.isFinite(sx) || !Number.isFinite(sy) || Math.abs(sx / sy - 1) > 0.02) return releases;
+  const measured = [];
+  for (const release of releases) {
+    const candidates = rows.filter(({ frame, rim, rim_width_px: basketWidth }) => rim && rim[2] >= 0.6
+      && basketWidth != null && basketWidth >= 16 && frame >= release.releaseFrame - 0.16 * fps
+      && frame <= release.releaseFrame + 1.02 * fps);
+    const count = Math.min(candidates.length, RIM_FRAME_CHECKS[mode]);
+    const samples = [];
+    for (let index = 0; index < count && count >= 3; index++) {
+      const row = candidates[Math.round(index / (count - 1) * (candidates.length - 1))];
+      const [rimX, rimY] = row.rim!;
+      const basketWidth = row.rim_width_px!;
+      const x = Math.floor(rimX - basketWidth * 0.54);
+      const y = Math.floor(rimY - basketWidth * 0.55);
+      const cropWidth = Math.ceil(basketWidth * 1.08);
+      const cropHeight = Math.ceil(basketWidth * 0.51);
+      if (x < 0 || y < 0 || x + cropWidth > width || y + cropHeight > height) continue;
+      try {
+        await seekVideo(video, row.frame / fps, signal);
+      } catch {
+        signal.throwIfAborted();
+        continue;
+      }
+      context.canvas.width = cropWidth;
+      context.canvas.height = cropHeight;
+      context.drawImage(video, x * sx, y * sy, cropWidth * sx, cropHeight * sy, 0, 0, cropWidth, cropHeight);
+      const rim = measureRimPixels(context.getImageData(0, 0, cropWidth, cropHeight), basketWidth);
+      if (rim) samples.push({
+        xOffset: (rim.centerX + x - rimX) / basketWidth,
+        yOffset: (rim.centerY + y - rimY) / basketWidth,
+        widthRatio: rim.width / basketWidth,
+      });
+    }
+    const rim = browserRimReference(samples, count);
+    const fit = rim && fitBrowserBallFlight(rows, release.trace, release.releaseFrame, fps, rim, release.uncertaintyFrames);
+    measured.push({ ...release, fit });
+  }
+  return measured;
+}
+
+export async function loadExampleFlightReleases(filename: string, source: string, mode: ProcessingMode, signal: AbortSignal) {
   const overlay = await loadPoseOverlay(filename, signal);
-  return overlay?.ball_frames?.some((row) => row.rim_width_px != null)
-    ? browserFlightReleases(overlay, mode)
-    : undefined;
+  if (!overlay) return undefined;
+  const releases = browserFlightReleases(overlay, mode);
+  if (!releases.length || !overlay.ball_frames?.some((row) => row.rim_width_px != null)) return releases;
+  const video = document.createElement("video");
+  video.preload = "auto";
+  try {
+    await waitForVideoEvent(video, "loadedmetadata", signal,
+      () => video.readyState >= HTMLMediaElement.HAVE_METADATA, () => { video.src = source; });
+    await waitForVideoEvent(video, "loadeddata", signal, () => hasDecodedFrame(video));
+    return await measureExampleFlights(video, overlay, releases, mode, signal);
+  } finally {
+    video.removeAttribute("src");
+    video.load();
+  }
 }
 
 function buildShot(
@@ -236,6 +303,7 @@ function buildShot(
       rim_track_confidence: flight?.fit?.rim_confidence ?? 0,
       ...pose.evidence,
       metric_availability: { ...pose.evidence.metric_availability, ...metrics.metric_availability },
+      metric_uncertainty: metrics.metric_uncertainty,
       browser_flight_fit: flight?.fit,
       browser_release_arm: flight?.releaseArm,
       temporal_mechanics: temporalMechanics,
@@ -359,7 +427,13 @@ export async function analyzeVideoInBrowser(
     }
     selected.sort((left, right) => left.time - right.time);
     onProgress(84, poseOverlay?.ball_frames?.length ? "Checking ball departure and shooter motion" : "Building shot review");
-    const flightReleases = poseOverlay ? browserFlightReleases(poseOverlay, processingMode) : [];
+    const releases = poseOverlay ? browserFlightReleases(poseOverlay, processingMode) : [];
+    let flightReleases = releases;
+    if (poseOverlay && releases.length) {
+      onProgress(90, "Checking ball flight against the visible rim");
+      flightReleases = await measureExampleFlights(video, poseOverlay, releases, processingMode, signal);
+      onProgress(96, "Measuring the shooting arm and follow-through");
+    }
     const reviewWindows = flightReleases.length ? flightReleases.map((flight) => {
       const nearest = motion.reduce((best, sample) =>
         Math.abs(sample.time - flight.releaseTime) < Math.abs(best.time - flight.releaseTime) ? sample : best);

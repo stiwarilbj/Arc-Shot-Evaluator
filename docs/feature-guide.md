@@ -102,12 +102,19 @@ Fast, Normal, and Deep progressively sample more frames and require more
 observations of the ball after release. If the ball and shooter cannot be
 matched, the analyzer proposes scene-motion windows for manual review. Hosted
 uploads use the same scene-motion review with browser decoding. Confirm each
-attempt’s outcome in review. The supplied examples estimate entry angle,
-release speed, release height, and arc peak from the tracked ball and rim in the
-camera view. Elbow extension and follow-through come from the tracked shooting
-arm. A follow-through with no visible end is reported as a minimum. Open a
-saved example to add measurements to a recent browser review or analyze the
-example again to refresh the entire result.
+attempt’s outcome in review. After finding a release in a supplied example, the
+browser decodes additional frames to locate the metal rim. Fast, Normal, and
+Deep check up to 5, 8, and 12 rim frames per shot. A ball path fit estimates entry
+angle, release speed, release height, and arc peak in the camera view. The ranges
+show sensitivity to the ball detections, rim reference, and release timing.
+Perspective can add error. Measurements without enough supporting frames are
+left blank.
+
+Elbow extension uses the tracked shooting arm at the estimated release.
+Follow-through measures how long that arm stays raised and extended. A hold with
+no visible end is reported as a minimum. Open a saved example to refresh recent
+measurements while keeping review edits, or analyze it again to refresh the
+entire result.
 
 Hosted uploads use your browser’s video decoder · If a clip cannot be read, try
 converting it to H.264 MP4 or use the downloaded app
@@ -125,14 +132,9 @@ measurements are reported only when the footage and calibration support them;
 weak evidence stays estimated, unavailable, or marked for review · Clear footage
 with the shooter and basket visible gives the pipeline more useful evidence
 
-Observed make rates use confirmed makes and misses. On the hosted site, Future
-FT% is a rough estimate from confirmed attempts for the same shooter in one
-video. It adds one make and one miss to the observed counts before calculating
-the estimate, and shows the number of confirmed attempts. When there are
-confirmed attempts but no reliable way to link them to a shooter, the estimate
-is withheld. Calibrated model probabilities remain unavailable in the
-downloaded app. The underlying analysis fields and review rules are in the
-[accuracy and evidence protocol](accuracy.md).
+Observed make rates use confirmed makes and misses. Future FT% is unavailable
+until a forecasting model is validated on prior attempts. The underlying
+analysis fields and review rules are in the [accuracy and evidence protocol](accuracy.md).
 
 ### Local Coach Notes
 
