@@ -102,8 +102,12 @@ Fast, Normal, and Deep progressively sample more frames and require more
 observations of the ball after release. If the ball and shooter cannot be
 matched, the analyzer proposes scene-motion windows for manual review. Hosted
 uploads use the same scene-motion review with browser decoding. Confirm each
-attempt’s outcome in review. Reopen a supplied example to analyze it with the
-new tracker while keeping any earlier review in the queue.
+attempt’s outcome in review. The supplied examples estimate entry angle,
+release speed, release height, and arc peak from the tracked ball and rim in the
+camera view. Elbow extension and follow-through come from the tracked shooting
+arm. A follow-through with no visible end is reported as a minimum. Open a
+saved example to add measurements to a recent browser review or analyze the
+example again to refresh the entire result.
 
 Hosted uploads use your browser’s video decoder · If a clip cannot be read, try
 converting it to H.264 MP4 or use the downloaded app
@@ -121,13 +125,14 @@ measurements are reported only when the footage and calibration support them;
 weak evidence stays estimated, unavailable, or marked for review · Clear footage
 with the shooter and basket visible gives the pipeline more useful evidence
 
-Observed make rates use confirmed makes and misses · The rate stays blank until
-at least one outcome is confirmed · Future shooting probabilities
-remain unavailable until a prediction model passes held-out validation and
-calibration; they are not inferred from the observed percentage · See the
-[accuracy and evidence protocol](accuracy.md) for the underlying analysis
-fields and review rules · Some backend analysis capabilities are broader than the
-current upload controls
+Observed make rates use confirmed makes and misses. On the hosted site, Future
+FT% is a rough estimate from confirmed attempts for the same shooter in one
+video. It adds one make and one miss to the observed counts before calculating
+the estimate, and shows the number of confirmed attempts. When there are
+confirmed attempts but no reliable way to link them to a shooter, the estimate
+is withheld. Calibrated model probabilities remain unavailable in the
+downloaded app. The underlying analysis fields and review rules are in the
+[accuracy and evidence protocol](accuracy.md).
 
 ### Local Coach Notes
 

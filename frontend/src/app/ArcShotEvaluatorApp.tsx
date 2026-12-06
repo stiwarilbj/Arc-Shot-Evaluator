@@ -20,10 +20,11 @@ import {
   fetchAnalysisJob,
   fetchExampleVideos,
   registerBrowserAnalysisSession,
+  updateBrowserAnalysisSession,
   startExampleVideoAnalysis,
   startUploadedVideoAnalysis,
 } from "../services/analysisApi";
-import { analyzeVideoInBrowser } from "../services/browserAnalysis";
+import { analyzeVideoInBrowser, BROWSER_ANALYSIS_VERSION, loadExampleFlightReleases } from "../services/browserAnalysis";
 import type {
   AnalysisQueueItem,
   AnalysisSession,
@@ -448,7 +449,35 @@ export function ArcShotEvaluatorApp() {
   };
 
   function openCompletedAnalysis(item: AnalysisQueueItem) {
-    if (item.result) openAnalysis(item.result);
+    const result = item.result;
+    if (!result) return;
+    openAnalysis(result);
+    if (!IS_GITHUB_PAGES || item.kind !== "example" || result.analysis_version !== "browser-motion-3") return;
+
+    void loadExampleFlightReleases(result.session.filename, result.processing_mode ?? "normal", AbortSignal.timeout(12000))
+      .then((releases) => {
+        if (!releases) return;
+        const upgraded = updateBrowserAnalysisSession(result.session.id, (current) => {
+          if (current.analysis_version !== "browser-motion-3") return current;
+          const shots = current.shots.map((shot) => {
+            const flight = releases.find((release) => release.shooterTrackId === shot.evidence.pose_track_id
+              && Math.abs(release.releaseTime - shot.release_time) <= 0.18);
+            if (!flight) return shot;
+            return {
+              ...shot,
+              evidence: {
+                ...shot.evidence,
+                browser_flight_fit: flight.fit,
+                browser_release_arm: flight.releaseArm,
+                rim_track_confidence: flight.fit?.rim_confidence ?? shot.evidence.rim_track_confidence,
+              },
+            };
+          });
+          return refreshBrowserShotReview({ ...current, shots, analysis_version: BROWSER_ANALYSIS_VERSION });
+        });
+        handleSessionChange(upgraded);
+      })
+      .catch(() => { /* Keep the saved review and retry the measurement load on the next open. */ });
   }
 
   function openAnalysis(result: AnalysisSession) {
@@ -500,7 +529,7 @@ export function ArcShotEvaluatorApp() {
           <Summary label="Attempts" value={String(session.summary.attempts)} />
           <Summary label="Makes" value={String(session.summary.makes)} tone="make" />
           <Summary label={isJumpShot ? "Observed FG%" : "Observed FT%"} value={(isJumpShot ? session.summary.fg_pct : (session.summary.observed_ft_pct ?? session.summary.fg_pct)) === null ? "—" : `${(isJumpShot ? session.summary.fg_pct : (session.summary.observed_ft_pct ?? session.summary.fg_pct))?.toFixed(0)}%`} />
-          <Summary label={isJumpShot ? "Three-point%" : "Future FT%"} value={isJumpShot ? (session.summary.observed_three_pct == null ? "—" : `${session.summary.observed_three_pct.toFixed(0)}%`) : (session.summary.predicted_ft_pct == null ? "Unavailable" : `${session.summary.predicted_ft_pct.toFixed(0)}%`)} />
+          <Summary label={isJumpShot ? "Three-point%" : "Future FT%"} value={isJumpShot ? (session.summary.observed_three_pct == null ? "—" : `${session.summary.observed_three_pct.toFixed(0)}%`) : (session.summary.predicted_ft_pct == null ? "Unavailable" : `${session.summary.predicted_ft_pct.toFixed(0)}%${session.summary.prediction_status === "confirmed_attempt_estimate" ? " · est." : ""}`)} />
           <Summary label="Best streak" value={String(session.summary.best_streak)} />
           <Summary label="Observation confidence" value={`${session.summary.average_confidence.toFixed(0)}%`} />
         </section>

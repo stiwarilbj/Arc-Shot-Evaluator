@@ -309,3 +309,51 @@ export function browserReleasePose(overlay: BrowserPoseOverlay | undefined, time
     },
   };
 }
+
+/** Measure the selected shooting arm near release and through the hold. */
+export function browserTemporalMechanics(
+  overlay: BrowserPoseOverlay,
+  releaseTime: number,
+  trackId: string,
+  arm: 0 | 1,
+): NonNullable<ShotAnalysis["evidence"]["temporal_mechanics"]> {
+  const samples = overlay.frames.flatMap((pose) => {
+    const time = pose.frame / overlay.fps - releaseTime;
+    if (pose.track_id !== trackId || time < -0.28 || time > 1.6) return [];
+    const [shoulder, elbow, wrist] = [5 + arm, 7 + arm, 9 + arm].map((index) => pose.keypoints[index]);
+    if ([shoulder, elbow, wrist].some((joint) => !joint || joint[2] < 0.35)) return [];
+    const extension = angle(shoulder, elbow, wrist);
+    if (extension == null) return [];
+    const armLength = Math.hypot(shoulder[0] - elbow[0], shoulder[1] - elbow[1])
+      + Math.hypot(elbow[0] - wrist[0], elbow[1] - wrist[1]);
+    return [{ time, extension, lifted: shoulder[1] - wrist[1] >= armLength * 0.30 }];
+  }).sort((a, b) => a.time - b.time);
+  const maxGap = (overlay.stride ?? Math.round(overlay.fps / 12)) * 2.2 / overlay.fps;
+  const nearRelease = samples.filter(({ time, lifted }) => lifted && time >= -0.14 && time <= 0.19);
+  const extended = nearRelease.find((sample, index) => {
+    const next = nearRelease[index + 1];
+    return next && next.time - sample.time <= maxGap && sample.extension >= 150 && next.extension >= 145;
+  });
+  const held = (sample: typeof samples[number]) => sample.lifted && sample.extension >= 135;
+  let lastHeld: typeof samples[number] | undefined;
+  let lowered = false;
+  let heldCount = 0;
+  for (const sample of samples) {
+    if (sample.time < 0) continue;
+    if (lastHeld ? sample.time - lastHeld.time > maxGap : sample.time > 0.19) break;
+    if (!held(sample)) {
+      if (!lastHeld) continue;
+      lowered = true;
+      break;
+    }
+    heldCount += 1;
+    lastHeld = sample;
+  }
+  const duration = lastHeld && heldCount >= 2 ? Math.round(lastHeld.time * 1000) : null;
+  return {
+    elbow_extension_angle_deg: nearRelease.length ? Math.max(...nearRelease.map((sample) => sample.extension)) : null,
+    elbow_extension_timing_ms: extended ? Math.round(extended.time * 1000) : null,
+    follow_through_duration_ms: duration,
+    follow_through_truncated: duration != null && !lowered,
+  };
+}

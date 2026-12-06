@@ -30,6 +30,7 @@ export interface BrowserBallFrame {
   frame: number;
   balls: BrowserBallObservation[];
   rim: BrowserBallObservation | null;
+  rim_width_px?: number;
 }
 
 export interface JumpPrediction {
@@ -97,6 +98,20 @@ interface DefenderEvidence {
   uncertainty?: string;
 }
 
+export interface BrowserFlightFit {
+  first_frame: number;
+  last_frame: number;
+  origin_frame: number;
+  horizontal_px_per_second: number;
+  vertical_px_per_second: number;
+  vertical_acceleration_px_per_second2: number;
+  vertical_origin_px: number;
+  rim_width_px: number;
+  rim_confidence: number;
+  entry_angle_deg: number | null;
+  arc_peak_m: number | null;
+}
+
 export interface ShotAnalysis {
   id: number;
   outcome: ShotOutcome;
@@ -130,10 +145,14 @@ export interface ShotAnalysis {
     pose_track_id?: string;
     shooting_hand?: "left" | "right" | "unknown";
     handedness_confidence?: number;
+    browser_flight_fit?: BrowserFlightFit;
+    browser_release_arm?: 0 | 1;
     temporal_mechanics?: {
       release_frame_uncertainty?: number | null;
+      elbow_extension_angle_deg?: number | null;
       elbow_extension_timing_ms?: number | null;
       follow_through_duration_ms?: number | null;
+      follow_through_truncated?: boolean;
       body_alignment_offset?: number | null;
       joint_motion_range_deg?: Record<string, number | null>;
     };
@@ -149,6 +168,7 @@ export interface ShotAnalysis {
     shot_quality?: number | null;
     miss_proximity?: number | null;
     predicted_ft_pct?: number | null;
+    prediction_sample_size?: number;
     session_consistency_score?: number | null;
     prediction_status?: string;
     shot_type?: string;

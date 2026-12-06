@@ -34,7 +34,7 @@ function browserSession(sessionId: string) {
   return session;
 }
 
-function updateBrowserAnalysisSession(sessionId: string, update: (session: AnalysisSession) => AnalysisSession) {
+export function updateBrowserAnalysisSession(sessionId: string, update: (session: AnalysisSession) => AnalysisSession) {
   const next = update(browserSession(sessionId));
   browserSessions.set(sessionId, next);
   return next;

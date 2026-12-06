@@ -1,4 +1,5 @@
-import type { BrowserBallFrame, BrowserBallObservation, BrowserPoseFrame, BrowserPoseOverlay, ProcessingMode } from "./analysisTypes";
+import type { BrowserBallFrame, BrowserBallObservation, BrowserFlightFit, BrowserPoseFrame, BrowserPoseOverlay, ProcessingMode } from "./analysisTypes";
+import { fitBrowserBallFlight, type FlightObservation } from "./browserShotMetrics.ts";
 import { browserPoseMotionStart } from "./browserPose.ts";
 
 export interface BrowserFlightRelease {
@@ -11,11 +12,8 @@ export interface BrowserFlightRelease {
   uncertaintyFrames: number;
   ballChecks: number;
   ballSampleFrames: number;
-}
-
-interface Observation {
-  frame: number;
-  ball: BrowserBallObservation;
+  releaseArm: 0 | 1;
+  fit?: BrowserFlightFit;
 }
 
 interface LaunchCandidate {
@@ -25,6 +23,8 @@ interface LaunchCandidate {
   ballChecks: number;
   lastFlightFrame: number;
   observedContact: boolean;
+  arm: 0 | 1;
+  trace: FlightObservation[];
   score: number;
 }
 
@@ -38,8 +38,8 @@ function launchPose(pose: BrowserPoseFrame, ball: BrowserBallObservation, maxDis
   if (!pose.box || !pose.track_id || pose.confidence < 0.45) return null;
   // Raising the arms expands the box. Use torso length when it is visible.
   const boxHeight = pose.box[3] - pose.box[1];
-  let closest: { trackId: string; scale: number; contact: number; wrist: number[] } | null = null;
-  for (const arm of [0, 1]) {
+  let closest: { trackId: string; scale: number; contact: number; wrist: number[]; arm: 0 | 1 } | null = null;
+  for (const arm of [0, 1] as const) {
     const shoulder = pose.keypoints[5 + arm];
     const wrist = pose.keypoints[9 + arm];
     if (!shoulder || !wrist || shoulder[2] < 0.35 || wrist[2] < 0.35) continue;
@@ -47,7 +47,7 @@ function launchPose(pose: BrowserPoseFrame, ball: BrowserBallObservation, maxDis
     const hip = pose.keypoints[11 + arm];
     const scale = hip?.[2] >= 0.35 ? Math.max(boxHeight * 0.75, distance(shoulder, hip) * 2.6) : boxHeight;
     const contact = distance(ball, wrist) / scale;
-    if (contact <= maxDistance && (!closest || contact < closest.contact)) closest = { trackId: pose.track_id, scale, contact, wrist };
+    if (contact <= maxDistance && (!closest || contact < closest.contact)) closest = { trackId: pose.track_id, scale, contact, wrist, arm };
   }
   return closest;
 }
@@ -62,9 +62,9 @@ function ballClearOfHands(ball: BrowserBallObservation, pose: BrowserPoseFrame |
 }
 
 function traceFlight(
-  start: Observation,
+  start: FlightObservation,
   flight: BrowserBallFrame[],
-  first: Observation,
+  first: FlightObservation,
   scale: number,
   fps: number,
 ) {
@@ -129,7 +129,7 @@ function findLaunches(
           + 0.10 * Math.min(1, Math.max(0, direction)) + 0.06 * pose.confidence;
         launches.push({
           trackId, frame: row.frame, firstFlightFrame: next.frame, ballChecks: trace.length + 1,
-          lastFlightFrame: trace[trace.length - 1].frame, observedContact: true, score,
+          lastFlightFrame: trace[trace.length - 1].frame, observedContact: true, score, arm: launch.arm, trace,
         });
       }
     }
@@ -167,7 +167,7 @@ function findLaunches(
             + 0.15 * Math.min(1, (trace.length + 1) / 4) + 0.09 * Math.min(1, Math.max(0, direction)) + 0.06 * pose.confidence;
           launches.push({
             trackId, frame, firstFlightFrame: row.frame, ballChecks: trace.length + 1,
-            lastFlightFrame: trace[trace.length - 1].frame, observedContact: false, score,
+            lastFlightFrame: trace[trace.length - 1].frame, observedContact: false, score, arm: launch.arm, trace: [{ frame: row.frame, ball }, ...trace],
           });
         }
       }
@@ -216,6 +216,8 @@ export function browserFlightReleases(overlay: BrowserPoseOverlay, mode: Process
       motionStartTime: motionStartFrame == null ? null : motionStartFrame / fps,
       uncertaintyFrames: Math.max(stride, launch.firstFlightFrame - releaseFrame),
       ballChecks: launch.ballChecks,
+      releaseArm: launch.arm,
+      fit: fitBrowserBallFlight(rows, launch.trace, releaseFrame, fps),
       ballSampleFrames: Math.round((launch.lastFlightFrame - launch.frame) / stride) + 1,
     });
   }

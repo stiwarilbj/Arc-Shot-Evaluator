@@ -1,5 +1,6 @@
 import type { AnalysisSession, ShotAnalysis, ShotMode } from "./analysisTypes";
-import { browserReleasePose, BROWSER_MOTION_WINDOW_FLAG, VISIBLE_FORM_REVIEW_FLAG } from "./browserPose.ts";
+import { browserFlightMetrics } from "./browserShotMetrics.ts";
+import { browserReleasePose, browserTemporalMechanics, BROWSER_MOTION_WINDOW_FLAG, VISIBLE_FORM_REVIEW_FLAG } from "./browserPose.ts";
 
 const EXCLUDED_JUMP_SHOT_TYPES = new Set(["layup", "dunk", "pass", "pump_fake"]);
 
@@ -31,7 +32,36 @@ export function reviewJumpShotClassification(shot: ShotAnalysis, shotType: strin
   };
 }
 
-export function browserShotReview(sessionId: string, shots: ShotAnalysis[], shotMode?: ShotMode) {
+export function browserShotReview(sessionId: string, reviewedShots: ShotAnalysis[], shotMode?: ShotMode) {
+  const shooterKey = (shot: ShotAnalysis) => shot.evidence.pose_track_id ?? shot.evidence.shooter_id ?? null;
+  const keys = new Set(reviewedShots.map(shooterKey));
+  const singleShooter = reviewedShots.length === 1 || (keys.size === 1 && !keys.has(null));
+  const confirmed = new Map<string | null, { attempts: number; makes: number }>();
+  for (const shot of reviewedShots) {
+    const key = shooterKey(shot);
+    if (shotMode === "jump_shot" || (!singleShooter && key == null) || shot.outcome === "review") continue;
+    const tally = confirmed.get(key) ?? { attempts: 0, makes: 0 };
+    tally.attempts += 1;
+    if (shot.outcome === "make") tally.makes += 1;
+    confirmed.set(key, tally);
+  }
+  const shots = reviewedShots.map((shot) => {
+    const tally = confirmed.get(shooterKey(shot));
+    if (!tally && shot.evidence.prediction_status !== "confirmed_attempt_estimate") return shot;
+    // A uniform Beta prior contributes one make and one miss, so a single
+    // reviewed attempt cannot imply certainty about the shooter's next one.
+    const estimate = tally ? 100 * (tally.makes + 1) / (tally.attempts + 2) : null;
+    return {
+      ...shot,
+      evidence: {
+        ...shot.evidence,
+        predicted_ft_pct: estimate,
+        prediction_sample_size: tally?.attempts,
+        prediction_status: tally ? "confirmed_attempt_estimate" : undefined,
+      },
+    };
+  });
+  const summaryEstimate = singleShooter ? shots[0]?.evidence : undefined;
   const isJumpShot = shotMode === "jump_shot";
   const counted = isJumpShot ? shots.filter((shot) => shot.evidence.statistics_eligibility?.status !== "excluded") : shots;
   const attempts = counted.length;
@@ -69,7 +99,9 @@ export function browserShotReview(sessionId: string, shots: ShotAnalysis[], shot
     fg_pct: observed,
     observed_fg_pct: observed,
     observed_ft_pct: observed,
-    predicted_ft_pct: null,
+    predicted_ft_pct: summaryEstimate?.predicted_ft_pct ?? null,
+    prediction_sample_size: summaryEstimate?.prediction_sample_size,
+    prediction_status: summaryEstimate?.prediction_status,
     best_streak: bestStreak,
     average_confidence: attempts ? Number((confidence / attempts * 100).toFixed(1)) : 0,
     ...(isJumpShot ? {
@@ -79,6 +111,7 @@ export function browserShotReview(sessionId: string, shots: ShotAnalysis[], shot
     } : {}),
   };
   return {
+    shots,
     summary,
     shotArtifacts: {
       shots_jsonl: jsonDownload(shots),
@@ -149,9 +182,23 @@ function reviewBrowserDefenders(shot: ShotAnalysis): ShotAnalysis {
 export function refreshBrowserShotReview(session: AnalysisSession): AnalysisSession {
   const shots = session.shots.map((shot) => {
     let updated = reviewShotMotion(shot, session.session.fps);
+    if (shot.evidence.browser_flight_fit) {
+      const metrics = browserFlightMetrics(shot.evidence.browser_flight_fit, shot.release_frame, session.session.fps);
+      updated = {
+        ...updated,
+        ...metrics,
+        evidence: {
+          ...updated.evidence,
+          metric_availability: { ...updated.evidence.metric_availability, ...metrics.metric_availability },
+        },
+      };
+    }
     // The persisted motion-window flag also identifies generated shots in older browser reviews.
     if (session.pose_overlay && shot.flags.includes(BROWSER_MOTION_WINDOW_FLAG)) {
-      const pose = browserReleasePose(session.pose_overlay, shot.release_time, shot.evidence.pose_track_id ?? shot.evidence.shooter_id ?? undefined);
+      const trackId = shot.evidence.pose_track_id ?? shot.evidence.shooter_id ?? undefined;
+      const hand = shot.evidence.shooting_hand;
+      const arm = hand === "left" ? 0 : hand === "right" ? 1 : shot.evidence.browser_release_arm;
+      const pose = browserReleasePose(session.pose_overlay, shot.release_time, trackId);
       const flags = updated.flags.filter((flag) => flag !== VISIBLE_FORM_REVIEW_FLAG);
       if (pose.evidence.shot_quality != null && pose.evidence.shot_quality < 0.45) flags.push(VISIBLE_FORM_REVIEW_FLAG);
       updated = {
@@ -161,6 +208,9 @@ export function refreshBrowserShotReview(session: AnalysisSession): AnalysisSess
         evidence: {
           ...updated.evidence,
           ...pose.evidence,
+          ...(arm != null && trackId ? {
+            temporal_mechanics: browserTemporalMechanics(session.pose_overlay, shot.release_time, trackId, arm),
+          } : {}),
           metric_availability: { ...updated.evidence.metric_availability, ...pose.evidence.metric_availability },
         },
       };
@@ -174,6 +224,6 @@ export function refreshBrowserShotReview(session: AnalysisSession): AnalysisSess
     }
     return updated;
   });
-  const { summary, shotArtifacts } = browserShotReview(session.session.id, shots, session.shot_mode);
-  return { ...session, shots, summary, artifacts: { ...session.artifacts, ...shotArtifacts } };
+  const review = browserShotReview(session.session.id, shots, session.shot_mode ?? shots[0]?.shot_mode);
+  return { ...session, shots: review.shots, summary: review.summary, artifacts: { ...session.artifacts, ...review.shotArtifacts } };
 }

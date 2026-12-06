@@ -162,11 +162,12 @@ class PoseTracker:
         return rows
 
 
-def ball_and_rim(result) -> tuple[list[list[float]], list[float] | None]:
+def ball_and_rim(result) -> tuple[list[list[float]], list[float] | None, float | None]:
     balls = []
     rim = None
+    rim_width = None
     if result.boxes is None:
-        return balls, rim
+        return balls, rim, rim_width
     boxes = result.boxes.data.cpu().tolist()
     for x1, y1, x2, y2, confidence, class_id in boxes:
         label = result.names[int(class_id)]
@@ -177,7 +178,8 @@ def ball_and_rim(result) -> tuple[list[list[float]], list[float] | None]:
             balls.append(observation)
         elif label == "hoop" and rim is None and confidence >= 0.45:
             rim = observation
-    return balls, rim
+            rim_width = round(x2 - x1, 1)
+    return balls, rim, rim_width
 
 
 def generate(path: Path, model: YOLO, ball_model: YOLO) -> None:
@@ -211,9 +213,9 @@ def generate(path: Path, model: YOLO, ball_model: YOLO) -> None:
             result = model.predict(frame, verbose=False, device="cpu", conf=0.18, imgsz=960)[0]
             frames.extend(tracker.update(frame_index, sample_index, pose_candidates(result, width, height)))
             ball_result = ball_model.predict(frame, verbose=False, device="cpu", conf=0.22, imgsz=960)[0]
-            balls, rim = ball_and_rim(ball_result)
+            balls, rim, rim_width = ball_and_rim(ball_result)
             if balls:
-                ball_frames.append({"frame": frame_index, "balls": balls, "rim": rim})
+                ball_frames.append({"frame": frame_index, "balls": balls, "rim": rim, "rim_width_px": rim_width})
             sample_index += 1
         frame_index += 1
         if frame_index % 120 == 0:
@@ -221,7 +223,7 @@ def generate(path: Path, model: YOLO, ball_model: YOLO) -> None:
     capture.release()
     output = OUTPUT / f"{path.name}.json"
     payload = {
-        "version": 3, "width": width, "height": height, "fps": fps, "stride": stride,
+        "version": 4, "width": width, "height": height, "fps": fps, "stride": stride,
         "frames": frames, "ball_frames": ball_frames,
     }
     output.write_text(json.dumps(payload, separators=(",", ":")) + "\n")

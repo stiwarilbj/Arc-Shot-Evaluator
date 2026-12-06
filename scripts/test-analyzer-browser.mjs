@@ -106,7 +106,7 @@ async function waitForRequest(delayed) {
 async function sampleInfo(card) {
   const source = await card.locator("video").evaluate((video) => video.src);
   const filename = decodeURIComponent(new URL(source).pathname.split("/").at(-1));
-  const pose = new URL(`pose-data/${encodeURIComponent(filename)}.json?v=3`, source).href;
+  const pose = new URL(`pose-data/${encodeURIComponent(filename)}.json?v=4`, source).href;
   return { source, filename, pose };
 }
 
@@ -645,6 +645,70 @@ async function checkShotReview(width) {
   } finally {
     await page.close();
   }
+}
+
+async function checkHostedShotStatistics() {
+  const page = await openPage({ width: 1440, height: 900 });
+  const readResult = () => page.evaluate(() => JSON.parse(localStorage.getItem("arc-analysis-queue-pages-v1"))[0].result);
+  const metric = (label) => page.locator(".metric-row")
+    .filter({ has: page.getByText(label, { exact: true }) }).locator("strong");
+  const assertMeasurements = async () => {
+    await expect(metric("Entry angle")).toHaveText(/^38\.8°$/);
+    await expect(metric("Release speed")).toHaveText(/^4\.2 m\/s$/);
+    await expect(metric("Release height")).toHaveText(/^2\.87 m$/);
+    await expect(metric("Arc peak")).toHaveText(/^3\.75 m$/);
+    await expect(metric("Elbow extension")).toHaveText("175°");
+    await expect(metric("Follow-through")).toHaveText("At least 867 ms");
+  };
+  try {
+    await page.locator(".example-card").filter({ hasText: "Example 05" }).click();
+    await assertMeasurements();
+    await expect(metric("Future FT%")).toHaveText("Unavailable");
+    const outcomes = page.getByRole("group", { name: "Correct shot outcome" });
+    await outcomes.getByRole("button", { name: "MAKE", exact: true }).click();
+    await expect(metric("Future FT%")).toHaveText("67% · estimate");
+    await expect(page.getByText(/Based on 1 confirmed attempt for this shooter/)).toBeVisible();
+    const note = page.getByRole("textbox", { name: "Shot notes" });
+    await note.fill("Review the release and follow-through");
+    const original = await readResult();
+
+    // Opening a prior saved example should recover measurement evidence
+    // without requiring the user to repeat review outcomes or notes.
+    await page.evaluate(() => {
+      const key = "arc-analysis-queue-pages-v1";
+      const queue = JSON.parse(localStorage.getItem(key));
+      const { result } = queue[0];
+      result.analysis_version = "browser-motion-3";
+      const [shot] = result.shots;
+      for (const metric of ["entry_angle_deg", "release_speed_ms", "release_height_m", "arc_peak_m"]) shot[metric] = null;
+      for (const field of ["browser_flight_fit", "browser_release_arm", "temporal_mechanics"]) delete shot.evidence[field];
+      localStorage.setItem(key, JSON.stringify(queue));
+    });
+    await page.reload();
+    await page.getByTitle("Open this analysis").click();
+    await assertMeasurements();
+    await expect(note).toHaveValue("Review the release and follow-through");
+    await expect(metric("Future FT%")).toHaveText("67% · estimate");
+    const restored = await readResult();
+    expect(restored.session.id).toBe(original.session.id);
+    expect(restored.shots[0]).toMatchObject({ outcome: "make", release_frame: original.shots[0].release_frame });
+    expect(restored.analysis_version).toBe("browser-motion-4");
+
+    await outcomes.getByRole("button", { name: "MISS", exact: true }).click();
+    await expect(metric("Future FT%")).toHaveText("33% · estimate");
+    const href = await page.getByRole("link", { name: "Shot data JSON" }).getAttribute("href");
+    const [exported] = await page.evaluate(async (url) => (await fetch(url)).json(), href);
+    expect(exported).toMatchObject({
+      entry_angle_deg: original.shots[0].entry_angle_deg,
+      outcome: "miss",
+      evidence: { prediction_sample_size: 1, temporal_mechanics: { follow_through_duration_ms: 867 } },
+    });
+    await outcomes.getByRole("button", { name: "REVIEW", exact: true }).click();
+    await expect(metric("Future FT%")).toHaveText("Unavailable");
+  } finally {
+    await page.close();
+  }
+  console.log("Example 05 measurements, reviewed-outcome forecast, current export, and upgrade of saved notes and outcomes passed");
 }
 
 async function checkHostedShooterTrack(width, mode) {
@@ -1335,6 +1399,7 @@ async function checkHostedAnalyzer() {
   await checkShotReview(320);
   console.log("Review math, current JSON downloads, frame limits, duplicate-attempt protection, note storage failure, and reload passed on desktop and mobile");
   await checkHostedShooterModes();
+  await checkHostedShotStatistics();
   await checkSmoothPlayback(1440);
   await checkSmoothPlayback(390);
   await checkPlaybackReview(1440, 900);
@@ -1356,6 +1421,9 @@ try {
   } else if (process.env.ARC_ANALYZER_PLAYBACK_ONLY) {
     await checkSmoothPlayback(1440);
     await checkSmoothPlayback(390);
+    expect(errors).toEqual([]);
+  } else if (process.env.ARC_ANALYZER_STATISTICS_ONLY) {
+    await checkHostedShotStatistics();
     expect(errors).toEqual([]);
   } else if (process.env.ARC_ANALYZER_SHOOTER_ONLY) {
     await checkHostedShooterModes();
