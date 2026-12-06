@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import {
   Maximize,
   Minimize,
@@ -59,12 +59,13 @@ function formatRate(rate: number) {
 export function VideoWorkspace({ session, shot, mode, onMode, seekRequest = null, active = true }: VideoWorkspaceProps) {
   const workspaceRef = useRef<HTMLElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const timelineRef = useRef<HTMLInputElement>(null);
+  const elapsedRef = useRef<HTMLSpanElement>(null);
   const poseCanvasRef = useRef<HTMLCanvasElement>(null);
   const releaseTime = shot?.release_time;
   const previewStart = shotPreviewStart(releaseTime ?? 0);
   const resumeTimeRef = useRef(previewStart);
   const resumePlaybackRef = useRef(false);
-  const [currentTime, setCurrentTime] = useState(previewStart);
   const [duration, setDuration] = useState(session.session.duration);
   const [playing, setPlaying] = useState(false);
   const [playbackRate, setPlaybackRate] = useState(1);
@@ -103,14 +104,73 @@ export function VideoWorkspace({ session, shot, mode, onMode, seekRequest = null
     video.muted = muted;
   }, [muted, playbackRate, source]);
 
+  const updatePosition = useCallback((time: number) => {
+    resumeTimeRef.current = time;
+    const timeline = timelineRef.current;
+    if (timeline) {
+      const maximum = Number(timeline.max);
+      const position = Math.min(time, maximum);
+      timeline.value = String(position);
+      timeline.style.setProperty("--progress", `${(position / maximum) * 100}%`);
+    }
+    const elapsed = elapsedRef.current;
+    if (elapsed) {
+      const formatted = formatTime(time);
+      if (elapsed.textContent !== formatted) elapsed.textContent = formatted;
+    }
+  }, []);
+
+  const syncPosition = useCallback((video: HTMLVideoElement) => {
+    if (videoRef.current === video && video.readyState >= HTMLMediaElement.HAVE_METADATA) {
+      updatePosition(video.currentTime);
+    }
+  }, [updatePosition]);
+
+  useLayoutEffect(() => {
+    updatePosition(resumeTimeRef.current);
+  }, [duration, updatePosition]);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!active || !video) return;
+    let frame: number | undefined;
+    const advance = () => {
+      frame = undefined;
+      syncPosition(video);
+      start();
+    };
+    const start = () => {
+      if (frame === undefined && !video.paused && !video.ended && !document.hidden) {
+        frame = requestAnimationFrame(advance);
+      }
+    };
+    function cancel() {
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      frame = undefined;
+    }
+    const stop = () => {
+      cancel();
+      syncPosition(video);
+    };
+    // Read the media clock on each paint while playing; timeupdate can be much coarser.
+    const stopEvents = ["pause", "waiting", "ended"];
+    video.addEventListener("playing", start);
+    for (const event of stopEvents) video.addEventListener(event, stop);
+    start();
+    return () => {
+      cancel();
+      video.removeEventListener("playing", start);
+      for (const event of stopEvents) video.removeEventListener(event, stop);
+    };
+  }, [active, source, syncPosition]);
+
   const seekVideo = useCallback((time: number) => {
     const video = videoRef.current;
     const duration = video && Number.isFinite(video.duration) ? video.duration : session.session.duration;
     const target = Math.max(0, Math.min(time, duration));
-    resumeTimeRef.current = target;
     if (video && video.readyState >= HTMLMediaElement.HAVE_METADATA) video.currentTime = target;
-    setCurrentTime(target);
-  }, [session.session.duration]);
+    updatePosition(target);
+  }, [session.session.duration, updatePosition]);
 
   useEffect(() => {
     if (releaseTime != null) seekVideo(shotPreviewStart(releaseTime));
@@ -318,11 +378,8 @@ export function VideoWorkspace({ session, shot, mode, onMode, seekRequest = null
           src={source}
           playsInline
           preload="metadata"
-          onTimeUpdate={({ currentTarget: video }) => {
-            if (videoRef.current !== video || video.readyState < HTMLMediaElement.HAVE_METADATA) return;
-            resumeTimeRef.current = video.currentTime;
-            setCurrentTime(video.currentTime);
-          }}
+          onTimeUpdate={({ currentTarget }) => syncPosition(currentTarget)}
+          onSeeked={({ currentTarget }) => syncPosition(currentTarget)}
           onLoadedMetadata={({ currentTarget: video }) => {
             if (videoRef.current !== video) return;
             video.playbackRate = playbackRate;
@@ -373,18 +430,18 @@ export function VideoWorkspace({ session, shot, mode, onMode, seekRequest = null
         </button>
         <button className="icon-button" type="button" onClick={() => seek(-10)} aria-label="Back 10 seconds"><RotateCcw size={17} /></button>
         <button className="icon-button" type="button" onClick={() => seek(10)} aria-label="Forward 10 seconds"><RotateCw size={17} /></button>
-        <span className="timecode">{formatTime(currentTime)} / {formatTime(duration)}</span>
+        <span className="timecode"><span ref={elapsedRef} /> / {formatTime(duration)}</span>
         <div className="timeline-wrap">
           <input
+            ref={timelineRef}
             className="timeline"
             aria-label="Video position"
             type="range"
             min={0}
             max={duration || 1}
             step={0.01}
-            value={Math.min(currentTime, duration || 1)}
+            defaultValue={0}
             onChange={(event) => seekVideo(Number(event.currentTarget.value))}
-            style={{ "--progress": `${duration ? (currentTime / duration) * 100 : 0}%` } as React.CSSProperties}
           />
           {shot ? <span className="release-marker" style={{ left: `${releasePercent}%` }} title={`Release ${formatTime(shot.release_time)}`} /> : null}
         </div>

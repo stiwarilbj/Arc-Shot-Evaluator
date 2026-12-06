@@ -736,6 +736,80 @@ async function checkHostedShooterModes() {
   console.log("Example 07 identifies the shooter, estimates start and release, and preserves the pose and review in all three modes");
 }
 
+async function checkSmoothPlayback(width) {
+  const touch = width < 620;
+  const page = await openPage({ width, height: 780 }, touch);
+  const activate = (control) => touch ? control.tap() : control.click();
+  try {
+    await activate(page.locator(".example-card").filter({ hasText: "Example 05" }));
+    const player = page.getByRole("region", { name: "Video analysis workspace" });
+    const video = player.locator("video");
+    const timeline = player.getByRole("slider", { name: "Video position" });
+    const position = () => video.evaluate((element) => element.currentTime);
+    const sliderPosition = () => timeline.evaluate((element) => element.valueAsNumber);
+    const play = player.getByRole("button", { name: "Play", exact: true });
+    const pause = player.getByRole("button", { name: "Pause", exact: true });
+    const releaseMarker = player.locator(".release-marker");
+    await expect.poll(() => video.evaluate((element) => element.readyState)).toBeGreaterThanOrEqual(2);
+    const releaseTitle = await releaseMarker.getAttribute("title");
+
+    async function checkCadence() {
+      await activate(play);
+      await expect(pause).toBeVisible();
+      const readings = await timeline.evaluate(async (slider) => {
+        const video = slider.closest(".video-workspace").querySelector("video");
+        const start = performance.now();
+        const samples = [];
+        while (performance.now() - start < 550) {
+          await new Promise((resolve) => requestAnimationFrame(() => {
+            const fill = Number.parseFloat(slider.style.getPropertyValue("--progress")) * video.duration / 100;
+            samples.push({ video: video.currentTime, slider: slider.valueAsNumber, fill });
+            resolve();
+          }));
+        }
+        return {
+          distinctVideo: new Set(samples.map(({ video }) => video)).size,
+          distinctSlider: new Set(samples.map(({ slider }) => slider)).size,
+          maxLag: Math.max(...samples.map(({ video, slider, fill }) => Math.max(Math.abs(video - slider), Math.abs(video - fill)))),
+        };
+      });
+      expect(readings.distinctSlider).toBeGreaterThanOrEqual(8);
+      expect(readings.distinctSlider / readings.distinctVideo).toBeGreaterThan(0.55);
+      expect(readings.maxLag).toBeLessThan(0.085);
+      await activate(pause);
+      await expect(play).toBeVisible();
+      const pausedTime = await position();
+      await expect.poll(async () => Math.abs(await sliderPosition() - pausedTime)).toBeLessThan(0.011);
+      await wait(100);
+      expect(await position()).toBe(pausedTime);
+      expect(await releaseMarker.getAttribute("title")).toBe(releaseTitle);
+      return readings.distinctSlider;
+    }
+
+    const normalUpdates = await checkCadence();
+    const bounds = await timeline.boundingBox();
+    const target = { x: bounds.width / 2, y: bounds.height / 2 };
+    if (touch) await timeline.tap({ position: target });
+    else await timeline.click({ position: target });
+    const duration = await video.evaluate((element) => element.duration);
+    await expect.poll(async () => Math.abs(await position() - duration / 2)).toBeLessThan(0.1);
+    await expect.poll(async () => Math.abs(await sliderPosition() - await position())).toBeLessThan(0.01);
+    if (!touch) {
+      const before = await sliderPosition();
+      await timeline.press("ArrowRight");
+      await expect.poll(position).toBeCloseTo(before + 0.01, 2);
+    }
+
+    await activate(player.getByRole("combobox", { name: "Playback speed" }));
+    await activate(page.getByRole("option", { name: "0.5×", exact: true }));
+    await expect.poll(() => video.evaluate((element) => element.playbackRate)).toBe(0.5);
+    const slowUpdates = await checkCadence();
+    console.log(`Playback at ${width}px showed ${normalUpdates} bar updates at 1× and ${slowUpdates} at 0.5× in 550 ms, with pause and scrubbing in sync`);
+  } finally {
+    await page.close();
+  }
+}
+
 async function checkPlaybackReview(width, height) {
   const page = await openPage({ width, height }, width < 620);
   try {
@@ -1261,6 +1335,8 @@ async function checkHostedAnalyzer() {
   await checkShotReview(320);
   console.log("Review math, current JSON downloads, frame limits, duplicate-attempt protection, note storage failure, and reload passed on desktop and mobile");
   await checkHostedShooterModes();
+  await checkSmoothPlayback(1440);
+  await checkSmoothPlayback(390);
   await checkPlaybackReview(1440, 900);
   await checkPlaybackReview(1280, 780);
   await checkPlaybackReview(1050, 780);
@@ -1277,6 +1353,10 @@ try {
     console.log("Local queue restored one status poll per job, recovered missing results, and resumed the next example after stopping a stalled poll");
     console.log("Overlapping local corrections submitted explicit clears in order and restored them after reload");
     console.log("A pending local manual add blocked repeat clicks and an occupied frame restored the control");
+  } else if (process.env.ARC_ANALYZER_PLAYBACK_ONLY) {
+    await checkSmoothPlayback(1440);
+    await checkSmoothPlayback(390);
+    expect(errors).toEqual([]);
   } else if (process.env.ARC_ANALYZER_SHOOTER_ONLY) {
     await checkHostedShooterModes();
   } else {

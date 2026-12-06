@@ -10,6 +10,8 @@ The hosted Shot Analyzer uses ball flight and prepared player tracks to find the
 
 The app opens in **Shot Analyzer** · Use **Try other tools** above the upload controls or select the **ARC** logo for demos
 
+Drag the Shot Analyzer’s playback bar to scrub through a clip. The bar follows the video smoothly during playback.
+
 For hosted uploads, use a video your browser can decode, preferably H.264 MP4 · The downloaded app normalizes orientation and playback formats where supported
 
 **Clear queue** keeps the running analysis · New results leave the open review in place · Shot thumbnails and evidence buttons can return to the same moment as often as needed

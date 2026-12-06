@@ -62,7 +62,7 @@ ARCade Hoops opens here by default · **Try other tools** above the upload contr
   shot** and **Next shot** keep the selected thumbnail visible
 - Reopening a result starts its preview paused · Switching between available
   **Pose**, **Annotated**, and **Original** views preserves the playhead and
-  playback state · Full screen keeps the overlay and transport visible
+  playback state · The progress bar and elapsed time follow playback smoothly, and you can scrub to a specific moment · Full screen keeps the overlay and transport visible
 - Review makes, misses, and uncertain attempts · Use a whole release frame within
   the clip to correct timing or add a missed attempt · If an attempt already
   uses that frame, review the existing shot or choose another frame · Jump-shot

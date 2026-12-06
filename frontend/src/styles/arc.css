@@ -223,7 +223,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .transport-icon { color: var(--muted); margin-left: 2px; }
 .timeline-wrap { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; margin-left: 10px; }
-.timeline { width: 100%; height: 4px; margin: 0; appearance: none; border-radius: 999px; cursor: pointer; background: linear-gradient(to right, var(--orange) 0 var(--progress), var(--timeline-track) var(--progress) 100%); }
+.timeline { width: 100%; height: 4px; margin: 0; appearance: none; border-radius: 999px; cursor: pointer; background: linear-gradient(to right, var(--orange) 0 var(--progress, 0%), var(--timeline-track) var(--progress, 0%) 100%); }
 .timeline::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; border-radius: 50%; background: var(--orange); border: 0; }
 .timeline::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: var(--orange); border: 0; }
 .release-marker { position: absolute; top: 10px; width: 8px; height: 8px; background: var(--orange); transform: translateX(-50%) rotate(45deg); border: 1px solid var(--text); pointer-events: none; }
