@@ -158,7 +158,7 @@ export function refreshBrowserShotReview(session: AnalysisSession): AnalysisSess
     let updated = reviewShotMotion(shot, session.session.fps);
     if (shot.flags.includes(BROWSER_MOTION_WINDOW_FLAG)) {
       const metrics = browserFlightMetrics(shot.evidence.browser_flight_fit, shot.release_frame, session.session.fps,
-        updated.evidence.motion_events?.timing_source === "manual_review");
+        updated.evidence.motion_events?.timing_source === "manual_review", shot.evidence.entry_angle_estimate);
       updated = {
         ...updated,
         ...metrics,

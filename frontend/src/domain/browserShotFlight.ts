@@ -1,4 +1,4 @@
-import type { BrowserBallFrame, BrowserBallObservation, BrowserFlightFit, BrowserPoseFrame, BrowserPoseOverlay, ProcessingMode } from "./analysisTypes";
+import type { BrowserBallFrame, BrowserBallObservation, BrowserFlightFit, BrowserPoseFrame, BrowserPoseOverlay, EntryAngleEstimate, ProcessingMode } from "./analysisTypes";
 import type { FlightObservation } from "./browserShotMetrics.ts";
 import { browserPoseMotionStart } from "./browserPose.ts";
 
@@ -15,6 +15,7 @@ export interface BrowserFlightRelease {
   releaseArm: 0 | 1;
   trace: FlightObservation[];
   fit?: BrowserFlightFit;
+  entryAngle?: EntryAngleEstimate;
 }
 
 interface LaunchCandidate {

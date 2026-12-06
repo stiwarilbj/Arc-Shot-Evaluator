@@ -98,6 +98,15 @@ interface DefenderEvidence {
   uncertainty?: string;
 }
 
+export interface EntryAngleEstimate {
+  degrees: number;
+  spread_deg: number;
+  method: "projected_rim_height" | "observed_approach";
+  ball_samples: number;
+  release_frame: number;
+  observed_from_frame?: number;
+}
+
 export interface BrowserFlightFit {
   first_frame: number;
   last_frame: number;
@@ -159,6 +168,7 @@ export interface ShotAnalysis {
     shooting_hand?: "left" | "right" | "unknown";
     handedness_confidence?: number;
     browser_flight_fit?: BrowserFlightFit;
+    entry_angle_estimate?: EntryAngleEstimate;
     browser_release_arm?: 0 | 1;
     temporal_mechanics?: {
       release_frame_uncertainty?: number | null;

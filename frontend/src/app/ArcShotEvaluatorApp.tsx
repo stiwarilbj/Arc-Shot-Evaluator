@@ -478,7 +478,7 @@ export function ArcShotEvaluatorApp() {
   };
 
   function needsFlightMeasurement(version?: string) {
-    return version === "browser-motion-3" || version === "browser-motion-4";
+    return version === "browser-motion-3" || version === "browser-motion-4" || version === "browser-motion-5";
   }
 
   function openCompletedAnalysis(item: AnalysisQueueItem) {
@@ -500,7 +500,8 @@ export function ArcShotEvaluatorApp() {
               ...shot,
               evidence: {
                 ...shot.evidence,
-                browser_flight_fit: flight.fit,
+                browser_flight_fit: flight.fit ?? shot.evidence.browser_flight_fit,
+                entry_angle_estimate: flight.entryAngle && { ...flight.entryAngle, release_frame: shot.release_frame },
                 browser_release_arm: flight.releaseArm,
                 rim_track_confidence: flight.fit?.rim_confidence ?? shot.evidence.rim_track_confidence,
               },

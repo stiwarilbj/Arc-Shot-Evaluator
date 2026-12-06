@@ -86,14 +86,21 @@ Fast, Normal, and Deep progressively sample more frames and require more
 observations of the ball after release. If the ball and shooter cannot be
 matched, the analyzer returns lower-confidence scene-motion estimates and marks
 uncertain results for review. Hosted uploads use the same scene-motion estimate
-with browser decoding. Outcomes appear as analysis results. After finding a
+with browser decoding and run a local ball and rim scan around possible shots.
+Outcomes appear as analysis results. After finding a
 release in a supplied example, the browser decodes additional frames to locate
 the metal rim. Fast, Normal, and
 Deep check up to 5, 8, and 12 rim frames per shot. A ball path fit estimates entry
 angle, release speed, release height, and arc peak in the camera view. The ranges
 show sensitivity to the ball detections, rim reference, and release timing.
-Perspective can add error. Measurements without enough supporting frames are
-left blank.
+Perspective can add error. If the ball disappears or hits the rim before the
+crossing can be tracked, the analyzer can estimate entry angle from the observed
+descent and show a wider range. An angle is unavailable when the ball or rim
+cannot be tracked well enough.
+
+The browser scan uses the repository's [E-BARD YOLOv8n checkpoint](https://huggingface.co/GabrieleGiudici/E-BARD-detection-models),
+exported by ARCade Hoops to ONNX at 512 × 512 for on-device inference. The
+publisher lists the checkpoint under CC BY 4.0.
 
 Elbow extension uses the tracked shooting arm at the estimated release.
 Follow-through measures how long that arm stays raised and extended. A hold with

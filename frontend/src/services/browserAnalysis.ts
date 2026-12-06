@@ -3,6 +3,7 @@ import type {
   BrowserBallFrame,
   BrowserPoseFrame,
   BrowserPoseOverlay,
+  EntryAngleEstimate,
   ProcessingMode,
   PoseKeypoint,
   ShotAnalysis,
@@ -11,7 +12,7 @@ import type {
 import { browserSamplingPlan } from "../domain/analysisModes";
 import { browserReleasePose, browserShotMotion, browserTemporalMechanics, BROWSER_MOTION_WINDOW_FLAG, VISIBLE_FORM_REVIEW_FLAG } from "../domain/browserPose";
 import { browserFlightReleases } from "../domain/browserShotFlight";
-import { browserFlightMetrics, fitBrowserBallFlight } from "../domain/browserShotMetrics";
+import { browserFlightMetrics, fitBrowserBallFlight, recoverBrowserEntryAngle } from "../domain/browserShotMetrics";
 import { browserRimReference, measureRimPixels } from "../domain/browserRim";
 import type { BrowserFlightRelease } from "../domain/browserShotFlight";
 import { browserShotEndFrame, browserShotReview } from "../domain/shotReview";
@@ -20,7 +21,7 @@ export type BrowserAnalysisProgress = (progress: number, stage: string) => void;
 
 type BrowserSource = File | string;
 
-export const BROWSER_ANALYSIS_VERSION = "browser-motion-5";
+export const BROWSER_ANALYSIS_VERSION = "browser-motion-6";
 
 const VIDEO_READ_ERROR = "This browser couldn’t read the video · Try an H.264 MP4 or use the downloaded app";
 const VIDEO_FRAME_ERROR = "This browser couldn’t load a video frame · Try again with an H.264 MP4 or use the downloaded app";
@@ -174,11 +175,11 @@ async function measureExampleFlights(
 ) {
   const rows = overlay.ball_frames;
   const context = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
-  if (!rows?.length || !context) return releases;
+  if (!rows?.length) return releases;
   const { fps, width, height } = overlay;
   const sx = video.videoWidth / width;
   const sy = video.videoHeight / height;
-  if (!Number.isFinite(sx) || !Number.isFinite(sy) || Math.abs(sx / sy - 1) > 0.02) return releases;
+  const canCheckRim = context && Number.isFinite(sx) && Number.isFinite(sy) && Math.abs(sx / sy - 1) <= 0.02;
   const measured = [];
   for (const release of releases) {
     const candidates = rows.filter(({ frame, rim, rim_width_px: basketWidth }) => rim && rim[2] >= 0.6
@@ -186,7 +187,7 @@ async function measureExampleFlights(
       && frame <= release.releaseFrame + 1.02 * fps);
     const count = Math.min(candidates.length, RIM_FRAME_CHECKS[mode]);
     const samples = [];
-    for (let index = 0; index < count && count >= 3; index++) {
+    for (let index = 0; canCheckRim && index < count && count >= 3; index++) {
       const row = candidates[Math.round(index / (count - 1) * (candidates.length - 1))];
       const [rimX, rimY] = row.rim!;
       const basketWidth = row.rim_width_px!;
@@ -213,23 +214,144 @@ async function measureExampleFlights(
     }
     const rim = browserRimReference(samples, count);
     const fit = rim && fitBrowserBallFlight(rows, release.trace, release.releaseFrame, fps, rim, release.uncertaintyFrames);
-    measured.push({ ...release, fit });
+    const entryAngle = fit?.entry_angle_deg == null
+      ? recoverBrowserEntryAngle(rows, release.releaseFrame, fps, release.trace, rim)
+      : undefined;
+    measured.push({ ...release, fit, entryAngle });
   }
   return measured;
+}
+
+async function scanEntryAngles(
+  video: HTMLVideoElement,
+  attempts: Array<{ frame: number; score: number }>,
+  fps: number,
+  mode: ProcessingMode,
+  signal: AbortSignal,
+  onProgress: BrowserAnalysisProgress,
+  discoverShots = false,
+) {
+  const estimates = new Map<number, EntryAngleEstimate>();
+  const budget = { fast: 44, normal: 64, deep: 84 }[mode];
+  const stride = Math.max(1, Math.round(fps / ({ fast: 10, normal: 12, deep: 15 }[mode])));
+  const maxFrame = Math.floor((video.duration - 0.03) * fps);
+  const rows = new Map<number, BrowserBallFrame>();
+  const ordered = [...new Set([...attempts].sort((a, b) => b.score - a.score).map(({ frame }) => frame))];
+  const windows = new Map<number, number[]>();
+  const scheduled = new Set<number>();
+  // Camera motion can peak a few seconds away from the shot. Short clips
+  // fit a full pass within the budget, so do not depend on that peak.
+  const scanWholeClip = discoverShots && video.duration <= { fast: 6, normal: 9, deep: 12 }[mode];
+  if (scanWholeClip && maxFrame > 0) {
+    const step = Math.max(stride, Math.ceil((maxFrame + 1) / budget));
+    for (let frame = 0; frame <= maxFrame; frame += step) scheduled.add(frame);
+  }
+  for (const [index, frame] of ordered.entries()) {
+    if (scanWholeClip) break;
+    const start = Math.max(0, frame - Math.ceil(fps * 0.55));
+    const end = Math.min(maxFrame, frame + Math.ceil(fps * 1.65));
+    let frames = [];
+    for (let sample = Math.ceil(start / stride) * stride; sample <= end; sample += stride) frames.push(sample);
+    const allowance = Math.floor((budget - scheduled.size) / (ordered.length - index));
+    if (frames.length > allowance && allowance > 1) {
+      const available = frames;
+      frames = Array.from({ length: allowance }, (_, slot) => available[Math.round(slot * (available.length - 1) / (allowance - 1))]);
+    }
+    windows.set(frame, frames);
+    for (const sample of frames) scheduled.add(sample);
+  }
+  if (!scheduled.size || typeof createImageBitmap !== "function") return estimates;
+  let worker: Worker;
+  try {
+    worker = new Worker(new URL("./ballRim.worker.ts", import.meta.url), { type: "module" });
+  } catch {
+    return estimates;
+  }
+  function request(frame: number, bitmap?: ImageBitmap) {
+    return new Promise<BrowserBallFrame | undefined>((resolve, reject) => {
+      const cleanup = () => {
+        signal.removeEventListener("abort", abort);
+        clearTimeout(timeout);
+        worker.onmessage = null;
+        worker.onerror = null;
+      };
+      const abort = () => { cleanup(); reject(signal.reason); };
+      const fail = (error: unknown) => { cleanup(); reject(error); };
+      const timeout = setTimeout(() => fail(new Error("Ball and rim scan timed out")), 15000);
+      worker.onmessage = ({ data }: MessageEvent<{ row?: BrowserBallFrame; error?: string }>) => {
+        cleanup();
+        if (data.error) reject(new Error(data.error));
+        else resolve(data.row);
+      };
+      worker.onerror = (event) => fail(event.message);
+      signal.addEventListener("abort", abort, { once: true });
+      if (signal.aborted) {
+        bitmap?.close();
+        abort();
+        return;
+      }
+      worker.postMessage({ frame, bitmap }, bitmap ? [bitmap] : []);
+    });
+  }
+  try {
+    onProgress(85, "Loading ball and rim detector");
+    await request(0);
+    for (const frame of [...scheduled].sort((a, b) => a - b)) {
+      await seekVideo(video, frame / fps, signal);
+      const bitmap = await createImageBitmap(video);
+      const row = await request(frame, bitmap);
+      if (row) rows.set(frame, row);
+      onProgress(86 + Math.round(rows.size / scheduled.size * 10), "Checking the ball’s approach to the rim");
+    }
+  } catch {
+    signal.throwIfAborted();
+    // Retain any detections already collected if the browser loses the worker.
+  } finally {
+    worker.terminate();
+  }
+  if (scanWholeClip) {
+    const observations = [...rows.values()];
+    const candidates: EntryAngleEstimate[] = [];
+    for (let frame = 0; frame <= maxFrame; frame += Math.max(1, Math.round(fps * 0.38))) {
+      const estimate = recoverBrowserEntryAngle(observations, frame, fps);
+      if (estimate?.observed_from_frame != null) candidates.push(estimate);
+    }
+    candidates.sort((a, b) => b.ball_samples - a.ball_samples || a.spread_deg - b.spread_deg);
+    for (const estimate of candidates) {
+      const frame = estimate.observed_from_frame!;
+      if ([...estimates.keys()].some((other) => Math.abs(other - frame) < 0.7 * fps)) continue;
+      estimates.set(frame, { ...estimate, release_frame: frame });
+    }
+  }
+  for (const [release, frames] of windows) {
+    const observations = frames.flatMap((frame) => {
+      const row = rows.get(frame);
+      return row ? [row] : [];
+    });
+    const estimate = recoverBrowserEntryAngle(observations, release, fps);
+    if (estimate) estimates.set(release, estimate);
+  }
+  return estimates;
 }
 
 export async function loadExampleFlightReleases(filename: string, source: string, mode: ProcessingMode, signal: AbortSignal) {
   const overlay = await loadPoseOverlay(filename, signal);
   if (!overlay) return undefined;
   const releases = browserFlightReleases(overlay, mode);
-  if (!releases.length || !overlay.ball_frames?.some((row) => row.rim_width_px != null)) return releases;
+  if (!releases.length) return releases;
   const video = document.createElement("video");
   video.preload = "auto";
   try {
     await waitForVideoEvent(video, "loadedmetadata", signal,
       () => video.readyState >= HTMLMediaElement.HAVE_METADATA, () => { video.src = source; });
     await waitForVideoEvent(video, "loadeddata", signal, () => hasDecodedFrame(video));
-    return await measureExampleFlights(video, overlay, releases, mode, signal);
+    const measured = await measureExampleFlights(video, overlay, releases, mode, signal);
+    const missing = measured.filter((flight) => flight.fit?.entry_angle_deg == null && !flight.entryAngle);
+    if (!missing.length) return measured;
+    const estimates = await scanEntryAngles(video, missing.map((flight) => ({
+      frame: flight.releaseFrame, score: flight.shooterAssociationConfidence,
+    })), overlay.fps, mode, signal, () => undefined);
+    return measured.map((flight) => ({ ...flight, entryAngle: flight.entryAngle ?? estimates.get(flight.releaseFrame) }));
   } finally {
     video.removeAttribute("src");
     video.load();
@@ -246,6 +368,7 @@ function buildShot(
   poseOverlay?: BrowserPoseOverlay,
   sceneMotion?: Array<{ time: number; score: number }>,
   flight?: BrowserFlightRelease,
+  entryAngles?: Map<number, EntryAngleEstimate>,
 ): ShotAnalysis {
   const sceneEvent = estimateSceneMotionEvents(sceneMotion ?? [], time, fps, frameCount);
   const shooterMotion = flight ?? browserShotMotion(poseOverlay?.ball_frames ? undefined : poseOverlay, time);
@@ -253,7 +376,8 @@ function buildShot(
   const releaseTime = shooterMotion.releaseTime ?? releaseFrame / fps;
   const hasTrackedPeople = Boolean(poseOverlay?.frames.some((frame) => typeof frame.track_id === "string"));
   const pose = browserReleasePose(poseOverlay, releaseTime, shooterMotion.shooterTrackId);
-  const metrics = browserFlightMetrics(flight?.fit, releaseFrame, fps);
+  const estimate = flight?.entryAngle ?? entryAngles?.get(releaseFrame);
+  const metrics = browserFlightMetrics(flight?.fit, releaseFrame, fps, false, estimate);
   const temporalMechanics = flight && poseOverlay
     ? browserTemporalMechanics(poseOverlay, releaseTime, flight.shooterTrackId, flight.releaseArm)
     : undefined;
@@ -305,6 +429,7 @@ function buildShot(
       metric_availability: { ...pose.evidence.metric_availability, ...metrics.metric_availability },
       metric_uncertainty: metrics.metric_uncertainty,
       browser_flight_fit: flight?.fit,
+      entry_angle_estimate: estimate,
       browser_release_arm: flight?.releaseArm,
       temporal_mechanics: temporalMechanics,
       shooter_id: shooterMotion.shooterTrackId ?? null,
@@ -430,17 +555,33 @@ export async function analyzeVideoInBrowser(
     const releases = poseOverlay ? browserFlightReleases(poseOverlay, processingMode) : [];
     let flightReleases = releases;
     if (poseOverlay && releases.length) {
-      onProgress(90, "Checking ball flight against the visible rim");
+      onProgress(85, "Checking ball flight against the visible rim");
       flightReleases = await measureExampleFlights(video, poseOverlay, releases, processingMode, signal);
-      onProgress(96, "Measuring the shooting arm and follow-through");
     }
+    const angleWindows = flightReleases.length
+      ? flightReleases.filter((flight) => flight.fit?.entry_angle_deg == null && !flight.entryAngle)
+        .map((flight) => ({ frame: flight.releaseFrame, score: flight.shooterAssociationConfidence }))
+      : selected.map(({ time, score }) => ({
+        frame: estimateSceneMotionEvents(motion, time, fps, frameCount).release_frame,
+        score,
+      }));
+    const entryAngles = angleWindows.length
+      ? await scanEntryAngles(video, angleWindows, fps, processingMode, signal, onProgress, !flightReleases.length)
+      : undefined;
+    onProgress(96, "Summarizing shot measurements");
     const reviewWindows = flightReleases.length ? flightReleases.map((flight) => {
       const nearest = motion.reduce((best, sample) =>
         Math.abs(sample.time - flight.releaseTime) < Math.abs(best.time - flight.releaseTime) ? sample : best);
       return { ...nearest, time: flight.releaseTime, flight };
+    }) : entryAngles?.size ? [...entryAngles.keys()].sort((a, b) => a - b).map((frame) => {
+      const time = frame / fps;
+      const nearest = motion.reduce((best, sample) =>
+        Math.abs(sample.time - time) < Math.abs(best.time - time) ? sample : best);
+      return { ...nearest, time, flight: undefined };
     }) : selected.map((sample) => ({ ...sample, flight: undefined }));
     const shots = reviewWindows.map((item, index) =>
-      buildShot(index + 1, item.time, fps, item.flight?.shooterAssociationConfidence ?? item.score, frameCount, shotMode, poseOverlay, motion, item.flight));
+      buildShot(index + 1, item.time, fps, item.flight?.shooterAssociationConfidence ?? item.score,
+        frameCount, shotMode, poseOverlay, motion, item.flight, entryAngles));
     const shooterIds = new Set(shots.map((shot) => shot.evidence.pose_track_id).filter(Boolean));
     const savedOverlay = poseOverlay && {
       ...poseOverlay,
@@ -468,7 +609,11 @@ export async function analyzeVideoInBrowser(
       },
       summary: review.summary,
       analysis_version: BROWSER_ANALYSIS_VERSION,
-      models: { motion: "ARCade Hoops browser motion pass", pose: poseOverlay ? "ARCade Hoops pose overlay track" : "Unavailable for uploads" },
+      models: {
+        motion: "ARCade Hoops browser motion pass",
+        pose: poseOverlay ? "ARCade Hoops pose overlay track" : "Unavailable for uploads",
+        ...(angleWindows.length ? { ball_rim_detector: "E-BARD YOLOv8n ONNX" } : {}),
+      },
       processing_mode: processingMode,
       shot_mode: shotMode,
       context: { shot_mode: shotMode },

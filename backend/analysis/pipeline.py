@@ -55,7 +55,7 @@ def _timing_stage(
 # Bump this whenever the interpretation of a stored result changes. Saved
 # sessions are immutable evidence; readers may backfill display fields but
 # must never recompute the original observation.
-ANALYSIS_VERSION = "3.1.0"
+ANALYSIS_VERSION = "3.2.0"
 PREDICTION_STATUS = "unavailable_unvalidated"
 
 # Ultralytics' MPS path is fast for one batch, but two model predictions at
@@ -1269,6 +1269,58 @@ def _stabilized(point: BallTrackPoint, rim: BoundingBox) -> tuple[float, float]:
     return ((point.x - rim.center[0]) * scale, (point.y - rim.center[1]) * scale)
 
 
+def _estimate_entry_approach(
+    trace: list[BallTrackPoint],
+    rims: list[BoundingBox | None],
+    release: int,
+    fps: float,
+) -> dict[str, Any] | None:
+    """Estimate the incoming angle from observed descent near the rim."""
+    samples = []
+    for point in trace:
+        if not point.observed or point.frame < release or point.frame - release > 1.8 * fps:
+            continue
+        rim = rims[point.frame] if point.frame < len(rims) else None
+        if rim is not None and rim.width >= 8:
+            samples.append((point.frame, *_stabilized(point, rim)))
+    if len(samples) < 5:
+        return None
+    apex = min(range(len(samples)), key=lambda i: samples[i][2])
+    if apex == 0:
+        return None
+    descent = samples[apex:]
+    endings = [
+        i for i, (_, x, y) in enumerate(descent) if i >= 2
+        and -0.60 <= y <= 0.18 and math.hypot(x, y) <= 0.80
+        and y > descent[i - 1][2] and y - descent[0][2] >= 0.12
+    ]
+    if not endings:
+        return None
+    end_index = min(endings, key=lambda i: math.hypot(*descent[i][1:]))
+    end = descent[end_index]
+    window = [sample for sample in descent[:end_index + 1] if end[0] - sample[0] <= fps * 0.23]
+    if len(window) < 3 or end[0] - window[0][0] < fps * 0.06:
+        return None
+    angles = [
+        math.degrees(math.atan2(last[2] - first[2], abs(last[1] - first[1])))
+        for i, first in enumerate(window) for last in window[i + 1:]
+        if last[0] - first[0] >= fps * 0.045
+    ]
+    if len(angles) < 3:
+        return None
+    angle = float(np.median(angles))
+    spread = max(4.0, float(np.percentile(np.abs(np.asarray(angles) - angle), 80)))
+    if not 8 <= angle <= 89 or spread > 20:
+        return None
+    return {
+        "degrees": round(angle, 1),
+        "spread_deg": round(spread, 1),
+        "method": "observed_approach",
+        "ball_samples": len(window),
+        "release_frame": release,
+    }
+
+
 def evaluate_net_occlusion(
     dense: list[BallTrackPoint], crossing: BallTrackPoint, rim: BoundingBox, fps: float
 ) -> dict[str, float | int | bool | None]:
@@ -1601,9 +1653,15 @@ def _measure_shot(
     entry_angle: float | None = None
     if crossing is not None:
         crossing_frame = crossing[0].frame
-        descending = [(coords, point) for coords, point in stabilized if crossing_frame - 6 <= point.frame <= crossing_frame]
-        if len(descending) >= 2:
+        descending = [(coords, point) for coords, point in stabilized
+                      if point.observed and crossing_frame - 0.13 * meta.fps <= point.frame <= crossing_frame]
+        if len(descending) >= 2 and descending[-1][0][1] > descending[0][0][1]:
             entry_angle = round(line_angle_degrees(descending[0][0], descending[-1][0]), 1)
+    entry_estimate = None
+    if entry_angle is None:
+        entry_estimate = _estimate_entry_approach(observed, rims, release_point.frame, meta.fps)
+        if entry_estimate is not None:
+            entry_angle = entry_estimate["degrees"]
     floor_heights = [3.048 - coords[1] for coords, _ in stabilized]
     arc_peak = round(max(floor_heights), 2) if floor_heights else None
     if arc_peak is not None and not 2.5 <= arc_peak <= 6.5:
@@ -1612,7 +1670,7 @@ def _measure_shot(
     trajectory_quality = estimate_trajectory_quality(
         release_speed,
         release_height,
-        entry_angle,
+        entry_angle if entry_estimate is None else None,
         arc_peak,
     )
 
@@ -1685,6 +1743,8 @@ def _measure_shot(
         key: round(1.0 - metric_reliability, 3) if value is not None else None
         for key, value in metric_values.items()
     }
+    if entry_estimate is not None:
+        metric_uncertainty["entry_angle_deg"] = entry_estimate["spread_deg"]
 
     return ShotAnalysis(
         id=shot_id,
@@ -1718,6 +1778,7 @@ def _measure_shot(
             "shot_quality": shot_quality,
             "metric_availability": metric_availability,
             "metric_uncertainty": metric_uncertainty,
+            **({"entry_angle_estimate": entry_estimate} if entry_estimate is not None else {}),
             "measurement_space": "rim_relative_2d",
             "calibration_status": "single_camera_rim_scale_estimate",
             "prediction_status": PREDICTION_STATUS,
@@ -1735,12 +1796,14 @@ def _minimal_review_shot(
     release: int,
     meta: VideoMetadata,
     evidence: list[FrameDetections],
+    rims: list[BoundingBox | None],
 ) -> ShotAnalysis | None:
     """Keep a plausible but incomplete attempt visible for local review."""
     observed = [point for point in trace if point.observed and point.frame >= release]
     if len(observed) < 3:
         return None
     release_point = min(observed, key=lambda point: abs(point.frame - release))
+    entry_estimate = _estimate_entry_approach(observed, rims, release_point.frame, meta.fps)
     anchor_pose = find_pose_nearest_ball(evidence, release_point.frame, release_point)
     shooting_hand, handedness_confidence = infer_shooting_hand(
         evidence, observed, release_point.frame, anchor_pose
@@ -1777,7 +1840,7 @@ def _minimal_review_shot(
         end_frame=observed[-1].frame,
         release_speed_ms=None,
         release_height_m=None,
-        entry_angle_deg=None,
+        entry_angle_deg=entry_estimate["degrees"] if entry_estimate else None,
         arc_peak_m=None,
         form=form,
         flags=["trajectory is incomplete; confirm the attempt and outcome"],
@@ -1792,8 +1855,9 @@ def _minimal_review_shot(
             "temporal_mechanics": temporal_mechanics,
             "crossing_frame": None,
             "outcome_basis": "release-like motion found, but the complete rim interaction was not observed",
-            "metric_availability": {"release_speed_ms": False, "release_height_m": False, "entry_angle_deg": False, "arc_peak_m": False},
-            "metric_uncertainty": {"release_speed_ms": None, "release_height_m": None, "entry_angle_deg": None, "arc_peak_m": None},
+            "metric_availability": {"release_speed_ms": False, "release_height_m": False, "entry_angle_deg": entry_estimate is not None, "arc_peak_m": False},
+            "metric_uncertainty": {"release_speed_ms": None, "release_height_m": None, "entry_angle_deg": entry_estimate["spread_deg"] if entry_estimate else None, "arc_peak_m": None},
+            **({"entry_angle_estimate": entry_estimate} if entry_estimate is not None else {}),
             "measurement_space": "unavailable",
             "calibration_status": "insufficient_single_camera_geometry",
             "prediction_status": PREDICTION_STATUS,
@@ -1890,7 +1954,7 @@ def find_shots(
             continue
         shot = _measure_shot(1, trace, release, meta, evidence, rims)
         if shot is None:
-            shot = _minimal_review_shot(1, trace, release, meta, evidence)
+            shot = _minimal_review_shot(1, trace, release, meta, evidence, rims)
         if shot is None:
             continue
         # Keep every release-like proposal visible as REVIEW when the outcome

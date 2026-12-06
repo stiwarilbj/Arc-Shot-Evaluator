@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { browserPoseAtTime, browserReleasePose, browserShotMotion, browserTemporalMechanics, BROWSER_MOTION_WINDOW_FLAG } from "../frontend/src/domain/browserPose.ts";
 import { browserFlightReleases } from "../frontend/src/domain/browserShotFlight.ts";
-import { browserFlightMetrics, fitBrowserBallFlight } from "../frontend/src/domain/browserShotMetrics.ts";
+import { browserFlightMetrics, fitBrowserBallFlight, recoverBrowserEntryAngle } from "../frontend/src/domain/browserShotMetrics.ts";
 import { browserRimReference, measureRimPixels } from "../frontend/src/domain/browserRim.ts";
 import { browserShotReview, refreshBrowserShotReview } from "../frontend/src/domain/shotReview.ts";
 
@@ -191,6 +191,16 @@ const wideMiss = syntheticRows.map((row) => ({ ...row, rim: [row.rim[0] + 100, .
 const missedRim = fitBrowserBallFlight(wideMiss, seed, 100, 60, reference, 3);
 assert.ok(missedRim.arc_peak_m);
 assert.equal(missedRim.entry_angle_deg, null, "A descending ball away from the rim does not have an entry angle");
+
+// The track disappears two frames before rim height, with the approach still visible.
+const interrupted = syntheticRows.slice(0, 9);
+const recovered = recoverBrowserEntryAngle(interrupted, 100, 60, seed, reference);
+assert.equal(recovered?.method, "projected_rim_height");
+assert.ok(Math.abs(recovered.degrees - Math.atan2(380, 400) * 180 / Math.PI) < 1);
+assert.equal(browserFlightMetrics(undefined, 100, 60, false, recovered).entry_angle_deg, recovered.degrees);
+assert.equal(browserFlightMetrics(undefined, 140, 60, false, recovered).entry_angle_deg, null);
+assert.equal(recoverBrowserEntryAngle(interrupted.map((row) => ({ ...row, rim: null })), 100, 60), undefined);
+assert.equal(recoverBrowserEntryAngle(syntheticRows.slice(0, 5), 100, 60, seed, reference), undefined);
 
 const screenshotExample = JSON.parse(await readFile(new URL(
   "../examples/pose-data/5927dc9e-af89-0ed3-ab1f-8a0acdfdf7be_1280x720.mp4.json",

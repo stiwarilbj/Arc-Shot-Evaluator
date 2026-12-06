@@ -78,7 +78,17 @@ export function ShotDataPanel({ session, shot, tab, onSeekFrame }: ShotDataPanel
     const precision = suffix === "°" ? 0 : 1;
     return `${reading.toFixed(precision)} ± ${spread.toFixed(precision)}${suffix}`;
   };
-  const hasFlightMetrics = [shot.entry_angle_deg, shot.release_speed_ms, shot.release_height_m, shot.arc_peak_m].some((metric) => metric != null);
+  const recordedEstimate = shot.evidence.entry_angle_estimate;
+  const entryEstimate = recordedEstimate?.degrees === shot.entry_angle_deg ? recordedEstimate : undefined;
+  const entryAngle = entryEstimate
+    ? `≈${entryEstimate.degrees.toFixed(0)}° (±${Math.ceil(entryEstimate.spread_deg)}°)`
+    : shot.entry_angle_deg == null ? "Unavailable" : flightMetric("entry_angle_deg");
+  const entryNote = entryEstimate
+    ? `Camera-view estimate from ${entryEstimate.ball_samples} ball positions ${entryEstimate.method === "projected_rim_height"
+      ? "with the descent projected to rim height." : "near the rim before the flight was interrupted."}`
+    : shot.entry_angle_deg == null ? "The scan couldn’t track enough of the ball’s approach to the rim to estimate an angle." : null;
+  const hasFlightMetrics = [shot.release_speed_ms, shot.release_height_m, shot.arc_peak_m].some((metric) => metric != null)
+    || (shot.entry_angle_deg != null && !entryEstimate);
   const events = shot.evidence.motion_events;
   const shooterMatch = shot.evidence.shooter_association_confidence ?? 0;
   const releaseUncertainty = ((events?.uncertainty_frames ?? 0) / Math.max(1, session.session.fps)).toFixed(2);
@@ -230,6 +240,8 @@ export function ShotDataPanel({ session, shot, tab, onSeekFrame }: ShotDataPanel
             {isJumpShot ? (
               <>
                 <Metric label="Release" result={releaseTime(shot.release_time)} />
+                <Metric label="Entry angle" result={entryAngle} />
+                {entryNote ? <p className="basis-note">{entryNote}</p> : null}
                 <Metric label="Shot distance" result={shot.evidence.distance?.availability && shot.evidence.distance.value != null ? `${shot.evidence.distance.value.toFixed(2)} ${shot.evidence.distance.units}` : "Unavailable"} />
                 <Metric label="Takeoff" result={shot.evidence.motion_events?.takeoff_frame == null ? "Unavailable" : `frame ${shot.evidence.motion_events.takeoff_frame}`} />
                 <Metric label="Landing" result={shot.evidence.motion_events?.landing_frame == null ? "Unavailable" : `frame ${shot.evidence.motion_events.landing_frame}`} />
@@ -241,19 +253,19 @@ export function ShotDataPanel({ session, shot, tab, onSeekFrame }: ShotDataPanel
             ) : null}
             {!isJumpShot ? <>
               <Metric label="Release" result={releaseTime(shot.release_time)} />
-              <Metric label="Entry angle" result={flightMetric("entry_angle_deg")} />
+              <Metric label="Entry angle" result={entryAngle} />
+              {entryNote ? <p className="basis-note">{entryNote}</p> : null}
               <Metric label="Release speed" result={flightMetric("release_speed_ms", " m/s")} />
               <Metric label="Release height" result={flightMetric("release_height_m", " m", 2)} />
               <Metric label="Arc peak" result={flightMetric("arc_peak_m", " m", 2)} />
               {browserFlight && hasFlightMetrics ? (
                 <p className="basis-note">Camera-view estimates from {browserFlight.ball_samples} ball positions and {browserFlight.rim_samples} checked rim frames.
-                  The ranges show sensitivity to tracking and release timing. Camera perspective adds error.
-                  {shot.entry_angle_deg == null ? " Entry angle needs a clear descending path to the rim." : ""}</p>
+                  The ranges show sensitivity to tracking and release timing. Camera perspective adds error.</p>
               ) : null}
               {IS_GITHUB_PAGES && !hasFlightMetrics ? (
                 <p className="basis-note">{session.artifacts.original.startsWith("blob:")
-                  ? "Hosted uploads use scene motion. Ball flight and form measurements are available for tracked examples and in the downloaded app."
-                  : "Flight measurements need a consistent ball track and a clear view of the rim near this release."}</p>
+                  ? "Release speed, height, arc peak, and form are available for tracked examples and in the downloaded app."
+                  : "Release speed, height, and arc peak need a longer ball track and a clear view of the rim."}</p>
               ) : null}
               <Metric label="Elbow extension" result={extensionAngle != null ? value(extensionAngle, "°", 0)
                 : IS_GITHUB_PAGES || extensionTime == null ? "—" : `${extensionTime.toFixed(0)} ms`} />

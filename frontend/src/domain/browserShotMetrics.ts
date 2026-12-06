@@ -1,4 +1,4 @@
-import type { BrowserBallFrame, BrowserBallObservation, BrowserFlightFit, ShotAnalysis } from "./analysisTypes";
+import type { BrowserBallFrame, BrowserBallObservation, BrowserFlightFit, EntryAngleEstimate, ShotAnalysis } from "./analysisTypes";
 import { median, type BrowserRimReference } from "./browserRim.ts";
 
 const RIM_HEIGHT_M = 3.048;
@@ -189,7 +189,127 @@ function inRange(value: number | null, minimum: number, maximum: number) {
   return value !== null && value >= minimum && value <= maximum ? value : null;
 }
 
-export function browserFlightMetrics(fit: BrowserFlightFit | undefined, releaseFrame: number, fps: number, manualRelease = false) {
+function downwardCrossing(path: FlightPath, rimY: number) {
+  const discriminant = path.start.slope ** 2 - 4 * path.curvature * (path.start.intercept - rimY);
+  return discriminant > 0 ? (-path.start.slope + Math.sqrt(discriminant)) / (2 * path.curvature) : null;
+}
+
+function slopeAngle(path: FlightPath, time: number) {
+  return Math.atan2(path.start.slope + 2 * path.curvature * time, Math.abs(path.horizontal.slope)) * 180 / Math.PI;
+}
+
+/**
+ * Recover the incoming tangent even if the ball disappears or deflects before
+ * its center reaches the rim plane. Coordinates are in apparent rim widths.
+ */
+export function recoverBrowserEntryAngle(
+  rows: BrowserBallFrame[],
+  releaseFrame: number,
+  fps: number,
+  trace: FlightObservation[] = [],
+  rim?: BrowserRimReference,
+): EntryAngleEstimate | undefined {
+  const origin = trace[0]?.frame ?? releaseFrame;
+  const seed = new Map(trace.map(({ frame, ball }) => [frame, ball]));
+  const lastSeed = trace.at(-1)?.frame ?? -Infinity;
+  const samples = rows.flatMap((row) => {
+    const t = (row.frame - origin) / fps;
+    const box = row.rim;
+    const rawWidth = row.rim_width_px;
+    if (t < (trace.length ? 0 : -0.55) || t > 1.65 || !box || box[2] < 0.45 || !rawWidth || rawWidth < 8) return [];
+    const width = rawWidth * (rim?.widthRatio ?? 1);
+    const anchored = seed.get(row.frame);
+    if (row.frame <= lastSeed && !anchored) return [];
+    const balls = anchored ? [anchored] : [...row.balls].sort((a, b) => b[2] - a[2]).slice(0, 3);
+    return [balls.flatMap((ball): FlightPoint[] => {
+      const x = (ball[0] - box[0] - rawWidth * (rim?.xOffset ?? 0)) / width;
+      const y = (ball[1] - box[1] - rawWidth * (rim?.yOffset ?? 0)) / width;
+      return Math.abs(x) < 18 && y > -12 && y < 4 && ball[2] >= (anchored ? 0.12 : 0.2)
+        ? [{ t, x, y, width, confidence: ball[2] * box[2], rimConfidence: box[2] }] : [];
+    })].filter((points) => points.length);
+  });
+  if (samples.length < 5) return undefined;
+  const anchors = samples.filter((points) => origin + points[0].t * fps <= lastSeed + 0.01).flat();
+  if (trace.length && anchors.length < 2) return undefined;
+  const strongest: Array<{ result: EntryAngleEstimate; score: number; time: number }> = [];
+
+  function consider(start: FlightPoint, middle: FlightPoint, end: FlightPoint) {
+    if (middle.t - start.t < 0.15 || end.t - middle.t < 0.12 || end.t - start.t > 1.35
+      || middle.y > start.y - 0.22 || end.y < middle.y + 0.15
+      || Math.abs(start.x) < Math.abs(end.x) + 0.45
+      || Math.abs(end.x) > 1.65 || end.y < -1.45 || end.y > 0.65) return;
+    const initial = fitPath([start, middle, end]);
+    if (initial.curvature < 0.8 || initial.curvature > 35 || initial.start.slope + 2 * initial.curvature * start.t >= -0.4) return;
+    if (anchors.some((point) => initial.residual(point) > 0.60)) return;
+
+    const points: FlightPoint[] = [];
+    for (const row of samples) {
+      const t = row[0].t;
+      if (t < start.t - 0.02 || t > end.t + 0.01) continue;
+      if (points.length && t - points[points.length - 1].t > 0.30) break;
+      const closest = row.reduce((best, point) => initial.residual(point) < initial.residual(best) ? point : best);
+      if (initial.residual(closest) <= 0.30 && Math.abs(closest.width / middle.width - 1) <= 0.20) points.push(closest);
+    }
+    if (points.length < 5 || points.at(-1)!.t !== end.t || points[0].t !== start.t) return;
+    const path = fitPath(points);
+    const apex = -path.start.slope / (2 * path.curvature);
+    const descending = points.filter((point) => point.t >= apex + 0.04);
+    const near = descending.at(-1);
+    if (path.curvature < 0.8 || path.curvature > 35 || start.t >= apex - 0.12
+      || !near || descending.length < 2 || near.y - descending[0].y < 0.16) return;
+    const error = Math.sqrt(points.reduce((sum, point) => sum + path.residual(point) ** 2, 0) / points.length);
+    if (error > 0.17) return;
+
+    const crossing = downwardCrossing(path, 0);
+    const projected = crossing != null && crossing >= near.t - 0.22 && crossing <= near.t + 0.24
+      && Math.abs(path.at(crossing).x) <= 2.1;
+    if (!projected && Math.hypot(near.x, near.y) > 1.55) return;
+    const angle = slopeAngle(path, projected ? crossing : near.t);
+    if (inRange(angle, 8, 89) == null) return;
+    const rimBand = rim ? Math.max(0.04, rim.offsetSpread / rim.widthRatio) : 0.16;
+    const variants = points.map((_, index) => fitPath(points.filter((_, keep) => index !== keep)));
+    const alternatives = variants.flatMap((model) => {
+      if (!(model.curvature > 0)) return [];
+      const times = projected ? [-rimBand, 0, rimBand].map((y) => downwardCrossing(model, y)) : [near.t - 0.04, near.t];
+      return times.flatMap((time) => time == null ? [] : [slopeAngle(model, time)]);
+    });
+    if (alternatives.length < points.length) return;
+    const spread = Math.max(3, (rim ? 1 : 3) + error * 20,
+      ...alternatives.map((value) => Math.abs(value - angle)));
+    if (!Number.isFinite(spread) || spread > 22) return;
+    const score = Math.min(12, points.length) * 0.26
+      + points.reduce((sum, point) => sum + point.confidence, 0) / points.length
+      - error * 5 - Math.hypot(near.x, near.y) * 0.18 - Math.abs(start.t) * 0.48;
+    strongest.push({
+      result: {
+        degrees: angle, spread_deg: spread, method: projected ? "projected_rim_height" : "observed_approach",
+        ball_samples: points.length, release_frame: releaseFrame,
+        observed_from_frame: origin + Math.round(start.t * fps),
+      },
+      score,
+      time: near.t,
+    });
+  }
+
+  const starts = anchors.length >= 2 ? [anchors[0]] : samples.filter((points) => points[0].t <= 0.38).flat();
+  for (const start of starts) for (const middle of samples) for (const end of samples) {
+    if (middle[0].t < start.t + 0.15 || end[0].t < middle[0].t + 0.12) continue;
+    for (const mid of middle) for (const last of end) consider(start, mid, last);
+  }
+  strongest.sort((a, b) => b.score - a.score);
+  const best = strongest[0];
+  if (!best || strongest.some((other) => other.score > best.score - 0.14 && Math.abs(other.time - best.time) > 0.18
+    && Math.abs(other.result.degrees - best.result.degrees) > 12)) return undefined;
+  return best.result;
+}
+
+export function browserFlightMetrics(
+  fit: BrowserFlightFit | undefined,
+  releaseFrame: number,
+  fps: number,
+  manualRelease = false,
+  estimate?: EntryAngleEstimate,
+) {
   const stats = fit?.verified_measurement;
   const nearRelease = fit && releaseFrame >= fit.first_frame - 0.18 * fps && releaseFrame <= fit.first_frame + 0.09 * fps;
   const metrics: Pick<ShotAnalysis, "release_speed_ms" | "release_height_m" | "entry_angle_deg" | "arc_peak_m"> = {
@@ -217,6 +337,10 @@ export function browserFlightMetrics(fit: BrowserFlightFit | undefined, releaseF
     uncertainty.release_height_m = metrics.release_height_m == null ? null : heightSpread;
     uncertainty.entry_angle_deg = stats.entry_angle_spread;
     uncertainty.arc_peak_m = stats.peak_spread;
+  }
+  if (metrics.entry_angle_deg == null && estimate && estimate.release_frame === releaseFrame) {
+    metrics.entry_angle_deg = estimate.degrees;
+    uncertainty.entry_angle_deg = estimate.spread_deg;
   }
   return {
     ...metrics,
