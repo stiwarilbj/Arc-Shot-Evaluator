@@ -64,6 +64,8 @@ export function ShotDataPanel({ session, shot, tab, onSeekFrame }: ShotDataPanel
 
   const outcome = OUTCOME[shot.outcome];
   const OutcomeIcon = outcome.Icon;
+  const predictedOutcome = shot.evidence.outcome_assessment?.source === "predicted";
+  const trackedOutcome = shot.evidence.outcome_assessment?.source === "observed";
   const isJumpShot = (session.shot_mode ?? shot.shot_mode) === "jump_shot";
   const mechanics = shot.evidence.temporal_mechanics;
   const extensionAngle = mechanics?.elbow_extension_angle_deg;
@@ -103,8 +105,13 @@ export function ShotDataPanel({ session, shot, tab, onSeekFrame }: ShotDataPanel
     <aside className="shot-data-panel" aria-label={`Shot ${shot.id} evidence`}>
       <h2>Shot {String(shot.id).padStart(2, "0")}</h2>
       <section className={`outcome-panel outcome-${shot.outcome}`}>
-        <div className="outcome-title"><OutcomeIcon size={25} /><strong>{outcome.label}</strong></div>
-        <div className="confidence"><strong>{Math.round((shot.observation_confidence ?? shot.confidence) * 100)}%</strong><span>Observation confidence</span></div>
+        <div className="outcome-title"><OutcomeIcon size={25} /><strong>{predictedOutcome ? "LIKELY " : ""}{outcome.label}</strong></div>
+        <div className="confidence">
+          {shot.outcome === "review" ? <span>Low outcome confidence</span>
+            : predictedOutcome ? <span>Trajectory estimate</span>
+            : trackedOutcome ? <span>Tracked outcome</span>
+            : <><strong>{Math.round((shot.observation_confidence ?? shot.confidence) * 100)}%</strong><span>Observation confidence</span></>}
+        </div>
       </section>
 
       {tab === "tracking" ? (
@@ -203,7 +210,7 @@ export function ShotDataPanel({ session, shot, tab, onSeekFrame }: ShotDataPanel
           {shot.evidence.calibration_status ? (
             <Metric label="Measurement basis" result={shot.evidence.measurement_space === "rim_relative_2d" ? "Rim-scaled 2D" : "Unavailable"} />
           ) : null}
-          {shot.evidence.crossing_frame !== null ? (
+          {shot.evidence.crossing_frame !== null && !shot.evidence.outcome_assessment ? (
             <Metric
               icon={<Waypoints size={15} />}
               label="Net evidence"

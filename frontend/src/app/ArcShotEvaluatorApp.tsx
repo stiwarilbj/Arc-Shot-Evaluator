@@ -478,7 +478,7 @@ export function ArcShotEvaluatorApp() {
   };
 
   function needsFlightMeasurement(version?: string) {
-    return version === "browser-motion-3" || version === "browser-motion-4" || version === "browser-motion-5";
+    return ["browser-motion-3", "browser-motion-4", "browser-motion-5", "browser-motion-6"].includes(version ?? "");
   }
 
   function openCompletedAnalysis(item: AnalysisQueueItem) {
@@ -496,14 +496,27 @@ export function ArcShotEvaluatorApp() {
             const flight = releases.find((release) => release.shooterTrackId === shot.evidence.pose_track_id
               && Math.abs(release.releaseTime - shot.release_time) <= 0.18);
             if (!flight) return shot;
+            const assessment = shot.outcome === "review" && !shot.evidence.correction?.fields.includes("outcome")
+              ? flight.outcome : undefined;
             return {
               ...shot,
+              ...(assessment && {
+                outcome: assessment.outcome,
+                confidence_label: assessment.outcome === "review" ? "review" as const
+                  : shot.confidence >= 0.84 ? "high" as const : "medium" as const,
+              }),
               evidence: {
                 ...shot.evidence,
                 browser_flight_fit: flight.fit ?? shot.evidence.browser_flight_fit,
-                entry_angle_estimate: flight.entryAngle && { ...flight.entryAngle, release_frame: shot.release_frame },
+                entry_angle_estimate: flight.entryAngle
+                  ? { ...flight.entryAngle, release_frame: shot.release_frame } : shot.evidence.entry_angle_estimate,
                 browser_release_arm: flight.releaseArm,
                 rim_track_confidence: flight.fit?.rim_confidence ?? shot.evidence.rim_track_confidence,
+                ...(assessment && {
+                  outcome_assessment: assessment,
+                  outcome_basis: assessment.basis,
+                  crossing_frame: assessment.crossing_frame,
+                }),
               },
             };
           });
@@ -565,7 +578,11 @@ export function ArcShotEvaluatorApp() {
           <Summary label={isJumpShot ? "Observed FG%" : "Observed FT%"} value={(isJumpShot ? session.summary.fg_pct : (session.summary.observed_ft_pct ?? session.summary.fg_pct)) === null ? "—" : `${(isJumpShot ? session.summary.fg_pct : (session.summary.observed_ft_pct ?? session.summary.fg_pct))?.toFixed(0)}%`} />
           <Summary label={isJumpShot ? "Three-point%" : "Future FT%"} value={isJumpShot ? (session.summary.observed_three_pct == null ? "—" : `${session.summary.observed_three_pct.toFixed(0)}%`) : (session.summary.predicted_ft_pct == null ? "Unavailable" : `${session.summary.predicted_ft_pct.toFixed(0)}%`)} />
           <Summary label="Best streak" value={String(session.summary.best_streak)} />
-          <Summary label="Observation confidence" value={`${session.summary.average_confidence.toFixed(0)}%`} />
+          {session.summary.predicted_makes || session.summary.predicted_misses ? (
+            <Summary label="Likely makes / misses" value={`${session.summary.predicted_makes ?? 0} / ${session.summary.predicted_misses ?? 0}`} />
+          ) : (
+            <Summary label="Observation confidence" value={`${session.summary.average_confidence.toFixed(0)}%`} />
+          )}
         </section>
       ) : null}
       {isJumpShot && session.summary.excluded_attempts ? <p className="warning-row" role="status">{session.summary.excluded_attempts} proposal(s) excluded from jump-shot statistics after review</p> : null}

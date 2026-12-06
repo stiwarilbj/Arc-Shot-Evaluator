@@ -12,7 +12,9 @@ When the ball disappears near the rim, the analyzer can estimate the angle from 
 
 The app opens in **Shot Analyzer** · Use **Try other tools** above the upload controls or select the **ARC** logo for demos
 
-**Observed FT%** uses attempts classified as makes and misses. **Future FT%** requires a validated forecasting model and is currently unavailable.
+The hosted analyzer shows **Make** or **Miss** when it tracks the ball through the net or clearly past it. A consistent partial trajectory can yield **Likely Make** or **Likely Miss**. **Review** means the footage gives too little evidence to favor either outcome. The **Tracking** view explains the decision.
+
+**Observed FT%** uses observed makes and misses. The session overview lists trajectory predictions separately. **Future FT%** requires a validated forecasting model and is currently unavailable.
 
 Drag the Shot Analyzer’s playback bar to scrub through a clip. The bar follows the video smoothly during playback. Press **Tab** to move between controls and see which one has keyboard focus.
 

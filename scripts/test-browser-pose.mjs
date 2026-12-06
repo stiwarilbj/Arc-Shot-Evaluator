@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { browserPoseAtTime, browserReleasePose, browserShotMotion, browserTemporalMechanics, BROWSER_MOTION_WINDOW_FLAG } from "../frontend/src/domain/browserPose.ts";
 import { browserFlightReleases } from "../frontend/src/domain/browserShotFlight.ts";
-import { browserFlightMetrics, fitBrowserBallFlight, recoverBrowserEntryAngle } from "../frontend/src/domain/browserShotMetrics.ts";
+import { assessBrowserFlight, browserFlightMetrics, fitBrowserBallFlight } from "../frontend/src/domain/browserShotMetrics.ts";
 import { browserRimReference, measureRimPixels } from "../frontend/src/domain/browserRim.ts";
 import { browserShotReview, refreshBrowserShotReview } from "../frontend/src/domain/shotReview.ts";
 
@@ -194,13 +194,32 @@ assert.equal(missedRim.entry_angle_deg, null, "A descending ball away from the r
 
 // The track disappears two frames before rim height, with the approach still visible.
 const interrupted = syntheticRows.slice(0, 9);
-const recovered = recoverBrowserEntryAngle(interrupted, 100, 60, seed, reference);
+const recovered = assessBrowserFlight(interrupted, 100, 60, seed, reference)?.entryAngle;
 assert.equal(recovered?.method, "projected_rim_height");
 assert.ok(Math.abs(recovered.degrees - Math.atan2(380, 400) * 180 / Math.PI) < 1);
 assert.equal(browserFlightMetrics(undefined, 100, 60, false, recovered).entry_angle_deg, recovered.degrees);
 assert.equal(browserFlightMetrics(undefined, 140, 60, false, recovered).entry_angle_deg, null);
-assert.equal(recoverBrowserEntryAngle(interrupted.map((row) => ({ ...row, rim: null })), 100, 60), undefined);
-assert.equal(recoverBrowserEntryAngle(syntheticRows.slice(0, 5), 100, 60, seed, reference), undefined);
+assert.equal(assessBrowserFlight(interrupted.map((row) => ({ ...row, rim: null })), 100, 60), undefined);
+assert.equal(assessBrowserFlight(syntheticRows.slice(0, 5), 100, 60, seed, reference), undefined);
+
+async function exampleOutcome(filename, selectRows = (rows) => rows) {
+  const overlay = JSON.parse(await readFile(new URL(`../examples/pose-data/${filename}.mp4.json`, import.meta.url), "utf8"));
+  const [release] = browserFlightReleases(overlay, "normal");
+  return assessBrowserFlight(selectRows(overlay.ball_frames), release.releaseFrame, overlay.fps, release.trace)?.outcome;
+}
+
+const rimOut = await exampleOutcome("70b413a5-8796-119b-f09d-a60370eff456_1280x720");
+assert.equal(rimOut?.outcome, "miss");
+assert.equal(rimOut?.source, "observed");
+const hiddenRim = await exampleOutcome("70b413a5-8796-119b-f09d-a60370eff456_1280x720",
+  (rows) => rows.map((row) => ({ ...row, rim: null })));
+assert.equal(hiddenRim, undefined);
+const trackedMake = await exampleOutcome("9d07df92-9175-9d5f-0b91-5ded80044c3e_1280x720");
+assert.equal(trackedMake?.outcome, "make");
+assert.equal(trackedMake?.source, "observed");
+const rebound = await exampleOutcome("5927dc9e-af89-0ed3-ab1f-8a0acdfdf7be_1280x720");
+assert.equal(rebound?.outcome, "miss");
+assert.equal(rebound?.source, "predicted");
 
 const screenshotExample = JSON.parse(await readFile(new URL(
   "../examples/pose-data/5927dc9e-af89-0ed3-ab1f-8a0acdfdf7be_1280x720.mp4.json",
@@ -216,6 +235,13 @@ for (const mode of ["fast", "normal", "deep"]) {
 
 const confirmedMake = { ...shot, evidence: { ...shot.evidence, pose_track_id: "shooter-one" } };
 const unreviewed = { ...confirmedMake, id: 2, outcome: "review" };
+const predicted = { ...confirmedMake, id: 3, outcome: "miss", evidence: {
+  ...confirmedMake.evidence, outcome_assessment: rebound,
+} };
+const predictionSummary = browserShotReview("outcome", [confirmedMake, predicted, unreviewed], "free_throw").summary;
+assert.equal(predictionSummary.observed_ft_pct, 100);
+assert.equal(predictionSummary.predicted_misses, 1);
+assert.equal(predictionSummary.review, 1);
 const forecast = browserShotReview("forecast", [confirmedMake, unreviewed], "free_throw");
 assert.equal(forecast.summary.observed_ft_pct, 100);
 assert.equal(forecast.summary.predicted_ft_pct, null);

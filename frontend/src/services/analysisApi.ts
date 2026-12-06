@@ -144,6 +144,10 @@ export async function correctSavedShot(
             : browserShotEndFrame(releaseFrame, fps, frameCount),
           evidence: {
             ...shot.evidence,
+            ...(correction.outcome === undefined ? {} : {
+              outcome_assessment: undefined,
+              outcome_basis: "Outcome set during local review",
+            }),
             shooter_id: correction.shooter_id === undefined ? shot.evidence.shooter_id : correction.shooter_id,
             shooting_hand: correction.shooting_hand ?? shot.evidence.shooting_hand,
             shot_type: correction.shot_type ?? shot.evidence.shot_type,

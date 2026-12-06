@@ -48,7 +48,9 @@ export function ShotSelector({ session, selected, onSelect }: ShotSelectorProps)
               <span className="shot-option-placeholder" aria-hidden="true">Manual</span>
             )}
             <span>{String(shot.id).padStart(2, "0")}</span>
-            <strong className={`text-${shot.outcome}`}>{shot.outcome.toUpperCase()}</strong>
+            <strong className={`text-${shot.outcome}`}>
+              {shot.evidence.outcome_assessment?.source === "predicted" ? "LIKELY " : ""}{shot.outcome.toUpperCase()}
+            </strong>
           </button>
         ))}
       </div>

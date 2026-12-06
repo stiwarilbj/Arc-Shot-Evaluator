@@ -107,6 +107,13 @@ export interface EntryAngleEstimate {
   observed_from_frame?: number;
 }
 
+export interface ShotOutcomeAssessment {
+  outcome: ShotOutcome;
+  source: "observed" | "predicted" | "insufficient";
+  basis: string;
+  crossing_frame: number | null;
+}
+
 export interface BrowserFlightFit {
   first_frame: number;
   last_frame: number;
@@ -181,6 +188,7 @@ export interface ShotAnalysis {
     };
     crossing_frame: number | null;
     outcome_basis?: string;
+    outcome_assessment?: ShotOutcomeAssessment;
     reappeared_below_rim?: boolean;
     reappearance_frame?: number | null;
     net_slowdown_ratio?: number | null;
@@ -283,6 +291,8 @@ export interface AnalysisSession {
     makes: number;
     misses: number;
     review: number;
+    predicted_makes?: number;
+    predicted_misses?: number;
     fg_pct: number | null;
     observed_fg_pct?: number | null;
     observed_three_pct?: number | null;

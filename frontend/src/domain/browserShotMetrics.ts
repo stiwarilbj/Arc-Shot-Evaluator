@@ -1,4 +1,4 @@
-import type { BrowserBallFrame, BrowserBallObservation, BrowserFlightFit, EntryAngleEstimate, ShotAnalysis } from "./analysisTypes";
+import type { BrowserBallFrame, BrowserBallObservation, BrowserFlightFit, EntryAngleEstimate, ShotAnalysis, ShotOutcomeAssessment } from "./analysisTypes";
 import { median, type BrowserRimReference } from "./browserRim.ts";
 
 const RIM_HEIGHT_M = 3.048;
@@ -198,17 +198,119 @@ function slopeAngle(path: FlightPath, time: number) {
   return Math.atan2(path.start.slope + 2 * path.curvature * time, Math.abs(path.horizontal.slope)) * 180 / Math.PI;
 }
 
-/**
- * Recover the incoming tangent even if the ball disappears or deflects before
- * its center reaches the rim plane. Coordinates are in apparent rim widths.
- */
-export function recoverBrowserEntryAngle(
+export const INSUFFICIENT_OUTCOME: ShotOutcomeAssessment = {
+  outcome: "review",
+  source: "insufficient",
+  basis: "Too little of the ball’s path near the rim was visible to favor a make or miss.",
+  crossing_frame: null,
+};
+
+function assessRimOutcome(
+  samples: FlightPoint[][],
+  points: FlightPoint[],
+  path: FlightPath,
+  variants: FlightPath[],
+  origin: number,
+  fps: number,
+  rim?: BrowserRimReference,
+): ShotOutcomeAssessment {
+  // The detector's hoop box includes part of the net. A verified rim
+  // reference uses the actual rim center and width.
+  const rimY = rim ? 0 : -0.30;
+  const crossing = downwardCrossing(path, rimY);
+  if (crossing == null) return INSUFFICIENT_OUTCOME;
+  const crossingFrame = origin + Math.round(crossing * fps);
+  const decision = (
+    outcome: "make" | "miss", source: "observed" | "predicted", basis: string,
+  ): ShotOutcomeAssessment => ({ outcome, source, basis, crossing_frame: crossingFrame });
+
+  // A sparse scan may end the fit just above the basket. Seed the rim
+  // interaction from that observed descent and check the following detections.
+  const near = points.find((point) => point.t >= crossing - 0.24
+    && Math.abs(point.x) <= 2.0 && point.y >= rimY - 1.45);
+  if (!near || near.t > crossing + 0.19) return INSUFFICIENT_OUTCOME;
+  const tracked = [near];
+  for (const row of samples) {
+    const last = tracked.at(-1)!;
+    const gap = row[0].t - last.t;
+    if (gap <= 0) continue;
+    if (gap > 0.26 || row[0].t > crossing + 0.65) break;
+    const previous = tracked.at(-2);
+    const expected = previous ? {
+      x: last.x + (last.x - previous.x) * gap / (last.t - previous.t),
+      y: last.y + (last.y - previous.y) * gap / (last.t - previous.t),
+    } : path.at(row[0].t);
+    const candidates = row.filter((point) => Math.abs(point.x) <= 4
+      && Math.abs(point.width / near.width - 1) <= 0.24
+      && Math.hypot(point.x - last.x, point.y - last.y) <= 18 * gap + 0.15);
+    const cost = (point: FlightPoint) => Math.hypot(point.x - last.x, point.y - last.y) * 0.60
+      + Math.hypot(point.x - expected.x, point.y - expected.y) * 0.40 - point.confidence * 0.20;
+    if (candidates.length) tracked.push(candidates.reduce((best, point) => cost(point) < cost(best) ? point : best));
+  }
+  const after = tracked.filter((point) => point.t >= crossing - 0.12);
+  const netEntries = after.filter((point) => Math.abs(point.x) <= 0.48
+    && point.y >= rimY - 0.46 && point.y <= rimY + 0.48);
+  const throughNet = netEntries.some((entry) => after.some((point) => point.t > entry.t && Math.abs(point.x) <= 0.58
+    && Math.abs(point.x - entry.x) <= 0.42 && point.y >= rimY + 0.62 && point.y - entry.y >= 0.40));
+  if (throughNet) {
+    return decision("make", "observed", "The ball tracked down through the hoop and below the net.");
+  }
+  const wide = after.find((point) => Math.abs(point.x) >= 0.82 && point.y >= rimY - 0.08);
+  if (wide && after.some((point) => point.t > wide.t && Math.sign(point.x) === Math.sign(wide.x)
+    && Math.abs(point.x) >= 1.22 && Math.abs(point.x) >= Math.abs(wide.x) - 0.10 && point.y >= wide.y + 0.16)) {
+    return decision("miss", "observed", "The ball continued downward outside the rim and net.");
+  }
+  const rebound = netEntries.some((entry) => {
+    const rising = after.filter((point) => point.t > entry.t && point.t - entry.t <= 0.38
+      && point.y <= rimY - 0.24 && point.y <= entry.y - 0.24);
+    return rising.length >= 2 && rising.some((point) => point.y <= entry.y - 0.40);
+  });
+  if (rebound) {
+    return decision("miss", "predicted", "The ball deflected upward at the rim and no through-net path was tracked.");
+  }
+
+  // Allow a prediction through partial occlusion when the projected crossing
+  // holds up across refits and plausible rim heights.
+  const rimBand = rim ? Math.max(0.05, rim.offsetSpread / rim.widthRatio) : 0.14;
+  const crossings = [path, ...variants].flatMap((model) => [rimY - rimBand, rimY + rimBand].map((height) => {
+    const t = downwardCrossing(model, height);
+    return t != null && Math.abs(t - crossing) <= 0.12 ? model.at(t).x : NaN;
+  }));
+  const last = points.at(-1)!;
+  if (crossings.every(Number.isFinite) && Math.abs(last.t - crossing) <= 0.18) {
+    const missesSide = [-1, 1].some((side) => crossings.every((x) => x * side >= 0.78));
+    if (missesSide && !netEntries.length) {
+      return decision("miss", "predicted", "The tracked approach projects consistently outside the rim.");
+    }
+    const opposingMotion = after.some((point) => point.t >= crossing
+      && (Math.abs(point.x) > 0.68 || point.y < rimY - 0.45));
+    const belowNet = after.filter((point) => Math.abs(point.x) <= 0.52 && point.y >= rimY + 0.58);
+    const resumedDescent = belowNet.length >= 2 && belowNet[0].t <= crossing + 0.26
+      && belowNet.some((point) => point.y >= belowNet[0].y + 0.30);
+    if (!opposingMotion && resumedDescent && crossings.every((x) => Math.abs(x) <= 0.52)) {
+      return decision("make", "predicted", "The ball disappeared near the hoop and resumed descending below the net.");
+    }
+    if (!opposingMotion && Math.abs(last.x) <= 0.68
+      && crossings.every((x) => Math.abs(x) <= 0.34)) {
+      return decision("make", "predicted", "The tracked descent projects through the center of the rim.");
+    }
+  }
+  return INSUFFICIENT_OUTCOME;
+}
+
+export interface BrowserFlightAssessment {
+  entryAngle: EntryAngleEstimate;
+  outcome: ShotOutcomeAssessment;
+}
+
+/** Fit the incoming flight and follow the ball through any rim interaction. */
+export function assessBrowserFlight(
   rows: BrowserBallFrame[],
   releaseFrame: number,
   fps: number,
   trace: FlightObservation[] = [],
   rim?: BrowserRimReference,
-): EntryAngleEstimate | undefined {
+): BrowserFlightAssessment | undefined {
   const origin = trace[0]?.frame ?? releaseFrame;
   const seed = new Map(trace.map(({ frame, ball }) => [frame, ball]));
   const lastSeed = trace.at(-1)?.frame ?? -Infinity;
@@ -216,7 +318,7 @@ export function recoverBrowserEntryAngle(
     const t = (row.frame - origin) / fps;
     const box = row.rim;
     const rawWidth = row.rim_width_px;
-    if (t < (trace.length ? 0 : -0.55) || t > 1.65 || !box || box[2] < 0.45 || !rawWidth || rawWidth < 8) return [];
+    if (t < (trace.length ? 0 : -0.55) || t > 1.90 || !box || box[2] < 0.45 || !rawWidth || rawWidth < 8) return [];
     const width = rawWidth * (rim?.widthRatio ?? 1);
     const anchored = seed.get(row.frame);
     if (row.frame <= lastSeed && !anchored) return [];
@@ -231,7 +333,7 @@ export function recoverBrowserEntryAngle(
   if (samples.length < 5) return undefined;
   const anchors = samples.filter((points) => origin + points[0].t * fps <= lastSeed + 0.01).flat();
   if (trace.length && anchors.length < 2) return undefined;
-  const strongest: Array<{ result: EntryAngleEstimate; score: number; time: number }> = [];
+  const strongest: Array<{ result: EntryAngleEstimate; score: number; time: number; points: FlightPoint[]; path: FlightPath; variants: FlightPath[] }> = [];
 
   function consider(start: FlightPoint, middle: FlightPoint, end: FlightPoint) {
     if (middle.t - start.t < 0.15 || end.t - middle.t < 0.12 || end.t - start.t > 1.35
@@ -288,6 +390,9 @@ export function recoverBrowserEntryAngle(
       },
       score,
       time: near.t,
+      points,
+      path,
+      variants,
     });
   }
 
@@ -300,7 +405,10 @@ export function recoverBrowserEntryAngle(
   const best = strongest[0];
   if (!best || strongest.some((other) => other.score > best.score - 0.14 && Math.abs(other.time - best.time) > 0.18
     && Math.abs(other.result.degrees - best.result.degrees) > 12)) return undefined;
-  return best.result;
+  return {
+    entryAngle: best.result,
+    outcome: assessRimOutcome(samples, best.points, best.path, best.variants, origin, fps, rim),
+  };
 }
 
 export function browserFlightMetrics(

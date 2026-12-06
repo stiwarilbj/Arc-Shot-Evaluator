@@ -44,12 +44,21 @@ export function browserShotReview(sessionId: string, reviewedShots: ShotAnalysis
   const chronological = [...counted].sort((left, right) => left.release_frame - right.release_frame || left.id - right.id);
   let makes = 0;
   let misses = 0;
+  let predictedMakes = 0;
+  let predictedMisses = 0;
   let threePointMakes = 0;
   let threePointAttempts = 0;
   let streak = 0;
   let bestStreak = 0;
   let confidence = 0;
   for (const shot of chronological) {
+    confidence += shot.observation_confidence ?? shot.confidence;
+    if (shot.evidence.outcome_assessment?.source === "predicted") {
+      if (shot.outcome === "make") predictedMakes += 1;
+      if (shot.outcome === "miss") predictedMisses += 1;
+      streak = 0;
+      continue;
+    }
     if (isJumpShot && shot.evidence.shot_type === "three_pointer"
         && (shot.outcome === "make" || shot.outcome === "miss")) {
       threePointAttempts += 1;
@@ -63,7 +72,6 @@ export function browserShotReview(sessionId: string, reviewedShots: ShotAnalysis
       misses += 1;
       streak = 0;
     }
-    confidence += shot.observation_confidence ?? shot.confidence;
   }
   const decided = makes + misses;
   const observed = decided ? Number((makes / decided * 100).toFixed(1)) : null;
@@ -71,7 +79,9 @@ export function browserShotReview(sessionId: string, reviewedShots: ShotAnalysis
     attempts,
     makes,
     misses,
-    review: attempts - decided,
+    review: attempts - decided - predictedMakes - predictedMisses,
+    predicted_makes: predictedMakes,
+    predicted_misses: predictedMisses,
     fg_pct: observed,
     observed_fg_pct: observed,
     observed_ft_pct: observed,
