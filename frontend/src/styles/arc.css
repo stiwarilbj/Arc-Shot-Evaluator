@@ -296,9 +296,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .analysis-detail-columns .shot-data-panel:not(.empty-evidence) .export-panel h3 { grid-column: 1 / -1; }
 .analysis-detail-columns .shot-data-panel:not(.empty-evidence) .export-panel a { min-width: 0; padding: 0 6px; white-space: nowrap; }
 
-.coach-notes { min-width: 0; min-height: 0; max-height: none; display: flex; flex-direction: column; overflow-y: auto; scrollbar-width: thin; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.coach-notes { min-width: 0; min-height: 0; max-height: none; align-self: start; display: flex; flex-direction: column; overflow-y: auto; scrollbar-width: thin; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
 .coach-notes-main { padding: 16px 18px 0; }
 .coach-notes h2 { margin: 0; font-size: 18px; font-weight: 650; }
+.coach-rag-label { margin-inline-start: 4px; color: var(--muted); font-size: 10px; vertical-align: middle; }
 .coach-intro { margin: 10px 0 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
 .coach-tip-list { display: grid; gap: 0; margin: 7px 0 0; padding: 0; list-style: none; }
 .coach-tip { display: grid; grid-template-columns: 20px minmax(0, 1fr); align-items: start; gap: 10px; padding: 12px 0; color: var(--text); font-size: 13px; line-height: 1.45; }
@@ -306,7 +307,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .coach-tip-positive svg { color: var(--make); }
 .coach-tip-action svg { color: var(--mode-active); }
 .coach-tip-consistency svg { color: var(--orange); }
-.coach-source-footer { margin-top: auto; padding: 12px 18px 14px; border-top: 1px solid var(--line); }
+.coach-source-footer { padding: 12px 18px 14px; border-top: 1px solid var(--line); }
 .coach-source-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .coach-source-heading > button,
 .coach-hide-details { display: inline-flex; align-items: center; gap: 5px; padding: 3px 0; border: 1px solid transparent; border-radius: 4px; background: transparent; color: var(--orange); cursor: pointer; font-size: 11px; font-weight: 650; }

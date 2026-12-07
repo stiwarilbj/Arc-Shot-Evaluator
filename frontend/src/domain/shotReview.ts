@@ -1,6 +1,7 @@
 import type { AnalysisSession, ShotAnalysis, ShotMode } from "./analysisTypes";
 import { browserFlightMetrics } from "./browserShotMetrics.ts";
 import { browserReleasePose, browserTemporalMechanics, BROWSER_MOTION_WINDOW_FLAG, VISIBLE_FORM_REVIEW_FLAG } from "./browserPose.ts";
+import { browserCoaching } from "./browserCoaching.ts";
 
 const EXCLUDED_JUMP_SHOT_TYPES = new Set(["layup", "dunk", "pass", "pump_fake"]);
 
@@ -33,14 +34,15 @@ export function reviewJumpShotClassification(shot: ShotAnalysis, shotType: strin
 }
 
 export function browserShotReview(sessionId: string, reviewedShots: ShotAnalysis[], shotMode?: ShotMode) {
-  const shots = reviewedShots.map((shot) => {
+  const reviewed = reviewedShots.map((shot) => {
     if (shot.evidence.prediction_status !== "confirmed_attempt_estimate") return shot;
     const { predicted_ft_pct, prediction_sample_size, prediction_status, ...evidence } = shot.evidence;
     return { ...shot, evidence };
   });
   const isJumpShot = shotMode === "jump_shot";
-  const counted = isJumpShot ? shots.filter((shot) => shot.evidence.statistics_eligibility?.status !== "excluded") : shots;
+  const counted = isJumpShot ? reviewed.filter((shot) => shot.evidence.statistics_eligibility?.status !== "excluded") : reviewed;
   const attempts = counted.length;
+  const shots = reviewed.map((shot) => ({ ...shot, coaching: browserCoaching(shot, attempts) }));
   const chronological = [...counted].sort((left, right) => left.release_frame - right.release_frame || left.id - right.id);
   let makes = 0;
   let misses = 0;

@@ -8,7 +8,9 @@ ARCade Hoops is a free basketball toolkit for reviewing shooting footage, design
 
 Open **Shot Analyzer** on the website or in the downloaded app to add basketball videos and run Normal or Deep analysis. Completed clips open in **Pose** when the analyzer can identify the shooter and track their motion.
 
-On GitHub Pages, the browser runs the ball, rim, and pose models on the device. Use a browser-playable format such as H.264 MP4. Add personal clips again after reloading the page. The downloaded app uses the original Python pipeline for format normalization, annotated video exports, and Coach Notes. Videos stay on your device in both versions.
+On GitHub Pages, the browser runs the ball, rim, and pose models on the device. Use a browser-playable format such as H.264 MP4. Add personal clips again after reloading the page. The downloaded app uses the original Python pipeline for format normalization and annotated video exports. Videos stay on your device in both versions.
+
+**Coach Notes** appears beside the shot data in both versions. The coach retrieves tips from the bundled shooting guides using available shot measurements. Select **Why these tips?** to see the sources and supporting evidence.
 
 Select the **ARC** logo for demos or choose another tool from the navigation.
 

@@ -143,7 +143,7 @@ const manual = { ...shot, id: 2, outcome: "miss", flags: ["Added in browser revi
 const session = { session: { id: "browser-pose", fps: 60 }, shots: [shot, manual], artifacts: {}, pose_overlay: track };
 const refreshed = refreshBrowserShotReview(session);
 assert.equal(refreshed.pose_overlay, track);
-assert.equal(refreshed.shots[1], manual);
+assert.deepEqual({ ...refreshed.shots[1], coaching: undefined }, { ...manual, coaching: undefined });
 assert.equal(refreshed.shots[0].evidence.correction, correction);
 assert.equal(refreshed.shots[0].evidence.metric_availability.entry_angle_deg, false);
 assert.equal(refreshed.shots[0].evidence.metric_availability.elbow, false);
@@ -152,8 +152,23 @@ assert.equal(refreshed.shots[0].observation_confidence, 0.62);
 assert.deepEqual(refreshed.shots[0].flags, [BROWSER_MOTION_WINDOW_FLAG, "Other evidence"]);
 assert.deepEqual(refreshed.shots[0].form, unsupported.form);
 assert.equal(refreshed.summary.observed_ft_pct, 50);
+const limitedCoach = refreshed.shots[0].coaching;
+assert.equal(limitedCoach.limited, true);
+assert.ok(limitedCoach.sources.some(({ id }) => id === "arc-footage"));
+assert.ok(limitedCoach.tips.every(({ evidence }) => !evidence || evidence.metric === "session.attempts"));
 const exported = await (await fetch(refreshed.artifacts.shots_jsonl)).json();
 assert.deepEqual(exported, refreshed.shots);
+
+const approach = { release_frame: 8, degrees: 47.2, method: "observed_approach", spread_deg: 3.1, ball_samples: 7 };
+const grounded = refreshBrowserShotReview({
+  ...session,
+  shots: [{ ...shot, evidence: { ...shot.evidence, entry_angle_estimate: approach } }],
+}).shots[0].coaching;
+assert.equal(grounded.limited, false);
+assert.equal(grounded.tips[0].evidence.value, "47.2°");
+assert.deepEqual(grounded.tips[0].source_ids, ["biomechanics-review"]);
+assert.equal(grounded.tips[1].evidence.value, "1");
+assert.ok(grounded.sources.every(({ id }) => grounded.tips.some(({ source_ids }) => source_ids.includes(id))));
 
 const moved = { ...refreshed.shots[0], release_time: 6 / 60, release_frame: 6 };
 const corrected = refreshBrowserShotReview({ ...refreshed, shots: [moved, manual] });

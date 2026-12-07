@@ -60,11 +60,12 @@ on GitHub Pages. The downloaded app supports additional formats.
   original evaluator writes annotated clips and shot data under
   `shot-evaluator/sessions/`.
 
-### Local Coach Notes
+### Coach Notes
 
-The Python pipeline uses a bundled shooting guide to select feedback tied to
-available measurements and footage quality. **Why these tips?** shows the
-source behind a cue. See the [original evaluator guide](../shot-evaluator/README.md)
+Both versions retrieve coaching cues from the same bundled shooting guides.
+The browser uses available ball and shooter measurements and gives recording
+and practice cues when tracking is limited. **Why these tips?** shows the
+source and supporting evidence. See the [original evaluator guide](../shot-evaluator/README.md)
 and its [accuracy protocol](../shot-evaluator/docs/accuracy.md).
 
 ## Playbook
@@ -1034,7 +1035,7 @@ for corrections, device support, models, privacy, and verification details, and 
 
 | Area                               | GitHub Pages website                                                                                               | Downloaded app                                                                                 |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
-| Shot Analyzer                      | Browser ball, rim, and pose analysis, shot review, and shot data export. | Full local Python vision pipeline, available measurements, annotated exports, and Coach Notes |
+| Shot Analyzer                      | Browser ball, rim, and pose analysis, shot review, Coach Notes, and shot data export | Full local Python vision pipeline, available measurements, annotated exports, and Coach Notes |
 | Playbook / Counter Lab             | Shared browser editor, simulation engine, and worker analysis.                                                     | Same browser editor, simulation engine, and worker analysis                                   |
 | Saved plays                        | Browser storage.                                                                                                   | Local `playbooks/` directory                                                                  |
 | Personal clip processing           | WebGPU worker with SAM 2.1 Tiny ONNX tracking and browser video decoding/encoding.                                 | Native SAM 2.1 through the Python server; available acceleration with CPU fallback            |

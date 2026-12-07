@@ -16,14 +16,13 @@ const ICONS = {
 function sourceRows(coaching: ShotCoaching) {
   const sources = new Map(coaching.sources.map((source) => [source.id, source]));
   const seen = new Set<string>();
-  return coaching.tips.flatMap((tip) => {
-    const sourceId = tip.source_ids.find((id) => !seen.has(id));
-    if (!sourceId) return [];
+  return coaching.tips.flatMap((tip) => tip.source_ids.flatMap((sourceId) => {
+    if (seen.has(sourceId)) return [];
     const source = sources.get(sourceId);
     if (!source) return [];
     seen.add(sourceId);
     return [{ id: `${tip.id}:${sourceId}`, evidence: tip.evidence, source }];
-  }).slice(0, 3);
+  }));
 }
 
 function evidenceText(evidence: ShotCoaching["tips"][number]["evidence"]) {
@@ -35,7 +34,7 @@ function evidenceText(evidence: ShotCoaching["tips"][number]["evidence"]) {
   const frames = evidence.frame_start !== undefined && evidence.frame_end !== undefined
     ? ` · frames ${evidence.frame_start}-${evidence.frame_end}`
     : "";
-  return `${evidence.value} ${evidence.label.toLowerCase()}${frames}`;
+  return `${evidence.label} ${evidence.value}${frames}`;
 }
 
 export function CoachNotes({ shot }: CoachNotesProps) {
@@ -57,12 +56,12 @@ export function CoachNotes({ shot }: CoachNotesProps) {
   useEffect(() => setExpanded(false), [shot.id]);
 
   if (!coaching) return null;
-  const matchedLabel = `${coaching.matched_source_count} matched`;
+  const matchedLabel = `${rows.length} ${rows.length === 1 ? "source" : "sources"}`;
 
   return (
     <section className={`coach-notes ${coaching.limited ? "coach-notes-limited" : ""}`} aria-label={`Coach Notes for Shot ${shot.id}`}>
       <div className="coach-notes-main">
-        <h2>Coach Notes</h2>
+        <h2>Coach Notes <span className="coach-rag-label">RAG</span></h2>
         <p className="coach-intro">{formatUiStatement(coaching.intro)}</p>
         <ul className="coach-tip-list">
           {tips.map((tip) => {
