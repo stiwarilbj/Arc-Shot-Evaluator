@@ -38,7 +38,7 @@ function retrieveNotes(query: string, topics: string[]) {
 
 function cue(note: Note, tone: Tip["tone"], text: string, evidence: Tip["evidence"] = null): Tip {
   return {
-    id: note.id,
+    id: `${note.id}:${evidence?.metric ?? tone}`,
     tone,
     text: text.replace(/[.!]\s+(?=[A-Z])|;\s*/g, " · ").replace(/[.!]+$/, ""),
     evidence,
@@ -56,8 +56,10 @@ export function browserCoaching(shot: ShotAnalysis, attempts: number): ShotCoach
   const validFit = fit?.verified_measurement != null && fit.rim_confidence >= 0.62;
   const elbow = evidence.temporal_mechanics?.elbow_extension_angle_deg;
   const poseFrame = evidence.pose_sample_frame;
-  const validElbow = elbow != null && evidence.pose_confidence >= 0.60 && poseFrame != null
+  const validPose = evidence.pose_confidence >= 0.60 && poseFrame != null
+    && Boolean(evidence.pose_track_id || evidence.shooter_id)
     && evidence.motion_events?.timing_source !== "scene_motion";
+  const validElbow = elbow != null && validPose;
   const metrics = new Map<string, NonNullable<Tip["evidence"]>>();
   if (angle != null && (validApproach || validFit)) {
     metrics.set("entry_angle", { metric: "entry_angle_deg", label: "Estimated entry angle", value: `${angle.toFixed(1)}°` });
@@ -79,14 +81,42 @@ export function browserCoaching(shot: ShotAnalysis, attempts: number): ShotCoach
     });
   }
 
-  const topics = [...metrics.keys()];
-  const query = topics.map((topic) => `${topic} ${metrics.get(topic)?.label}`).join(" ");
-  const tips = retrieveNotes(query, topics).slice(0, 2).map((note) => {
-    const metric = metrics.get(note.topic)!;
-    if (note.topic === "elbow" && elbow != null && elbow >= 150) return cue(note, "positive", note.positive[0], metric);
-    const value = note.topic === "entry_angle" ? `about ${metric.value}` : metric.value;
-    return cue(note, "action", note.action[0].replace("{value}", value), metric);
-  });
+  const shotType = shot.shot_mode === "jump_shot" ? "jump shot" : "free throw";
+  const tips: Tip[] = [];
+  const mechanics = evidence.temporal_mechanics;
+  const duration = mechanics?.follow_through_duration_ms;
+  if (validPose && duration != null && !mechanics?.follow_through_truncated) {
+    const [note] = retrieveNotes(`${shotType} elbow follow through finish arm wrist`, ["elbow"]);
+    tips.push(cue(note, duration < 300 ? "action" : "positive",
+      duration < 300
+        ? `The shooting arm stayed up for about ${Math.round(duration)} ms after release · On the next five ${shotType === "free throw" ? "free throws" : "jump shots"}, extend toward the rim and hold your wrist finish longer`
+        : `Your shooting arm stayed up for about ${Math.round(duration)} ms after release · Repeat that held wrist finish on the next ${shotType}`,
+      { metric: "follow_through_duration_ms", label: "Follow-through", value: `${Math.round(duration)} ms` }));
+  }
+  if (validElbow && elbow != null) {
+    const [note] = retrieveNotes(`${shotType} elbow extension follow through shooting arm wrist`, ["elbow"]);
+    const hand = evidence.shooting_hand === "left" || evidence.shooting_hand === "right" ? `${evidence.shooting_hand} ` : "shooting ";
+    tips.push(cue(note, elbow < 150 ? "action" : "positive",
+      elbow < 150
+        ? `Your ${hand}elbow measured about ${elbow.toFixed(0)}° at release · Practice extending the arm toward the rim and holding the wrist finish`
+        : `Your ${hand}elbow measured about ${elbow.toFixed(0)}° at release · Repeat that extension and keep the wrist relaxed through the finish`,
+      metrics.get("elbow")));
+  }
+  if (validPose && shot.form.knee != null) {
+    const [note] = retrieveNotes(`${shotType} knee legs drive base shooting lift`, ["body_chain"]);
+    const knee = shot.form.knee;
+    tips.push(cue(note, "action",
+      `Your visible knee angle was about ${knee.toFixed(0)}° at release · Practice a steady knee dip, then rise through the legs as the shooting arm extends`,
+      { metric: "form.knee", label: "Knee angle at release", value: `${knee.toFixed(1)}°`,
+        frame_start: poseFrame, frame_end: poseFrame }));
+  }
+  if (metrics.has("entry_angle")) {
+    const [note] = retrieveNotes(`${shotType} entry angle arc trajectory lift`, ["entry_angle"]);
+    const metric = metrics.get("entry_angle")!;
+    tips.push(cue(note, "action",
+      `The estimated entry angle was ${metric.value} · Repeat this ${shotType} from the same spot and compare the ball's arc across reps`, metric));
+  }
+  tips.splice(3);
   const limited = tips.length === 0;
   if (limited) {
     const [footage] = retrieveNotes("footage camera recording confidence", ["footage"]);
@@ -98,7 +128,7 @@ export function browserCoaching(shot: ShotAnalysis, attempts: number): ShotCoach
   const practiceCue = attempts < 3
     ? "Add a few more shots to see what repeats"
     : "Take five shots from one spot to compare your releases";
-  tips.push(cue(practice, "consistency", practiceCue, {
+  if (tips.length < 3) tips.push(cue(practice, "consistency", practiceCue, {
     metric: "session.attempts", label: "Analyzed shots", value: String(attempts),
   }));
   const references = [...new Set(tips.flatMap((tip) => tip.source_ids))].map((id) => sources.get(id)!);

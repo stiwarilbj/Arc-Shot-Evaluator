@@ -5,6 +5,7 @@ import { browserFlightReleases } from "../frontend/src/domain/browserShotFlight.
 import { assessBrowserFlight, browserFlightMetrics, fitBrowserBallFlight } from "../frontend/src/domain/browserShotMetrics.ts";
 import { browserRimReference, measureRimPixels } from "../frontend/src/domain/browserRim.ts";
 import { browserShotReview, refreshBrowserShotReview } from "../frontend/src/domain/shotReview.ts";
+import { browserCoaching } from "../frontend/src/domain/browserCoaching.ts";
 import { decodePoseDetections, trackPoseDetections } from "../frontend/src/domain/browserPoseDetections.ts";
 
 // The model returns coordinates relative to the resized crop. Restore the
@@ -169,6 +170,28 @@ assert.equal(grounded.tips[0].evidence.value, "47.2°");
 assert.deepEqual(grounded.tips[0].source_ids, ["biomechanics-review"]);
 assert.equal(grounded.tips[1].evidence.value, "1");
 assert.ok(grounded.sources.every(({ id }) => grounded.tips.some(({ source_ids }) => source_ids.includes(id))));
+
+const shooting = {
+  ...shot,
+  shot_mode: "free_throw",
+  form: { ...shot.form, knee: 140 },
+  evidence: { ...shot.evidence, shooter_id: "shooter", pose_sample_frame: 8, pose_confidence: 0.9,
+    shooting_hand: "right", temporal_mechanics: {
+      elbow_extension_angle_deg: 127, follow_through_duration_ms: 180, follow_through_truncated: false,
+    } },
+};
+const personal = browserCoaching(shooting, 1);
+assert.match(personal.tips[0].text, /180 ms.*free throws/);
+assert.match(personal.tips[1].text, /right elbow.*127°/);
+assert.match(personal.tips[2].text, /knee angle.*140°/);
+assert.ok(personal.tips.every((tip) => tip.source_ids.length && tip.evidence));
+const partial = browserCoaching({ ...shooting, shot_mode: "jump_shot", evidence: {
+  ...shooting.evidence, temporal_mechanics: { ...shooting.evidence.temporal_mechanics, follow_through_truncated: true },
+} }, 1);
+assert.ok(partial.tips.every((tip) => tip.evidence?.metric !== "follow_through_duration_ms"));
+assert.notDeepEqual(personal.tips.map((tip) => tip.text), partial.tips.map((tip) => tip.text));
+const unidentified = browserCoaching({ ...shooting, evidence: { ...shooting.evidence, shooter_id: null } }, 1);
+assert.ok(unidentified.tips.every((tip) => !tip.evidence || tip.evidence.metric === "session.attempts"));
 
 const moved = { ...refreshed.shots[0], release_time: 6 / 60, release_frame: 6 };
 const corrected = refreshBrowserShotReview({ ...refreshed, shots: [moved, manual] });

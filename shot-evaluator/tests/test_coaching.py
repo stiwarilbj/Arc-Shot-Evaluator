@@ -189,3 +189,13 @@ def test_coaching_generation_does_not_open_a_network_connection() -> None:
         coaching = generate_coaching([_shot(1)], GOOD_QUALITY)[1]
 
     assert len(coaching["tips"]) == 3
+
+
+def test_reliable_pose_produces_specific_cue_when_trajectory_is_missing() -> None:
+    shot = _shot(1, entry=None, elbow=132.0, knee=118.0)
+    shot.evidence["rim_track_confidence"] = 0.0
+    coaching = generate_coaching([shot], {**GOOD_QUALITY, "tier": "limited"})[1]
+
+    assert coaching["limited"] is True
+    assert any("132.0°" in tip["text"] and "elbow" in tip["text"].lower() for tip in coaching["tips"])
+    assert any(tip["evidence"] and tip["evidence"]["metric"].startswith("form.") for tip in coaching["tips"])

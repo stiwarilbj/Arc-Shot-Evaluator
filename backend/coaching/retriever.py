@@ -417,7 +417,7 @@ def generate_coaching(shots: list[ShotAnalysis], quality: dict[str, Any]) -> dic
         distance_note = find_note_by_topic(ranked, "distance_adjustment")
 
         tips: list[dict[str, Any]] = []
-        if limited:
+        if not pose and not trajectory:
             text = select_stable_phrase(footage_note.positive, shot.id, "positive-footage")
             tips.append(build_coaching_tip("positive-footage", "positive", text, footage_note, None))
         else:
@@ -481,7 +481,7 @@ def generate_coaching(shots: list[ShotAnalysis], quality: dict[str, Any]) -> dic
                 text = select_stable_phrase(footage_note.positive, shot.id, "positive-footage")
                 tips.append(build_coaching_tip("positive-footage", "positive", text, footage_note, None))
 
-        if limited:
+        if not pose and not trajectory:
             text = select_stable_phrase(footage_note.action, shot.id, "action-footage")
             tips.append(build_coaching_tip("action-footage", "action", text, footage_note, None))
         else:
