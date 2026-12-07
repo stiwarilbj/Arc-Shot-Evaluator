@@ -11,6 +11,7 @@ import type {
 import { browserSamplingPlan } from "../domain/analysisModes";
 import { browserReleasePose, browserShotMotion, browserTemporalMechanics, BROWSER_MOTION_WINDOW_FLAG, VISIBLE_FORM_REVIEW_FLAG } from "../domain/browserPose";
 import { browserFlightReleases } from "../domain/browserShotFlight";
+import { trackPoseDetections } from "../domain/browserPoseDetections";
 import { assessBrowserFlight, browserFlightMetrics, fitBrowserBallFlight, INSUFFICIENT_OUTCOME, type BrowserFlightAssessment } from "../domain/browserShotMetrics";
 import { browserRimReference, measureRimPixels } from "../domain/browserRim";
 import type { BrowserFlightRelease } from "../domain/browserShotFlight";
@@ -228,10 +229,14 @@ async function scanBallFlights(
   signal: AbortSignal,
   onProgress: BrowserAnalysisProgress,
   discoverShots = false,
+  detectPose = false,
 ) {
   const estimates = new Map<number, BrowserFlightAssessment>();
-  const budget = { fast: 44, normal: 64, deep: 84 }[mode];
-  const stride = Math.max(1, Math.round(fps / ({ fast: 10, normal: 12, deep: 15 }[mode])));
+  const samples: BrowserPoseFrame[][] = [];
+  // Wrist contact can disappear between sparse samples, especially after a broadcast cut.
+  const budget = (detectPose ? { fast: 72, normal: 120, deep: 240 } : { fast: 44, normal: 64, deep: 84 })[mode];
+  const targetRate = (detectPose ? { fast: 12, normal: 15, deep: 30 } : { fast: 10, normal: 12, deep: 15 })[mode];
+  const stride = Math.max(1, Math.round(fps / targetRate));
   const maxFrame = Math.floor((video.duration - 0.03) * fps);
   const rows = new Map<number, BrowserBallFrame>();
   const ordered = [...new Set([...attempts].sort((a, b) => b.score - a.score).map(({ frame }) => frame))];
@@ -240,13 +245,13 @@ async function scanBallFlights(
   // Camera motion can peak a few seconds away from the shot. Short clips
   // fit a full pass within the budget, so do not depend on that peak.
   const scanWholeClip = discoverShots && video.duration <= { fast: 6, normal: 9, deep: 12 }[mode];
+  const sampleStride = scanWholeClip ? Math.max(stride, Math.ceil((maxFrame + 1) / budget)) : stride;
   if (scanWholeClip && maxFrame > 0) {
-    const step = Math.max(stride, Math.ceil((maxFrame + 1) / budget));
-    for (let frame = 0; frame <= maxFrame; frame += step) scheduled.add(frame);
+    for (let frame = 0; frame <= maxFrame; frame += sampleStride) scheduled.add(frame);
   }
   for (const [index, frame] of ordered.entries()) {
     if (scanWholeClip) break;
-    const start = Math.max(0, frame - Math.ceil(fps * 0.55));
+    const start = Math.max(0, frame - Math.ceil(fps * (detectPose ? 1.15 : 0.55)));
     const end = Math.min(maxFrame, frame + Math.ceil(fps * 1.90));
     let frames = [];
     for (let sample = Math.ceil(start / stride) * stride; sample <= end; sample += stride) frames.push(sample);
@@ -258,15 +263,15 @@ async function scanBallFlights(
     windows.set(frame, frames);
     for (const sample of frames) scheduled.add(sample);
   }
-  if (!scheduled.size || typeof createImageBitmap !== "function") return estimates;
+  if (!scheduled.size || typeof createImageBitmap !== "function") return { estimates };
   let worker: Worker;
   try {
     worker = new Worker(new URL("./ballRim.worker.ts", import.meta.url), { type: "module" });
   } catch {
-    return estimates;
+    return { estimates };
   }
-  function request(frame: number, bitmap?: ImageBitmap) {
-    return new Promise<BrowserBallFrame | undefined>((resolve, reject) => {
+  function request(frame: number, bitmap?: ImageBitmap, crop?: { x: number; y: number }) {
+    return new Promise<{ row?: BrowserBallFrame; poses?: BrowserPoseFrame[] }>((resolve, reject) => {
       const cleanup = () => {
         signal.removeEventListener("abort", abort);
         clearTimeout(timeout);
@@ -275,11 +280,11 @@ async function scanBallFlights(
       };
       const abort = () => { cleanup(); reject(signal.reason); };
       const fail = (error: unknown) => { cleanup(); reject(error); };
-      const timeout = setTimeout(() => fail(new Error("Ball and rim scan timed out")), 15000);
-      worker.onmessage = ({ data }: MessageEvent<{ row?: BrowserBallFrame; error?: string }>) => {
+      const timeout = setTimeout(() => fail(new Error("Vision scan timed out")), bitmap ? 15000 : 45000);
+      worker.onmessage = ({ data }: MessageEvent<{ row?: BrowserBallFrame; poses?: BrowserPoseFrame[]; error?: string }>) => {
         cleanup();
         if (data.error) reject(new Error(data.error));
-        else resolve(data.row);
+        else resolve(data);
       };
       worker.onerror = (event) => fail(event.message);
       signal.addEventListener("abort", abort, { once: true });
@@ -288,49 +293,102 @@ async function scanBallFlights(
         abort();
         return;
       }
-      worker.postMessage({ frame, bitmap }, bitmap ? [bitmap] : []);
+      worker.postMessage({ frame, bitmap, detectPose, crop }, bitmap ? [bitmap] : []);
     });
   }
   try {
-    onProgress(85, "Loading ball and rim detector");
-    await request(0);
-    for (const frame of [...scheduled].sort((a, b) => a - b)) {
-      await seekVideo(video, frame / fps, signal);
-      const bitmap = await createImageBitmap(video);
-      const row = await request(frame, bitmap);
-      if (row) rows.set(frame, row);
-      onProgress(86 + Math.round(rows.size / scheduled.size * 10), "Tracking the ball around the rim");
+    try {
+      onProgress(85, detectPose ? "Loading ball and pose models" : "Loading ball and rim detector");
+      await request(0);
+      for (const frame of [...scheduled].sort((a, b) => a - b)) {
+        await seekVideo(video, frame / fps, signal);
+        const bitmap = await createImageBitmap(video);
+        const { row, poses } = await request(frame, bitmap);
+        if (row) rows.set(frame, row);
+        if (poses?.length) samples.push(poses);
+        onProgress(86 + Math.round(rows.size / scheduled.size * 8),
+          detectPose ? "Tracking the ball and player poses" : "Tracking the ball around the rim");
+      }
+    } catch {
+      signal.throwIfAborted();
+      // Retain any detections already collected if the browser loses the worker.
     }
-  } catch {
-    signal.throwIfAborted();
-    // Retain any detections already collected if the browser loses the worker.
+    findFlightEstimates();
+    let overlay = poseOverlay(samples);
+    // A full frame can shrink a distant or partly occluded player below the
+    // pose model's usable resolution. Retry around corroborated ball flights.
+    if (detectPose && estimates.size && (!overlay || !browserFlightReleases(overlay, mode).length)) {
+      try {
+        const cropped = await refinePoses();
+        if (cropped && browserFlightReleases(cropped, mode).length) overlay = cropped;
+      } catch {
+        signal.throwIfAborted();
+      }
+    }
+    return { estimates, overlay };
   } finally {
     worker.terminate();
   }
-  if (scanWholeClip) {
-    const observations = [...rows.values()];
-    const candidates: BrowserFlightAssessment[] = [];
-    for (let frame = 0; frame <= maxFrame; frame += Math.max(1, Math.round(fps * 0.38))) {
-      const estimate = assessBrowserFlight(observations, frame, fps);
-      if (estimate?.entryAngle.observed_from_frame != null) candidates.push(estimate);
+
+  function poseOverlay(detections: BrowserPoseFrame[][]): BrowserPoseOverlay | undefined {
+    const frames = trackPoseDetections(detections, fps);
+    if (frames.length) return {
+      width: video.videoWidth, height: video.videoHeight, fps, stride: sampleStride,
+      frames, ball_frames: [...rows.values()],
+    };
+  }
+
+  async function refinePoses() {
+    const cropped = new Map<number, BrowserPoseFrame[]>();
+    const { videoWidth, videoHeight } = video;
+    const width = Math.round(Math.min(videoWidth * 0.8, videoHeight * 0.71));
+    const height = Math.round(videoHeight * 0.75);
+    const proposals = [...estimates.values()].sort((a, b) => b.entryAngle.ball_samples - a.entryAngle.ball_samples);
+    for (const { entryAngle } of proposals.slice(0, mode === "deep" ? 3 : 2)) {
+      const start = entryAngle.observed_from_frame;
+      const initial = start == null ? undefined : rows.get(start);
+      const ball = initial?.balls[0];
+      if (start == null || !ball || !initial?.rim) continue;
+      const away = Math.sign(ball[0] - initial.rim[0]);
+      const x = Math.round(clamp(ball[0] + away * width * 0.16 - width / 2, 0, videoWidth - width));
+      const y = Math.round(clamp(ball[1] - height * 0.18, 0, videoHeight - height));
+      const from = Math.max(0, Math.floor((start - fps * 1.05) / sampleStride) * sampleStride);
+      const to = Math.min(maxFrame, start + fps * 0.55);
+      onProgress(94, "Checking shooter pose near release");
+      for (let frame = from; frame <= to; frame += sampleStride) {
+        await seekVideo(video, frame / fps, signal);
+        const { poses } = await request(frame, await createImageBitmap(video, x, y, width, height), { x, y });
+        if (poses?.length) cropped.set(frame, poses);
+      }
     }
-    candidates.sort((a, b) => b.entryAngle.ball_samples - a.entryAngle.ball_samples
-      || a.entryAngle.spread_deg - b.entryAngle.spread_deg);
-    for (const estimate of candidates) {
-      const frame = estimate.entryAngle.observed_from_frame!;
-      if ([...estimates.keys()].some((other) => Math.abs(other - frame) < 0.7 * fps)) continue;
-      estimates.set(frame, { ...estimate, entryAngle: { ...estimate.entryAngle, release_frame: frame } });
+    return poseOverlay([...cropped.entries()].sort(([a], [b]) => a - b).map(([, poses]) => poses));
+  }
+
+  function findFlightEstimates() {
+    if (scanWholeClip) {
+      const observations = [...rows.values()];
+      const candidates: BrowserFlightAssessment[] = [];
+      for (let frame = 0; frame <= maxFrame; frame += Math.max(1, Math.round(fps * 0.38))) {
+        const estimate = assessBrowserFlight(observations, frame, fps);
+        if (estimate?.entryAngle.observed_from_frame != null) candidates.push(estimate);
+      }
+      candidates.sort((a, b) => b.entryAngle.ball_samples - a.entryAngle.ball_samples
+        || a.entryAngle.spread_deg - b.entryAngle.spread_deg);
+      for (const estimate of candidates) {
+        const frame = estimate.entryAngle.observed_from_frame!;
+        if ([...estimates.keys()].some((other) => Math.abs(other - frame) < 0.7 * fps)) continue;
+        estimates.set(frame, { ...estimate, entryAngle: { ...estimate.entryAngle, release_frame: frame } });
+      }
+    }
+    for (const [release, frames] of windows) {
+      const observations = frames.flatMap((frame) => {
+        const row = rows.get(frame);
+        return row ? [row] : [];
+      });
+      const estimate = assessBrowserFlight(observations, release, fps);
+      if (estimate) estimates.set(release, estimate);
     }
   }
-  for (const [release, frames] of windows) {
-    const observations = frames.flatMap((frame) => {
-      const row = rows.get(frame);
-      return row ? [row] : [];
-    });
-    const estimate = assessBrowserFlight(observations, release, fps);
-    if (estimate) estimates.set(release, estimate);
-  }
-  return estimates;
 }
 
 function needsBallFlightScan(flight: BrowserFlightRelease) {
@@ -361,7 +419,7 @@ export async function loadExampleFlightReleases(filename: string, source: string
     const measured = await measureExampleFlights(video, overlay, releases, mode, signal);
     const missing = measured.filter(needsBallFlightScan);
     if (!missing.length) return measured;
-    const estimates = await scanBallFlights(video, missing.map((flight) => ({
+    const { estimates } = await scanBallFlights(video, missing.map((flight) => ({
       frame: flight.releaseFrame, score: flight.shooterAssociationConfidence,
     })), overlay.fps, mode, signal, () => undefined);
     return measured.map((flight) => mergeBallFlight(flight, estimates.get(flight.releaseFrame)));
@@ -522,7 +580,8 @@ export async function analyzeVideoInBrowser(
     await waitForVideoEvent(video, "loadeddata", signal, () => hasDecodedFrame(video));
     signal.throwIfAborted();
 
-    const poseOverlay = typeof source === "string" ? await loadPoseOverlay(filename, signal) : undefined;
+    let poseOverlay = typeof source === "string" ? await loadPoseOverlay(filename, signal) : undefined;
+    const hasPreparedPose = Boolean(poseOverlay);
     const fps = poseOverlay?.fps ?? 30;
     const poseFrameCount = poseOverlay?.frames.reduce((maximum, frame) => Math.max(maximum, frame.frame + 1), 0) ?? 0;
     const frameCount = Math.max(1, Math.round(duration * fps), poseFrameCount);
@@ -582,10 +641,25 @@ export async function analyzeVideoInBrowser(
         frame: estimateSceneMotionEvents(motion, time, fps, frameCount).release_frame,
         score,
       }));
-    const ballFlights = ballFlightWindows.length
-      ? await scanBallFlights(video, ballFlightWindows, fps, processingMode, signal, onProgress, !flightReleases.length)
+    const scan = ballFlightWindows.length
+      ? await scanBallFlights(video, ballFlightWindows, fps, processingMode, signal, onProgress, !flightReleases.length, !poseOverlay)
       : undefined;
+    const ballFlights = scan?.estimates;
     flightReleases = flightReleases.map((flight) => mergeBallFlight(flight, ballFlights?.get(flight.releaseFrame)));
+    if (!poseOverlay && scan?.overlay) {
+      poseOverlay = scan.overlay;
+      const liveReleases = browserFlightReleases(poseOverlay, processingMode);
+      if (liveReleases.length) {
+        onProgress(95, "Checking shooter release and rim measurements");
+        flightReleases = await measureExampleFlights(video, poseOverlay, liveReleases, processingMode, signal);
+        flightReleases = flightReleases.map((flight) => {
+          const assessed = [...(ballFlights?.values() ?? [])].find(({ entryAngle }) =>
+            entryAngle.observed_from_frame != null
+            && Math.abs(entryAngle.observed_from_frame - flight.releaseFrame) <= fps * 0.24);
+          return mergeBallFlight(flight, assessed);
+        });
+      }
+    }
     onProgress(96, "Summarizing shot measurements");
     const reviewWindows = flightReleases.length ? flightReleases.map((flight) => {
       const nearest = motion.reduce((best, sample) =>
@@ -620,7 +694,7 @@ export async function analyzeVideoInBrowser(
         fps,
         frame_count: frameCount,
         duration,
-        local_only: false,
+        local_only: true,
         source_fps: fps,
         source_frame_count: frameCount,
         timing_preserved: true,
@@ -629,7 +703,7 @@ export async function analyzeVideoInBrowser(
       analysis_version: BROWSER_ANALYSIS_VERSION,
       models: {
         motion: "ARCade Hoops browser motion pass",
-        pose: poseOverlay ? "ARCade Hoops pose overlay track" : "Unavailable for uploads",
+        pose: hasPreparedPose ? "ARCade Hoops prepared pose track" : "YOLO11n-pose ONNX",
         ...(ballFlightWindows.length ? { ball_rim_detector: "E-BARD YOLOv8n ONNX" } : {}),
       },
       processing_mode: processingMode,

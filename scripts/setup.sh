@@ -31,6 +31,10 @@ fi
 
 .venv/bin/python scripts/jumper_pack.py budget frontend/dist
 
-./shot-evaluator/scripts/setup.sh
+# ARCade's frontend talks to the original evaluator as a private worker.
+if [[ ! -x shot-evaluator/.venv/bin/python ]]; then
+  uv venv --python 3.12 shot-evaluator/.venv
+fi
+uv pip install -p shot-evaluator/.venv -e ./shot-evaluator
 
 echo "ARCade Hoops is ready. Run ./scripts/start.sh"

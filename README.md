@@ -6,7 +6,9 @@
 
 ARCade Hoops is a free basketball toolkit for reviewing shooting footage, designing plays, testing defenses, playing quick basketball games, and making private silhouette clips and quizzes · Use it in the browser or run the downloaded app for full local shot analysis and video processing
 
-The **Shot Analyzer** uses the ARC evaluator’s Python vision pipeline for Normal and Deep analysis, annotated replays, and local Coach Notes. In ARCade Hoops, use the global header to switch tools or change the evaluator’s theme. GitHub Pages links to the local app, where videos and results stay on your computer. See [Run locally](#run-locally) to get started.
+Open **Shot Analyzer** on the website or in the downloaded app to add basketball videos and run Normal or Deep analysis. Completed clips open in **Pose** when the analyzer can identify the shooter and track their motion.
+
+On GitHub Pages, the browser runs the ball, rim, and pose models on the device. Use a browser-playable format such as H.264 MP4. Add personal clips again after reloading the page. The downloaded app uses the original Python pipeline for format normalization, annotated video exports, and Coach Notes. Videos stay on your device in both versions.
 
 Select the **ARC** logo for demos or choose another tool from the navigation.
 
@@ -14,7 +16,7 @@ Select the **ARC** logo for demos or choose another tool from the navigation.
 
 | **Workspace**                                                                        | **What you can do**                                                                                           |
 | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
-| [Shot Analyzer](https://stiwarilbj.github.io/Arc-Shot-Evaluator/#shot-analyzer)      | Launch the local evaluator to review detected poses and shot evidence and export shot data |
+| [Shot Analyzer](https://stiwarilbj.github.io/Arc-Shot-Evaluator/#shot-analyzer)      | Analyze videos, review the shooter’s pose and release timing, and export shot data |
 | [Playbook](https://stiwarilbj.github.io/Arc-Shot-Evaluator/#playbook)                | Draw and simulate plays, choreograph timing, rehearse roles, teach reads, check spacing, connect bait to payoff, build walkthroughs, and exchange player responsibilities across endings |
 | [Counter Lab](https://stiwarilbj.github.io/Arc-Shot-Evaluator/#counter-lab)          | Test defenses, follow recorded openings through a possession, compare repairs, and replay a defender’s dilemma |
 | [Others → Guess the Jumper](https://stiwarilbj.github.io/Arc-Shot-Evaluator/#jumper) | Mask and edit jumpshots, keep a private library, and guess the shooter · Desktop and split-screen layouts fit without page scrolling |
@@ -41,7 +43,7 @@ Install Node.js 22.18+, `uv`, Git, and zsh · From the project folder, run:
 ./scripts/start.sh
 ```
 
-Open <http://127.0.0.1:7888> for ARCade Hoops. The start script also runs the original evaluator on <http://127.0.0.1:7889>.
+Open <http://127.0.0.1:7888/#shot-analyzer> and choose a video. The start script connects the original Python worker to ARCade Hoops through a private local socket.
 
 To set up and run only the [original evaluator](shot-evaluator/README.md) from the repository root:
 

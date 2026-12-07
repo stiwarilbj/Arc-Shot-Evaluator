@@ -202,7 +202,7 @@ export function ShotDataPanel({ session, shot, tab, onSessionChange }: ShotDataP
 
       <section className="rail-panel correction-panel">
         <h3>Review this outcome</h3>
-        <p className="basis-note">Observation confidence describes what the video shows. Form quality does not change it.</p>
+        <p className="basis-note">Observation confidence reflects what the video shows</p>
         <div className="correction-actions" role="group" aria-label="Correct shot outcome">
           {(["make", "miss", "review"] as const).map((nextOutcome) => (
             <button
@@ -286,7 +286,7 @@ export function ShotDataPanel({ session, shot, tab, onSessionChange }: ShotDataP
       <section className="rail-panel export-panel">
         <h3>Export</h3>
         {session.artifacts.source_original ? <a href={session.artifacts.source_original} download><Download size={16} />Source original</a> : null}
-        <a href={session.artifacts.annotated} download><Download size={16} />Annotated MP4</a>
+        {session.artifacts.annotated !== session.artifacts.original ? <a href={session.artifacts.annotated} download><Download size={16} />Annotated MP4</a> : null}
         <a href={session.artifacts.shots_jsonl} download><Code2 size={16} />Shot data JSON</a>
       </section>
     </aside>

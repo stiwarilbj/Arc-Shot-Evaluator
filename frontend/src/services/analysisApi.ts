@@ -241,7 +241,22 @@ export async function reanalyzeSession(
 }
 
 export async function fetchAnalysisJob(jobId: string, signal?: AbortSignal): Promise<AnalysisJobState> {
-  return parseJsonResponse<AnalysisJobState>(await fetch(`/api/jobs/${jobId}`, { signal }));
+  const id = encodeURIComponent(jobId);
+  const job = await fetch(`/api/jobs/${id}`, { signal });
+  if (job.status === 404) {
+    // The original worker keeps live jobs in memory and completed sessions on disk.
+    const saved = await fetch(`/api/sessions/${id}`, { signal });
+    if (saved.ok) {
+      const result = await parseJsonResponse<AnalysisSession>(saved);
+      return {
+        id: jobId, filename: result.session.filename, status: "done",
+        frames_done: result.session.frame_count, frames_total: result.session.frame_count,
+        stage: "Analysis complete", error: null, result,
+        processing_mode: result.processing_mode,
+      };
+    }
+  }
+  return parseJsonResponse<AnalysisJobState>(job);
 }
 
 export async function fetchAnalysisJobs(signal?: AbortSignal): Promise<AnalysisJobState[]> {

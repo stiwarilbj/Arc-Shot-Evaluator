@@ -48,7 +48,7 @@ export function UsageGuide() {
           <div><span className="section-kicker">Quick guide</span><h2 id="guide-title">How to use ARCade Hoops</h2></div>
           <button ref={closeRef} type="button" className="icon-button" onClick={close} aria-label="Close guide"><X size={17} /></button>
         </div>
-        <p className="guide-intro" id="guide-intro">ARCade Hoops opens in Shot Analyzer. Use the navigation to switch tools, or select the ARC logo for demos.</p>
+        <p className="guide-intro" id="guide-intro">ARCade Hoops opens in Shot Analyzer · Switch tools in the navigation or select ARC for demos</p>
         <div className="guide-grid">
           <article className="guide-card"><h3>Freeze Floor</h3><ol><li>Open Others → Freeze Floor · Choose a supplied image or upload JPEG, PNG, or WebP up to 20 MiB and 24 megapixels · Example videos offers four short clips with source credits · Upload video accepts supported MP4, WebM, or MOV up to 100 MiB and 10 minutes · Scrub, step, change speed, or loop before using one frame</li><li>Check the alignment · Move, add, exclude, or reassign floor landmarks · Review the overlay before measuring · Automatic proposals are experimental and have not passed the independent real-photo accuracy benchmark</li><li>Confirm grounded player contacts and mark hidden or airborne feet as uncertain · Measure two floor points in either view · Click near an overhead player marker to use that contact, or select empty court space for a floor point · Distances are approximate and limited to the area enclosed by accepted anchors</li><li>Toggle court regions · Arrow keys aim or nudge by 1 photograph pixel or 0.1 ft along court axes, with Shift for 10× · Enter places points with the same grounded-contact checks as a click · Add landmarks on the photograph · Undo and redo keep 50 edits · Save projects privately in this browser origin or download a combined PNG</li><li>The library holds 20 projects and 200 MiB · Hosted and downloaded libraries are separate · Images never leave your device</li></ol></article>
           <article className="guide-card"><h3>Shotform Jenga</h3><ol><li>Open Games → Shotform Jenga · Watch the three repetitions and inspect the highlighted region</li><li>Stage one balance, elbow, or follow-through adjustment, then choose Test adjustment · The same seeded variations make comparisons fair</li><li>Keep every measured score at 80 or higher to finish · New rounds add a second unstable area at round 4 and a third at round 7</li><li>Cancel a pending change, undo the last tested change, or replay without earning extra progress · Paused playback keeps adjustments locked until it finishes or you scrub to the end · After Undo, scores compare against the starting baseline · Reload settles interrupted tests once · Reduced motion supports static poses and manual scrubbing</li><li>The bundled neural model selects highlights locally · Measured synthetic motion determines results · This game does not assess real shooting technique</li></ol></article>
@@ -56,9 +56,9 @@ export function UsageGuide() {
           <article className="guide-card">
             <h3>Analyze a video</h3>
             <ol>
-              <li>On GitHub Pages, start the app and open the local evaluator</li>
-              <li>Choose a clip · Select Normal or Deep</li>
-              <li>Check the queue · Select a finished clip to review it</li>
+              <li>Choose a sample or add your own clips directly in Shot Analyzer</li>
+              <li>Select Normal or Deep · On the website, choose video your browser can play</li>
+              <li>Open a finished clip from the queue · Pose opens first when available</li>
             </ol>
           </article>
           <article className="guide-card">

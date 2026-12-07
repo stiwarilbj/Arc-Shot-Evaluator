@@ -38,15 +38,20 @@ Open **Games → Shotform Jenga** at `#games/shotform-jenga` · Watch an animate
 
 ## Shot Analyzer
 
-The Shot Analyzer tab opens the original ARC evaluator. On GitHub Pages, use
-**Open local Shot Evaluator** after starting the downloaded app.
+Open the Shot Analyzer tab on GitHub Pages or in the downloaded app to analyze
+clips on your device. Choose a browser-playable video (H.264 MP4 recommended)
+on GitHub Pages. The downloaded app supports additional formats.
 
 - Add one or more clips, or choose a supplied example. Choose **Normal** or
-  **Deep** to analyze a free throw or jump shot. The local queue can run two
-  clips at once by default.
+  **Deep**. The ARCade Hoops queue runs one clip at a time.
 - Use **Overview**, **Shot**, and **Tracking** to review the session, selected
   attempt, and player movement. Select a shot thumbnail to jump to the attempt.
-  Choose **Pose**, **Annotated**, or **Original** when available.
+  **Pose** opens first when available. Select **Original** for the source video
+  or **Annotated** for the local video export.
+- The website runs ONNX models in the browser, using the ball's departure from
+  the shooter's wrist to match a player track and estimate release timing.
+  With ambiguous matches, the browser leaves the pose overlay hidden. Personal
+  clips need to be added again after a reload.
 - The local Python pipeline detects the ball, rim, and player pose, tracks them
   across frames, and estimates shot measurements when the footage supports
   them. It marks uncertain measurements and outcomes for review. Future FT%
@@ -1029,13 +1034,13 @@ for corrections, device support, models, privacy, and verification details, and 
 
 | Area                               | GitHub Pages website                                                                                               | Downloaded app                                                                                 |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
-| Shot Analyzer                      | Launcher for the local evaluator. | Full local Python vision pipeline, available measurements, annotated exports, and Coach Notes |
+| Shot Analyzer                      | Browser ball, rim, and pose analysis, shot review, and shot data export. | Full local Python vision pipeline, available measurements, annotated exports, and Coach Notes |
 | Playbook / Counter Lab             | Shared browser editor, simulation engine, and worker analysis.                                                     | Same browser editor, simulation engine, and worker analysis                                   |
 | Saved plays                        | Browser storage.                                                                                                   | Local `playbooks/` directory                                                                  |
 | Personal clip processing           | WebGPU worker with SAM 2.1 Tiny ONNX tracking and browser video decoding/encoding.                                 | Native SAM 2.1 through the Python server; available acceleration with CPU fallback            |
 | Saved personal videos              | IndexedDB in this browser.                                                                                         | Dedicated ignored `jumper-media/saved/` directory                                             |
 | Quiz history, shuffle, preferences | Browser storage.                                                                                                   | Browser storage, even though saved videos live on disk                                        |
-| Full local analysis artifacts      | Created by the local evaluator.                                                                            | Saved under `shot-evaluator/sessions/`                                                                       |
+| Shot analysis artifacts            | Personal videos and overlays stay in the current page. Shot data can be downloaded.                        | Saved under `shot-evaluator/sessions/`                                                                       |
 
 Use a Chrome device with WebGPU and supported video encoding for hosted clip
 creation · Models download when the selection preview, detection, or processing
@@ -1064,11 +1069,12 @@ Open <http://127.0.0.1:7888> · After setup, later launches only need:
 
 Adjust the `cd` path if your download has a different folder name · Setup creates a
 Python 3.12 environment for ARCade Hoops and a separate one for the original
-Shot Evaluator. It installs dependencies and builds both frontends. The scripts
+Shot Evaluator. It installs dependencies and builds the ARCade frontend. The scripts
 use pnpm when installed and fall back to npm. Initial dependency and model
 downloads require network access. The start script serves ARCade Hoops on port
-7888 and the original evaluator on port 7889. Uploads and analysis results stay
-on the device.
+7888 and connects the original evaluator over a private local socket. Open
+Shot Analyzer directly in ARCade Hoops. Uploads and analysis results stay on
+the device.
 
 For terminal analysis:
 

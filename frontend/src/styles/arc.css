@@ -179,12 +179,19 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .analysis-detail-legacy { grid-template-columns: minmax(280px, 1fr); justify-content: end; }
 .analysis-session-shell .analysis-main { display: flex; flex-direction: column; min-height: 0; }
 .video-workspace { overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow); }
+
+.video-workspace:fullscreen { display: flex; flex-direction: column; border: 0; border-radius: 0; }
+.video-workspace:fullscreen .media-frame { flex: 1 1 0; width: 100%; height: auto; min-height: 0; max-height: none; aspect-ratio: auto; margin: 0; }
+.video-workspace:fullscreen .transport { flex: 0 0 auto; }
 .media-frame { position: relative; aspect-ratio: var(--media-ratio, 16 / 9); background: var(--media-bg); overflow: hidden; }
 .media-frame.media-portrait,
 .media-frame.media-square { width: min(100%, 430px); max-height: min(72vh, 760px); margin-inline: auto; }
 .media-frame.media-portrait { aspect-ratio: 9 / 16; }
 .media-frame.media-square { aspect-ratio: 1 / 1; }
 .media-frame video { display: block; width: 100%; height: 100%; object-fit: contain; background: var(--media-bg); }
+
+.pose-overlay-canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.pose-coverage-note { position: absolute; top: 8px; left: 8px; padding: 4px 7px; border-radius: 4px; background: rgba(13, 15, 16, .88); color: #ffd2a3; font-size: 11px; pointer-events: none; }
 .media-error { position: absolute; inset: 50% auto auto 50%; width: min(440px, calc(100% - 32px)); transform: translate(-50%, -50%); padding: 12px 14px; border: 1px solid rgba(219, 101, 94, .55); border-radius: 6px; background: var(--error-bg); color: var(--miss); text-align: center; font-size: 12px; line-height: 1.45; }
 .mode-switch {
   position: absolute;
@@ -305,6 +312,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .coach-hide-details { display: inline-flex; align-items: center; gap: 5px; padding: 3px 0; border: 1px solid transparent; border-radius: 4px; background: transparent; color: var(--orange); cursor: pointer; font-size: 11px; font-weight: 650; }
 .coach-source-heading > button:hover,
 .coach-hide-details:hover { border-color: var(--orange); }
+.coach-source-heading > button { white-space: nowrap; }
 .coach-source-heading > span { color: var(--dim); font-size: 10px; line-height: 1.35; text-align: right; }
 .coach-source-details { margin-top: 11px; }
 .coach-source-list { border-top: 1px solid var(--line); }
@@ -537,17 +545,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 }
 
 .workspace-view-hidden { display: none; }
-
-/* Shot Evaluator */
-.shot-evaluator-app-shell { height: 100dvh; }
-.shot-evaluator-view { display: flex; flex: 1 1 auto; min-height: 0; }
-.shot-evaluator-view > iframe { display: block; flex: 1 1 auto; width: 100%; min-width: 0; border: 0; }
-.shot-evaluator-launch { width: min(100%, 640px); margin: clamp(24px, 6vw, 72px) auto; padding: 0 20px; }
-.shot-evaluator-launch h1 { margin: 0 0 10px; }
-.shot-evaluator-launch p { color: var(--muted); line-height: 1.55; }
-.shot-evaluator-launch > div { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-top: 18px; }
-.shot-evaluator-launch a { color: var(--orange); }
-.shot-evaluator-launch a.button { font-size: 13px; text-decoration: none; }
 
 /* Playbook workspace */
 .workspace-nav { display: flex; align-items: stretch; gap: 2px; height: 100%; }

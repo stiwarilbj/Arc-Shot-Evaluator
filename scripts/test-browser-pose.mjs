@@ -5,6 +5,21 @@ import { browserFlightReleases } from "../frontend/src/domain/browserShotFlight.
 import { assessBrowserFlight, browserFlightMetrics, fitBrowserBallFlight } from "../frontend/src/domain/browserShotMetrics.ts";
 import { browserRimReference, measureRimPixels } from "../frontend/src/domain/browserRim.ts";
 import { browserShotReview, refreshBrowserShotReview } from "../frontend/src/domain/shotReview.ts";
+import { decodePoseDetections, trackPoseDetections } from "../frontend/src/domain/browserPoseDetections.ts";
+
+// The model returns coordinates relative to the resized crop. Restore the
+// video coordinates before matching the pose and ball observations.
+const modelValues = Float32Array.from([40, 60, 20, 60, 0.9, ...Array.from({ length: 17 }, () => [42, 62, 0.8]).flat()]);
+const [detected] = decodePoseDetections(modelValues, 1, 24, 2, -100, -180);
+assert.deepEqual(detected.box, [65, 105, 75, 135]);
+assert.deepEqual(detected.keypoints[9].slice(0, 2), [71, 121]);
+const secondPerson = { ...detected, box: [90, 105, 100, 135], keypoints: detected.keypoints.map(([x, y, c]) => [x + 25, y, c]) };
+const tracked = trackPoseDetections([
+  [detected, secondPerson],
+  [{ ...secondPerson, frame: 26 }, { ...detected, frame: 26 }],
+  [{ ...detected, frame: 36 }],
+], 30);
+assert.deepEqual(tracked.map((frame) => frame.track_id), ["person-1", "person-2", "person-2", "person-1", "person-3"]);
 
 function sample(frame) {
   const keypoints = Array.from({ length: 17 }, () => [0, 0, 0]);

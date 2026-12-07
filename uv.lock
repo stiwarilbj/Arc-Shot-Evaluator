@@ -45,6 +45,7 @@ source = { editable = "." }
 dependencies = [
     { name = "av" },
     { name = "fastapi" },
+    { name = "httpx" },
     { name = "imageio-ffmpeg" },
     { name = "numpy" },
     { name = "opencv-python-headless" },
@@ -57,7 +58,6 @@ dependencies = [
 
 [package.optional-dependencies]
 dev = [
-    { name = "httpx" },
     { name = "pytest" },
 ]
 training = [
@@ -68,7 +68,7 @@ training = [
 requires-dist = [
     { name = "av", specifier = "==16.0.1" },
     { name = "fastapi", specifier = ">=0.141,<1" },
-    { name = "httpx", marker = "extra == 'dev'", specifier = ">=0.28,<1" },
+    { name = "httpx", specifier = ">=0.28,<1" },
     { name = "imageio-ffmpeg", specifier = ">=0.6,<1" },
     { name = "numpy", specifier = ">=2.2,<3" },
     { name = "opencv-python-headless", specifier = ">=4.11,<5.1" },

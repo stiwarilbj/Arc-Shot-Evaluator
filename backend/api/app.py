@@ -61,6 +61,10 @@ app = FastAPI(title="ARCade Hoops Local Shot Analysis", version="3.1.0")
 app.include_router(playbooks_router)
 app.include_router(pocket_actions_router)
 app.include_router(jumper_api.router)
+if shot_evaluator_socket := os.environ.get("ARC_SHOT_EVALUATOR_SOCKET"):
+    from backend.api.shot_evaluator import ShotEvaluatorWorker
+
+    app.add_middleware(ShotEvaluatorWorker, socket_path=shot_evaluator_socket)
 jobs: dict[str, dict] = {}
 jobs_lock = threading.Lock()
 review_write_lock = threading.Lock()

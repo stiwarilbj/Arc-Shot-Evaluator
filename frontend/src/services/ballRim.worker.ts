@@ -1,18 +1,58 @@
 import * as ort from "onnxruntime-web/webgpu";
 import wasmUrl from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url";
 import wasmMjs from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.mjs?url";
-import type { BrowserBallFrame, BrowserBallObservation } from "../domain/analysisTypes";
+import type { BrowserBallObservation } from "../domain/analysisTypes";
+import { decodePoseDetections } from "../domain/browserPoseDetections";
 
 const SIZE = 512;
 ort.env.wasm.numThreads = 1;
 ort.env.wasm.wasmPaths = { wasm: wasmUrl, mjs: wasmMjs };
-let session: ort.InferenceSession;
-let model: ArrayBuffer;
-let accelerated = false;
+interface Detector {
+  session: ort.InferenceSession;
+  weights: ArrayBuffer;
+  accelerated: boolean;
+}
+let ballDetector: Detector;
+let poseDetector: Detector | undefined;
 
-async function detect(bitmap: ImageBitmap, frame: number): Promise<BrowserBallFrame> {
-  const canvas = new OffscreenCanvas(SIZE, SIZE);
-  const context = canvas.getContext("2d", { willReadFrequently: true })!;
+const canvas = new OffscreenCanvas(SIZE, SIZE);
+const context = canvas.getContext("2d", { willReadFrequently: true })!;
+
+async function loadDetector(filename: string): Promise<Detector> {
+  const response = await fetch(`${import.meta.env.BASE_URL}analysis/models/${filename}`);
+  if (!response.ok) throw new Error(`Could not load ${filename}`);
+  const weights = await response.arrayBuffer();
+  if ("gpu" in navigator) {
+    try {
+      const session = await ort.InferenceSession.create(weights, { executionProviders: ["webgpu"] });
+      return { session, weights, accelerated: true };
+    } catch { /* Use the CPU if this device cannot start WebGPU. */ }
+  }
+  const session = await ort.InferenceSession.create(weights, { executionProviders: ["wasm"] });
+  return { session, weights, accelerated: false };
+}
+
+async function readDetector<T>(detector: Detector, input: ort.Tensor, read: (values: Float32Array, count: number) => T) {
+  let output: ort.InferenceSession.ReturnType | undefined;
+  const run = () => detector.session.run({ [detector.session.inputNames[0]]: input });
+  try {
+    try {
+      output = await run();
+    } catch (error) {
+      if (!detector.accelerated) throw error;
+      detector.accelerated = false;
+      await detector.session.release();
+      detector.session = await ort.InferenceSession.create(detector.weights, { executionProviders: ["wasm"] });
+      output = await run();
+    }
+    const value = output[detector.session.outputNames[0]];
+    return read(value.data as Float32Array, value.dims[2]);
+  } finally {
+    for (const value of Object.values(output ?? {})) value.dispose();
+  }
+}
+
+async function detect(bitmap: ImageBitmap, frame: number, crop?: { x: number; y: number }) {
   const scale = Math.min(SIZE / bitmap.width, SIZE / bitmap.height);
   const left = (SIZE - bitmap.width * scale) / 2;
   const top = (SIZE - bitmap.height * scale) / 2;
@@ -28,20 +68,23 @@ async function detect(bitmap: ImageBitmap, frame: number): Promise<BrowserBallFr
     pixels[2 * area + i] = data[4 * i + 2] / 255;
   }
   const tensor = new ort.Tensor("float32", pixels, [1, 3, SIZE, SIZE]);
-  let output: ort.InferenceSession.ReturnType | undefined;
   try {
-    try {
-      output = await session.run({ [session.inputNames[0]]: tensor });
-    } catch (error) {
-      if (!accelerated) throw error;
-      accelerated = false;
-      await session.release();
-      session = await ort.InferenceSession.create(model, { executionProviders: ["wasm"] });
-      output = await session.run({ [session.inputNames[0]]: tensor });
-    }
-    const value = output[session.outputNames[0]];
-    const count = value.dims[2];
-    const values = value.data as Float32Array;
+    const row = crop ? undefined : await readDetector(ballDetector, tensor, readBallAndRim);
+    const poses = poseDetector
+      ? await readDetector(poseDetector, tensor,
+        (values, count) => decodePoseDetections(values, count, frame, scale,
+          left - (crop?.x ?? 0) * scale, top - (crop?.y ?? 0) * scale))
+        .catch(() => {
+          poseDetector = undefined;
+          return [];
+        })
+      : [];
+    return { row, poses };
+  } finally {
+    tensor.dispose();
+  }
+
+  function readBallAndRim(values: Float32Array, count: number) {
     const candidates: Array<{ point: BrowserBallObservation; width: number }> = [];
     let rim: BrowserBallObservation | null = null;
     let rimWidth: number | undefined;
@@ -66,29 +109,22 @@ async function detect(bitmap: ImageBitmap, frame: number): Promise<BrowserBallFr
       if (balls.length >= 3) break;
     }
     return { frame, balls, rim, rim_width_px: rimWidth };
-  } finally {
-    tensor.dispose();
-    for (const value of Object.values(output ?? {})) value.dispose();
   }
 }
 
-self.onmessage = async (event: MessageEvent<{ bitmap?: ImageBitmap; frame: number }>) => {
-  const { bitmap, frame } = event.data;
+self.onmessage = async (event: MessageEvent<{
+  bitmap?: ImageBitmap; frame: number; detectPose?: boolean; crop?: { x: number; y: number };
+}>) => {
+  const { bitmap, frame, detectPose, crop } = event.data;
   try {
     if (!bitmap) {
-      const response = await fetch(`${import.meta.env.BASE_URL}analysis/models/ball-rim.onnx`);
-      if (!response.ok) throw new Error("Ball and rim detector is unavailable");
-      model = await response.arrayBuffer();
-      if ("gpu" in navigator) {
-        try {
-          session = await ort.InferenceSession.create(model, { executionProviders: ["webgpu"] });
-          accelerated = true;
-        } catch { /* Use the CPU if this device cannot start WebGPU. */ }
-      }
-      if (!session) session = await ort.InferenceSession.create(model, { executionProviders: ["wasm"] });
+      [ballDetector, poseDetector] = await Promise.all([
+        loadDetector("ball-rim.onnx"),
+        detectPose ? loadDetector("yolo11n-pose.onnx").catch(() => undefined) : undefined,
+      ]);
       self.postMessage({});
     } else {
-      self.postMessage({ row: await detect(bitmap, frame) });
+      self.postMessage(await detect(bitmap, frame, crop));
     }
   } catch (error) {
     self.postMessage({ error: error instanceof Error ? error.message : String(error) });

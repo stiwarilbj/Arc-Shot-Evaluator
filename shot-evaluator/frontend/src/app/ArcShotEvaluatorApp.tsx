@@ -88,7 +88,7 @@ export function ArcShotEvaluatorApp() {
   const [examplesError, setExamplesError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selectedShot, setSelectedShot] = useState(0);
-  const [mode, setMode] = useState<VideoMode>("annotated");
+  const [mode, setMode] = useState<VideoMode>("pose");
   const [tab, setTab] = useState<WorkspaceTab>("shot");
   const [processingMode, setProcessingMode] = useState<ProcessingMode>("normal");
   const [theme, setTheme] = useState<ThemeMode>(() => {
@@ -181,7 +181,7 @@ export function ArcShotEvaluatorApp() {
           updateAnalysisQueueItem(item.id, { status: "done", stage: "Analysis complete", progress: 100, result: next.result, error: null });
           setSession(next.result);
           setSelectedShot(0);
-          setMode("annotated");
+          setMode("pose");
           setTab(next.result.shots.length ? "shot" : "overview");
           return;
         }
@@ -273,7 +273,7 @@ export function ArcShotEvaluatorApp() {
     if (!item.result) return;
     setSession(item.result);
     setSelectedShot(0);
-    setMode("annotated");
+    setMode("pose");
     setTab(item.result.shots.length ? "shot" : "overview");
     setError(null);
   }
@@ -282,7 +282,7 @@ export function ArcShotEvaluatorApp() {
     setSession(null);
     setError(null);
     setSelectedShot(0);
-    setMode("annotated");
+    setMode("pose");
     setTab("shot");
   }
 
