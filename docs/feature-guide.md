@@ -38,106 +38,29 @@ Open **Games → Shotform Jenga** at `#games/shotform-jenga` · Watch an animate
 
 ## Shot Analyzer
 
-ARCade Hoops opens here by default · **Try other tools** above the upload controls opens Playbook, Counter Lab, Shotform Jenga, Guess the Jumper, or Freeze Floor · Select the **ARC** logo for the overview and demos
+The Shot Analyzer tab opens the original ARC evaluator. On GitHub Pages, use
+**Open local Shot Evaluator** after starting the downloaded app.
 
-### Upload and review
-
-- Select one or several videos, drag them onto the upload area, or use a supplied
-  example · The current upload workflow is **Free throw**
-- Choose **Fast**, **Normal** (default), or **Deep** analysis · Hosted scans
-  sample about 1.75, 3.25, or 6 frames per second, with progressively larger
-  caps of 72, 108, and 180 samples and up to 4, 7, or 10 candidate windows · The
-  queue shows
-  waiting, running, completed, and failed jobs · **Stop** removes the running
-  item and lets the next waiting clip start · **Clear queue** removes the other
-  entries and leaves the current analysis running · The first result opens
-  automatically when no review is open · Later results appear in the queue
-  without interrupting the clip you’re reviewing · Select a completed item to
-  open it
-- Use **Overview**, **Shot**, and **Tracking** to inspect the session, detected
-  attempts, and available movement evidence · Export the source video and shot
-  data from the **Shot** view
-- Select a shot thumbnail to jump to its lead-in or select an available
-  **Evidence frames** button in **Tracking** to revisit that frame · **Previous
-  shot** and **Next shot** keep the selected thumbnail visible
-- Reopening a result starts its preview paused · Switching between available
-  **Pose**, **Annotated**, and **Original** views preserves the playhead and
-  playback state · The progress bar and elapsed time follow playback smoothly, and you can scrub to a specific moment · Full screen keeps the overlay and transport visible
-- Shot outcomes, release timing, shooter tracks, and form measurements appear as
-  analysis results · Use **Tracking** and the **Evidence frames** buttons to
-  inspect the frames that support each result
-- Jump-shot summaries identify excluded proposals and show the detected shot
-  subtype and defender evidence · Shot exports include model evidence and
-  available measurements; unavailable measurements remain blank
-- Download the source video in hosted review or the rendered annotated video in
-  the downloaded app · The local app keeps original model evidence on disk
-
-### Hosted review versus full local analysis
-
-The supplied GitHub Pages examples include prepared basketball detections and
-multi-player pose tracks. The analyzer looks for rising ball flight that begins
-at a player’s raised hand, then uses that player’s hand, elbow, and knee motion
-to estimate the start of the shot. Open **Tracking** to jump to either event.
-Orange angles follow the selected shooter and stay hidden when the evidence is
-ambiguous. Release timing is an estimate, and joint angles require a nearby
-recorded pose even after a timing correction.
-
-Fast, Normal, and Deep progressively sample more frames and require more
-observations of the ball after release. If the ball and shooter cannot be
-matched, the analyzer returns lower-confidence scene-motion estimates and marks
-uncertain results for review. Hosted uploads use the same scene-motion estimate
-with browser decoding and run a local ball and rim scan around possible shots.
-Outcomes appear as analysis results. After finding a
-release in a supplied example, the browser decodes additional frames to locate
-the metal rim. Fast, Normal, and
-Deep check up to 5, 8, and 12 rim frames per shot. A ball path fit estimates entry
-angle, release speed, release height, and arc peak in the camera view. The ranges
-show sensitivity to the ball detections, rim reference, and release timing.
-Perspective can add error. If the ball disappears or hits the rim before the
-crossing can be tracked, the analyzer can estimate entry angle from the observed
-descent and show a wider range. An angle is unavailable when the ball or rim
-cannot be tracked well enough.
-
-The browser scan uses the repository's [E-BARD YOLOv8n checkpoint](https://huggingface.co/GabrieleGiudici/E-BARD-detection-models),
-exported by ARCade Hoops to ONNX at 512 × 512 for on-device inference. The
-publisher lists the checkpoint under CC BY 4.0.
-
-Elbow extension uses the tracked shooting arm at the estimated release.
-Follow-through measures how long that arm stays raised and extended. A hold with
-no visible end is reported as a minimum. Opening a saved example refreshes its
-measurements while preserving its saved analysis and outcome.
-
-Hosted uploads use your browser’s video decoder · If a clip cannot be read, try
-converting it to H.264 MP4 or use the downloaded app
-
-After a page reload, waiting and running examples resume from the start · Add
-personal uploads again to analyze them in the new page
-
-In the downloaded app, reload reconnects to analyses already sent to the local
-worker · Add uploads again if they were still waiting to be sent
-
-The downloaded app runs the Python vision pipeline: basketball/rim detection,
-player pose, temporal tracking, shot measurements, and local Coach Notes · Source
-orientation and playback formats are normalized where supported · Projected
-measurements are reported only when the footage and calibration support them;
-weak evidence stays estimated, unavailable, or marked for review · Clear footage
-with the shooter and basket visible gives the pipeline more useful evidence
-
-Observed make rates use confirmed makes and misses. Future FT% is unavailable
-until a forecasting model is validated on prior attempts. The underlying
-analysis fields and review rules are in the [accuracy and evidence protocol](accuracy.md).
+- Add one or more clips, or choose a supplied example. Choose **Normal** or
+  **Deep** to analyze a free throw or jump shot. The local queue can run two
+  clips at once by default.
+- Use **Overview**, **Shot**, and **Tracking** to review the session, selected
+  attempt, and player movement. Select a shot thumbnail to jump to the attempt.
+  Choose **Pose**, **Annotated**, or **Original** when available.
+- The local Python pipeline detects the ball, rim, and player pose, tracks them
+  across frames, and estimates shot measurements when the footage supports
+  them. It marks uncertain measurements and outcomes for review. Future FT%
+  requires a validated forecasting model.
+- The shot panel supports outcome and timing review, notes, and downloads. The
+  original evaluator writes annotated clips and shot data under
+  `shot-evaluator/sessions/`.
 
 ### Local Coach Notes
 
-The local pipeline retrieves relevant passages from a bundled shooting guide
-using a BM25-style search, then selects concise notes about a strength, a practice
-cue, and consistency · The guide draws on paraphrased coaching and biomechanics
-sources · **Why these tips?** connects the note to its measurement and source ·
-There is no online chatbot or paid language-model call
-
-<p align="center">
-  <img src="screenshots/current/arc-coach-notes.png" alt="Local ARCade Hoops shot review with video, queue, Coach Notes, and shot data" width="900" />
-</p>
+The Python pipeline uses a bundled shooting guide to select feedback tied to
+available measurements and footage quality. **Why these tips?** shows the
+source behind a cue. See the [original evaluator guide](../shot-evaluator/README.md)
+and its [accuracy protocol](../shot-evaluator/docs/accuracy.md).
 
 ## Playbook
 
@@ -1106,13 +1029,13 @@ for corrections, device support, models, privacy, and verification details, and 
 
 | Area                               | GitHub Pages website                                                                                               | Downloaded app                                                                                 |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
-| Shot Analyzer                      | Prepared ball and player detections for example clips · Scene-motion windows for uploads · Read-only detected outcomes and evidence. | Full local Python vision pipeline, available measurements, annotated exports, and Coach Notes |
+| Shot Analyzer                      | Launcher for the local evaluator. | Full local Python vision pipeline, available measurements, annotated exports, and Coach Notes |
 | Playbook / Counter Lab             | Shared browser editor, simulation engine, and worker analysis.                                                     | Same browser editor, simulation engine, and worker analysis                                   |
 | Saved plays                        | Browser storage.                                                                                                   | Local `playbooks/` directory                                                                  |
 | Personal clip processing           | WebGPU worker with SAM 2.1 Tiny ONNX tracking and browser video decoding/encoding.                                 | Native SAM 2.1 through the Python server; available acceleration with CPU fallback            |
 | Saved personal videos              | IndexedDB in this browser.                                                                                         | Dedicated ignored `jumper-media/saved/` directory                                             |
 | Quiz history, shuffle, preferences | Browser storage.                                                                                                   | Browser storage, even though saved videos live on disk                                        |
-| Full local analysis artifacts      | Not produced by the hosted motion pass.                                                                            | Saved under `sessions/`                                                                       |
+| Full local analysis artifacts      | Created by the local evaluator.                                                                            | Saved under `shot-evaluator/sessions/`                                                                       |
 
 Use a Chrome device with WebGPU and supported video encoding for hosted clip
 creation · Models download when the selection preview, detection, or processing
@@ -1140,16 +1063,17 @@ Open <http://127.0.0.1:7888> · After setup, later launches only need:
 ```
 
 Adjust the `cd` path if your download has a different folder name · Setup creates a
-Python 3.12 virtual environment, installs the local analysis and pinned native SAM
-dependencies, and builds the frontend · It uses pnpm when installed and falls back
-to npm, so a separate pnpm installation is not required for this setup · Initial
-dependency and model downloads require network access · Private uploads, working
-files, and saved personal videos are not included in the public website
+Python 3.12 environment for ARCade Hoops and a separate one for the original
+Shot Evaluator. It installs dependencies and builds both frontends. The scripts
+use pnpm when installed and fall back to npm. Initial dependency and model
+downloads require network access. The start script serves ARCade Hoops on port
+7888 and the original evaluator on port 7889. Uploads and analysis results stay
+on the device.
 
 For terminal analysis:
 
 ```sh
-.venv/bin/python -m backend.analysis.pipeline /absolute/path/to/clip.mp4
+(cd shot-evaluator && .venv/bin/python -m backend.analysis.pipeline /absolute/path/to/clip.mp4)
 ```
 
 ## Development and verification
@@ -1212,7 +1136,8 @@ alone does not establish masking quality on arbitrary footage
 | Location                                                    | Contents                                                                 |
 | ----------------------------------------------------------- | ------------------------------------------------------------------------ |
 | `frontend/src/app/`, `layout/`, `styles/`                   | Navigation, shared layout, theme, and URL state                         |
-| `frontend/src/features/`                                    | Home, analysis/upload/queue, Playbook/Counter Lab, and Guess the Jumper |
+| `frontend/src/features/`                                    | Home, Playbook/Counter Lab, games, and editing tools |
+| `shot-evaluator/`                                           | Restored Shot Evaluator frontend, Python pipeline, examples, and models |
 | `backend/api/`                                              | Local analysis, play persistence, and private media/job endpoints       |
 | `backend/analysis/`, `backend/coaching/`, `backend/domain/` | Vision, measurements, local coaching retrieval, and data models         |
 | `scripts/`, `tests/`                                        | Setup, preparation, regression and compatibility tools                  |

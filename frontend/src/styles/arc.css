@@ -536,8 +536,20 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; }
 }
 
-/* Playbook workspace */
 .workspace-view-hidden { display: none; }
+
+/* Shot Evaluator */
+.shot-evaluator-app-shell { height: 100dvh; }
+.shot-evaluator-view { display: flex; flex: 1 1 auto; min-height: 0; }
+.shot-evaluator-view > iframe { display: block; flex: 1 1 auto; width: 100%; min-width: 0; border: 0; }
+.shot-evaluator-launch { width: min(100%, 640px); margin: clamp(24px, 6vw, 72px) auto; padding: 0 20px; }
+.shot-evaluator-launch h1 { margin: 0 0 10px; }
+.shot-evaluator-launch p { color: var(--muted); line-height: 1.55; }
+.shot-evaluator-launch > div { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-top: 18px; }
+.shot-evaluator-launch a { color: var(--orange); }
+.shot-evaluator-launch a.button { text-decoration: none; }
+
+/* Playbook workspace */
 .workspace-nav { display: flex; align-items: stretch; gap: 2px; height: 100%; }
 .workspace-nav button { position: relative; display: inline-flex; align-items: center; gap: 7px; min-height: 42px; padding: 0 13px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); cursor: pointer; font-size: 12px; font-weight: 650; white-space: nowrap; }
 .workspace-nav button:hover { color: var(--text); }

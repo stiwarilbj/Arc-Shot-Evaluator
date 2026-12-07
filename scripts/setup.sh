@@ -31,4 +31,6 @@ fi
 
 .venv/bin/python scripts/jumper_pack.py budget frontend/dist
 
+./shot-evaluator/scripts/setup.sh
+
 echo "ARCade Hoops is ready. Run ./scripts/start.sh"
