@@ -547,7 +547,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .shot-evaluator-launch p { color: var(--muted); line-height: 1.55; }
 .shot-evaluator-launch > div { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-top: 18px; }
 .shot-evaluator-launch a { color: var(--orange); }
-.shot-evaluator-launch a.button { text-decoration: none; }
+.shot-evaluator-launch a.button { font-size: 13px; text-decoration: none; }
 
 /* Playbook workspace */
 .workspace-nav { display: flex; align-items: stretch; gap: 2px; height: 100%; }

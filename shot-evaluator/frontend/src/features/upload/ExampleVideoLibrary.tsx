@@ -1,4 +1,5 @@
 import { Film, LoaderCircle, Play } from "lucide-react";
+import { formatUiStatement } from "../../domain/formatUiStatement";
 import type { ExampleVideo } from "../../domain/analysisTypes";
 
 interface ExampleVideoLibraryProps {
@@ -31,7 +32,7 @@ export function ExampleVideoLibrary({ examples, loading, error, onSelect }: Exam
       {loading ? (
         <div className="examples-state"><LoaderCircle className="spin" size={18} />Loading example clips</div>
       ) : error ? (
-        <div className="examples-state examples-error">{error}</div>
+        <div className="examples-state examples-error">{formatUiStatement(error)}</div>
       ) : examples.length ? (
         <div className="example-grid">
           {examples.map((example) => (
@@ -56,7 +57,7 @@ export function ExampleVideoLibrary({ examples, loading, error, onSelect }: Exam
           ))}
         </div>
       ) : (
-        <div className="examples-state"><Film size={18} />Add videos above to build your own examples.</div>
+        <div className="examples-state"><Film size={18} />Add a video to get started</div>
       )}
     </section>
   );

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { BarChart3, CircleDot, Waypoints } from "lucide-react";
+import { BarChart3, CircleDot, RotateCw, Waypoints } from "lucide-react";
 import { CoachNotes } from "../features/analysis/CoachNotes";
 import { ShotDataPanel } from "../features/analysis/ShotDataPanel";
 import { ShotSelector } from "../features/analysis/ShotSelector";
@@ -8,6 +8,7 @@ import { AnalysisQueue } from "../features/queue/AnalysisQueue";
 import { ExampleVideoLibrary } from "../features/upload/ExampleVideoLibrary";
 import { VideoUpload } from "../features/upload/VideoUpload";
 import { AppHeader } from "../layout/AppHeader";
+import { formatUiStatement } from "../domain/formatUiStatement";
 import {
   cancelAnalysisJob,
   fetchAnalysisJob,
@@ -75,6 +76,7 @@ function createQueuedAnalysis(
 }
 
 export function ArcShotEvaluatorApp() {
+  const embedded = window.parent !== window && new URLSearchParams(window.location.search).get("embedded") === "1";
   // The landing state intentionally starts empty. Previous sessions remain on
   // disk for export, but opening the page never surprises the user by loading
   // an old video or replaying a stale analysis.
@@ -99,8 +101,22 @@ export function ArcShotEvaluatorApp() {
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    window.localStorage.setItem("arc-theme-v2", theme);
-  }, [theme]);
+    if (!embedded) window.localStorage.setItem("arc-theme-v2", theme);
+  }, [embedded, theme]);
+
+  useEffect(() => {
+    if (!embedded) return;
+
+    function receiveTheme(event: MessageEvent) {
+      if (event.source !== window.parent || event.data?.type !== "arcade-hoops:theme") return;
+      const nextTheme = event.data.theme;
+      if (nextTheme === "light" || nextTheme === "dark") setTheme(nextTheme);
+    }
+
+    window.addEventListener("message", receiveTheme);
+    window.parent.postMessage({ type: "arcade-hoops:evaluator-ready" }, "*");
+    return () => window.removeEventListener("message", receiveTheme);
+  }, [embedded]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -277,7 +293,7 @@ export function ArcShotEvaluatorApp() {
   if (!session) {
     return (
       <div className="app-shell">
-        <AppHeader complete={false} onReset={showHomePage} theme={theme} onThemeChange={setTheme} />
+        {!embedded ? <AppHeader complete={false} onReset={showHomePage} theme={theme} onThemeChange={setTheme} /> : null}
         <main className={`landing-layout ${queue.length ? "landing-has-queue" : "landing-empty"}`}>
           {queue.length ? queuePanel : null}
           <div className="landing-main">
@@ -297,11 +313,12 @@ export function ArcShotEvaluatorApp() {
   const shot = session.shots[selectedShot] ?? null;
   return (
     <div className="app-shell analysis-session-shell">
-      <AppHeader filename={session.session.filename} complete onReset={showHomePage} theme={theme} onThemeChange={setTheme} />
-      <nav className="workspace-tabs" aria-label="Analysis views">
+      {!embedded ? <AppHeader filename={session.session.filename} complete onReset={showHomePage} theme={theme} onThemeChange={setTheme} /> : null}
+      <nav className={embedded ? "workspace-tabs workspace-tabs-embedded" : "workspace-tabs"} aria-label="Analysis views">
         <TabButton active={tab === "overview"} onClick={() => setTab("overview")} icon={<BarChart3 size={17} />} label="Overview" />
         <TabButton active={tab === "shot"} onClick={() => setTab("shot")} icon={<CircleDot size={17} />} label={shot ? `Shot ${String(shot.id).padStart(2, "0")}` : "Shot"} />
         <TabButton active={tab === "tracking"} onClick={() => setTab("tracking")} icon={<Waypoints size={17} />} label="Tracking" />
+        {embedded ? <button className="workspace-reset" type="button" onClick={showHomePage}><RotateCw size={15} aria-hidden="true" />New analysis</button> : null}
       </nav>
 
       {tab === "overview" ? (
@@ -322,7 +339,7 @@ export function ArcShotEvaluatorApp() {
             setSelectedShot(index);
             setTab("shot");
           }} />
-          {session.warnings.length ? <div className="warning-row" role="status">{session.warnings.map((warning) => warning.replace(/[.!]+$/, "")).join(" · ")}</div> : null}
+          {session.warnings.length ? <div className="warning-row" role="status">{session.warnings.map(formatUiStatement).join(" · ")}</div> : null}
         </div>
         <aside className="analysis-side-workspace">
           <AnalysisQueue items={queue} compact {...queueActions} />

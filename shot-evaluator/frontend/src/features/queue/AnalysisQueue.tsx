@@ -11,6 +11,7 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { useRef } from "react";
+import { formatUiStatement } from "../../domain/formatUiStatement";
 import type { AnalysisQueueItem } from "../../domain/analysisTypes";
 
 interface AnalysisQueueProps {
@@ -125,7 +126,7 @@ export function AnalysisQueue({
                 <span className="queue-index">{String(index + 1).padStart(2, "0")}</span>
                 <span className="queue-item-copy">
                   <strong title={item.filename}>{item.filename}</strong>
-                  <span><StatusIcon status={item.status} />{item.processingMode === "deep" ? "Deep · " : ""}{item.status === "processing" && item.progress ? `${item.progress}% · ` : ""}{item.error ?? item.stage ?? STATUS_LABEL[item.status]}</span>
+                  <span><StatusIcon status={item.status} />{item.processingMode === "deep" ? "Deep · " : ""}{item.status === "processing" && item.progress ? `${item.progress}% · ` : ""}{formatUiStatement(item.error ?? item.stage ?? STATUS_LABEL[item.status])}</span>
                   {item.status === "processing" ? (
                     <span className="queue-progress" aria-label={`${item.progress}% complete`}>
                       <i style={{ width: `${Math.max(3, Math.min(98, item.progress))}%` }} />
@@ -154,13 +155,13 @@ export function AnalysisQueue({
       ) : items.length ? (
         <div className="queue-hidden-empty">
           <EyeOff size={16} />
-          <span>Queue videos are hidden.</span>
+          <span>Queue videos are hidden</span>
           <button type="button" onClick={onShowHidden}>Unhide</button>
         </div>
       ) : (
-        <div className="queue-empty"><Film size={18} /><p>Choose an example or add a few clips. They will run in parallel when slots are available and stay available here.</p></div>
+        <div className="queue-empty"><Film size={18} /><p>Choose an example or add clips</p></div>
       )}
-      <p className="queue-footnote">Up to 2 local workers · no cloud upload · completed analyses stay in this session.</p>
+      <p className="queue-footnote">Two local workers · results stay here</p>
     </aside>
   );
 }

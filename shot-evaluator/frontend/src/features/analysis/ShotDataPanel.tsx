@@ -13,6 +13,7 @@ import {
   Waypoints,
   XCircle,
 } from "lucide-react";
+import { formatUiStatement } from "../../domain/formatUiStatement";
 import type { AnalysisSession, ShotAnalysis, WorkspaceTab } from "../../domain/analysisTypes";
 import { addManualShot, correctSavedShot } from "../../services/analysisApi";
 
@@ -74,12 +75,11 @@ export function ShotDataPanel({ session, shot, tab, onSessionChange }: ShotDataP
           </span>
         ) : null}
         <p>
-          {session.quality?.messages[0]
-            ?? "Review the warning below the video, then try a clip with the shooter, rim, and arc visible."}
+          {formatUiStatement(session.quality?.messages[0] ?? "Try a clip that shows the shooter, rim and arc")}
         </p>
         <section className="rail-panel correction-panel empty-correction-panel">
           <h3>Add a missed attempt</h3>
-          <p className="basis-note">Use the frame number where the ball leaves the hand. The detector evidence stays unchanged.</p>
+          <p className="basis-note">Choose the frame where the ball leaves the hand</p>
           <label className="correction-field">
             <span>Release frame</span>
             <input
@@ -102,7 +102,7 @@ export function ShotDataPanel({ session, shot, tab, onSessionChange }: ShotDataP
           >
             Add missed attempt
           </button>
-          {correctionError ? <p className="error-message" role="alert">{correctionError}</p> : null}
+          {correctionError ? <p className="error-message" role="alert">{formatUiStatement(correctionError)}</p> : null}
         </section>
       </aside>
     );
@@ -169,9 +169,9 @@ export function ShotDataPanel({ session, shot, tab, onSessionChange }: ShotDataP
               }
             />
           ) : null}
-          {shot.evidence.outcome_basis ? <p className="basis-note">{shot.evidence.outcome_basis}</p> : null}
+          {shot.evidence.outcome_basis ? <p className="basis-note">{formatUiStatement(shot.evidence.outcome_basis)}</p> : null}
           <div className="flag-list">
-            {(shot.flags.length ? shot.flags : ["No material tracking warnings"]).map((flag) => <p key={flag}>{flag}</p>)}
+            {(shot.flags.length ? shot.flags : ["No material tracking warnings"]).map((flag) => <p key={flag}>{formatUiStatement(flag)}</p>)}
           </div>
         </section>
       ) : (
@@ -202,7 +202,7 @@ export function ShotDataPanel({ session, shot, tab, onSessionChange }: ShotDataP
 
       <section className="rail-panel correction-panel">
         <h3>Review this outcome</h3>
-        <p className="basis-note">Observation confidence describes what the video shows. Form quality does not change it.</p>
+        <p className="basis-note">Observation confidence reflects the visible shot evidence</p>
         <div className="correction-actions" role="group" aria-label="Correct shot outcome">
           {(["make", "miss", "review"] as const).map((nextOutcome) => (
             <button
@@ -234,7 +234,7 @@ export function ShotDataPanel({ session, shot, tab, onSessionChange }: ShotDataP
           <span>Shooter label (optional)</span>
           <input
             type="text"
-            placeholder="e.g. player-1"
+            placeholder="player-1"
             value={shooterDraft}
             onChange={(event) => setShooterDraft(event.currentTarget.value)}
           />
@@ -267,7 +267,7 @@ export function ShotDataPanel({ session, shot, tab, onSessionChange }: ShotDataP
           Add missed attempt at this frame
         </button>
         {shot.evidence.correction ? <p className="basis-note">Locally corrected · model evidence remains in the export</p> : null}
-        {correctionError ? <p className="error-message" role="alert">{correctionError}</p> : null}
+        {correctionError ? <p className="error-message" role="alert">{formatUiStatement(correctionError)}</p> : null}
       </section>
 
       <section className="rail-panel notes-panel">

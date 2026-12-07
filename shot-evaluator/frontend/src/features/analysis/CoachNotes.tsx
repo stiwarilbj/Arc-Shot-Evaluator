@@ -1,5 +1,6 @@
 import { ArrowRightCircle, CheckCircle2, ChevronDown, ChevronUp, ExternalLink } from "lucide-react";
 import { useEffect, useId, useMemo, useState } from "react";
+import { formatUiStatement } from "../../domain/formatUiStatement";
 import type { ShotAnalysis, ShotCoaching } from "../../domain/analysisTypes";
 
 interface CoachNotesProps {
@@ -25,10 +26,6 @@ function sourceRows(coaching: ShotCoaching) {
   }).slice(0, 3);
 }
 
-function displayText(value: string) {
-  return value.replace(/[.!]+$/, "");
-}
-
 function evidenceText(evidence: ShotCoaching["tips"][number]["evidence"]) {
   if (!evidence) return "Coaching cue";
   if (evidence.metric === "session.attempts") {
@@ -49,7 +46,7 @@ export function CoachNotes({ shot }: CoachNotesProps) {
     if (!coaching) return [];
     const seen = new Set<string>();
     return coaching.tips.filter((tip) => {
-      const key = displayText(tip.text).trim().toLocaleLowerCase();
+      const key = formatUiStatement(tip.text).toLocaleLowerCase();
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
@@ -60,20 +57,20 @@ export function CoachNotes({ shot }: CoachNotesProps) {
   useEffect(() => setExpanded(false), [shot.id]);
 
   if (!coaching) return null;
-  const matchedLabel = `${coaching.matched_source_count} local coaching ${coaching.matched_source_count === 1 ? "note" : "notes"} matched`;
+  const matchedLabel = `${coaching.matched_source_count} matched`;
 
   return (
     <section className={`coach-notes ${coaching.limited ? "coach-notes-limited" : ""}`} aria-label={`Coach Notes for Shot ${shot.id}`}>
       <div className="coach-notes-main">
         <h2>Coach Notes</h2>
-        <p className="coach-intro">{displayText(coaching.intro)}</p>
+        <p className="coach-intro">{formatUiStatement(coaching.intro)}</p>
         <ul className="coach-tip-list">
           {tips.map((tip) => {
             const Icon = ICONS[tip.tone];
             return (
               <li className={`coach-tip coach-tip-${tip.tone}`} key={tip.id}>
                 <Icon size={17} aria-hidden="true" />
-                <span>{displayText(tip.text)}</span>
+                <span>{formatUiStatement(tip.text)}</span>
               </li>
             );
           })}
@@ -88,7 +85,7 @@ export function CoachNotes({ shot }: CoachNotesProps) {
             aria-controls={detailsId}
             onClick={() => setExpanded((current) => !current)}
           >
-            Why these tips? {expanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+            Why these tips? {expanded ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
           </button>
           <span>{matchedLabel}</span>
         </div>

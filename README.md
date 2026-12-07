@@ -6,7 +6,7 @@
 
 ARCade Hoops is a free basketball toolkit for reviewing shooting footage, designing plays, testing defenses, playing quick basketball games, and making private silhouette clips and quizzes · Use it in the browser or run the downloaded app for full local shot analysis and video processing
 
-The **Shot Analyzer** opens the original ARC evaluator with its Python vision pipeline, Normal and Deep analysis, annotated replays, and local Coach Notes. GitHub Pages links to the local app, where videos and results stay on your computer. See [Run locally](#run-locally) to get started.
+The **Shot Analyzer** uses the ARC evaluator’s Python vision pipeline for Normal and Deep analysis, annotated replays, and local Coach Notes. In ARCade Hoops, use the global header to switch tools or change the evaluator’s theme. GitHub Pages links to the local app, where videos and results stay on your computer. See [Run locally](#run-locally) to get started.
 
 Select the **ARC** logo for demos or choose another tool from the navigation.
 

@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useState } from "react";
+import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { PlaybookBoard } from "../features/playbook/PlaybookBoard";
 import type { PlaybookDocument, PlaybookDraft } from "../features/playbook/types";
 import { AppHeader } from "../layout/AppHeader";
@@ -11,7 +11,11 @@ const ShotformJenga = lazy(() => import("../features/games/ShotformJenga"));
 const FreezeFloor = lazy(() => import("../features/freezeFloor/FreezeFloor"));
 const JumperLab = lazy(() => import("../features/jumper/JumperLab"));
 const CounterLab = lazy(() => import("../features/playbook/CounterLab").then((module) => ({ default: module.CounterLab })));
-const SHOT_EVALUATOR_URL = "http://127.0.0.1:7889/";
+const SHOT_EVALUATOR_URL = new URL("http://127.0.0.1:7889/");
+
+function syncEvaluatorTheme(frame: HTMLIFrameElement | null, theme: ThemeMode) {
+  frame?.contentWindow?.postMessage({ type: "arcade-hoops:theme", theme }, SHOT_EVALUATOR_URL.origin);
+}
 
 function createRequestId(prefix: string) {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) return `${prefix}-${crypto.randomUUID()}`;
@@ -49,9 +53,23 @@ export function ArcShotEvaluatorApp() {
     try { return window.localStorage.getItem("arc-theme-v2") === "light" ? "light" : "dark"; } catch { return "dark"; }
   });
 
+  const evaluatorFrame = useRef<HTMLIFrameElement>(null);
+
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
+    syncEvaluatorTheme(evaluatorFrame.current, theme);
     try { window.localStorage.setItem("arc-theme-v2", theme); } catch { /* Theme remains usable without storage. */ }
+
+    function onEvaluatorReady(event: MessageEvent) {
+      const frame = evaluatorFrame.current;
+      if (event.source === frame?.contentWindow && event.origin === SHOT_EVALUATOR_URL.origin &&
+          event.data?.type === "arcade-hoops:evaluator-ready") {
+        syncEvaluatorTheme(frame, theme);
+      }
+    }
+
+    window.addEventListener("message", onEvaluatorReady);
+    return () => window.removeEventListener("message", onEvaluatorReady);
   }, [theme]);
 
   useEffect(() => {
@@ -104,14 +122,20 @@ export function ArcShotEvaluatorApp() {
           {IS_GITHUB_PAGES ? (
             <main className="shot-evaluator-launch">
               <h1>Shot Analyzer</h1>
-              <p>Run the Shot Evaluator on your computer to analyze clips with the original Python models. Your videos and results stay on your device.</p>
+              <p>Python analysis · Videos stay local</p>
               <div>
-                <a className="button button-outline" href={SHOT_EVALUATOR_URL} target="_blank" rel="noopener noreferrer">Open local Shot Evaluator</a>
+                <a className="button button-outline" href={SHOT_EVALUATOR_URL.href} target="_blank" rel="noopener noreferrer">Open local Shot Evaluator</a>
                 <a href="https://github.com/stiwarilbj/Arc-Shot-Evaluator#run-locally">Setup instructions</a>
               </div>
             </main>
           ) : (
-            <iframe title="Shot Evaluator" src={SHOT_EVALUATOR_URL} allowFullScreen />
+            <iframe
+              ref={evaluatorFrame}
+              title="Shot Evaluator"
+              src={`${SHOT_EVALUATOR_URL.href}?embedded=1`}
+              onLoad={(event) => syncEvaluatorTheme(event.currentTarget, theme)}
+              allowFullScreen
+            />
           )}
         </div>
       ) : null}

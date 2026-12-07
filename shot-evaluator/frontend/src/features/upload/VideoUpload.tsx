@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { Film, LockKeyhole, Upload } from "lucide-react";
 import type { ProcessingMode } from "../../domain/analysisTypes";
+import { formatUiStatement } from "../../domain/formatUiStatement";
 
 interface VideoUploadProps {
   error: string | null;
@@ -25,11 +26,8 @@ export function VideoUpload({ error, onFiles, processingMode, onProcessingModeCh
   return (
     <main className="video-upload">
       <section className="upload-intro">
-        <h1>See the shot. Fix the form.</h1>
-        <p>
-          Drop a recorded session to trace the ball, score each attempt, and inspect the
-          shooter&apos;s mechanics at release—entirely on this machine.
-        </p>
+        <h1>See the shot · Fix the form</h1>
+        <p>Track the ball, score shots and review form</p>
       </section>
       <label className="analysis-depth-control">
         <span>Analysis depth</span>
@@ -73,12 +71,12 @@ export function VideoUpload({ error, onFiles, processingMode, onProcessingModeCh
         <strong>Choose basketball videos</strong>
         <span>Drop one or several clips · MP4, MOV, M4V, AVI, MKV, WebM, MPEG, and more</span>
       </button>
-      {error ? <p className="error-message" role="alert">{error}</p> : null}
+      {error ? <p className="error-message" role="alert">{formatUiStatement(error)}</p> : null}
       <div className="privacy-row">
         <span><LockKeyhole aria-hidden="true" size={16} />No cloud upload</span>
         <span><Film aria-hidden="true" size={16} />Rotation and codec normalized automatically</span>
       </div>
-      <p className="local-note">Single-camera estimates · review low-confidence calls · footage stays on this machine.</p>
+      <p className="local-note">Single-camera estimates · review uncertain calls</p>
     </main>
   );
 }

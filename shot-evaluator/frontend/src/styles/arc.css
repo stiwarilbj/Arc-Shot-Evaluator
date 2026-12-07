@@ -149,6 +149,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .workspace-tabs button.is-active { color: var(--text); background: var(--surface-2); }
 .workspace-tabs button.is-active::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--orange); }
 .workspace-tabs button.is-active svg { color: var(--orange); }
+.workspace-tabs-embedded { grid-template-columns: repeat(3, 205px) minmax(0, 1fr); }
+.workspace-tabs-embedded button { white-space: nowrap; }
+.workspace-tabs-embedded .workspace-reset { justify-self: end; padding: 0 18px; color: var(--orange); }
 
 .overview-strip {
   display: grid;
@@ -300,7 +303,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .coach-tip-action svg { color: var(--mode-active); }
 .coach-tip-consistency svg { color: var(--orange); }
 .coach-source-footer { margin-top: auto; padding: 12px 18px 14px; border-top: 1px solid var(--line); }
-.coach-source-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.coach-source-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; }
+.coach-source-heading > button { flex: 0 0 auto; white-space: nowrap; }
 .coach-source-heading > button,
 .coach-hide-details { display: inline-flex; align-items: center; gap: 5px; padding: 3px 0; border: 1px solid transparent; border-radius: 4px; background: transparent; color: var(--orange); cursor: pointer; font-size: 11px; font-weight: 650; }
 .coach-source-heading > button:hover,
@@ -320,9 +324,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .video-upload { width: min(960px, calc(100% - 40px)); margin: auto; padding: 70px 0 90px; }
 .analysis-depth-control { display: flex; align-items: center; justify-content: space-between; gap: 14px; max-width: 520px; margin: 0 auto 12px; color: var(--muted); font-size: 12px; }
 .analysis-depth-control select { min-height: 34px; padding: 0 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-2); color: var(--text); font-size: 12px; }
-.upload-intro { max-width: 670px; margin: 0 auto 36px; text-align: center; }
-.upload-intro h1 { margin: 0; font-size: clamp(36px, 5vw, 62px); letter-spacing: -.045em; line-height: .98; font-weight: 700; }
-.upload-intro p { margin: 20px auto 0; max-width: 620px; color: var(--muted); font-size: 15px; line-height: 1.65; }
+.upload-intro { container-type: inline-size; max-width: 1000px; margin: 0 auto 36px; text-align: center; }
+.upload-intro h1 { margin: 0; font-size: clamp(22px, 7.7cqi, 68px); letter-spacing: -.045em; line-height: .98; font-weight: 700; }
+.upload-intro p { margin: 16px auto 0; color: var(--muted); font-size: clamp(12px, 3.7cqi, 15px); line-height: 1.55; }
 .upload-drop { width: 100%; min-height: 290px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 30px; border: 1px dashed var(--line-strong); border-radius: 12px; background: var(--surface); color: var(--text); cursor: pointer; transition: border-color 160ms ease; }
 .upload-drop:hover, .upload-drop.is-dragging { border-color: var(--orange); }
 .upload-drop:disabled { cursor: progress; }
@@ -342,14 +346,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .landing-layout.landing-empty { display: block; width: min(1320px, calc(100% - 48px)); padding-top: 58px; }
 .landing-empty .landing-main { width: 100%; }
 .landing-empty .landing-main .video-upload { padding-top: 44px; padding-bottom: 54px; }
-.landing-empty .upload-intro { max-width: 1000px; }
-.landing-empty .upload-intro h1 { white-space: nowrap; }
 .landing-main { min-width: 0; }
 .landing-has-queue .analysis-queue { grid-column: 1; grid-row: 1; position: sticky; top: 20px; }
 .landing-has-queue .landing-main { grid-column: 2; grid-row: 1; }
 .landing-main .video-upload { width: 100%; margin: 0; padding: 36px 0 28px; }
 .landing-main .upload-intro { margin-bottom: 28px; }
-.landing-main .upload-intro h1 { font-size: clamp(38px, 5.1vw, 68px); }
 .example-video-library { margin-top: 4px; padding-top: 28px; border-top: 1px solid var(--line); }
 .section-heading, .queue-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .section-heading > div, .queue-heading > div { min-width: 0; }
@@ -440,9 +441,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 }
 
 @media (min-width: 1280px) and (min-height: 850px) {
-  .analysis-session-shell .analysis-side-workspace { height: auto; grid-template-rows: auto max-content; align-content: start; overflow: visible; }
+  .analysis-session-shell .analysis-side-workspace { grid-template-rows: auto max-content; align-content: start; overflow-y: auto; scrollbar-width: thin; }
   .analysis-session-shell .analysis-detail-columns { height: auto; align-self: start; overflow: visible; grid-auto-rows: max-content; }
   .analysis-session-shell .analysis-detail-columns > * { height: auto; max-height: none; overflow: visible; }
+  .analysis-session-shell .coach-notes { align-self: start; }
   .analysis-session-shell .analysis-detail-columns .shot-data-panel:not(.empty-evidence) { overflow: visible; }
   .media-frame {
     aspect-ratio: auto;
@@ -473,7 +475,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   .brand-lockup span, .complete-state { display: none; }
   .landing-layout { grid-template-columns: 1fr; width: min(720px, calc(100% - 28px)); padding-top: 10px; }
   .landing-layout.landing-empty { display: block; width: min(720px, calc(100% - 28px)); padding-top: 18px; }
-  .landing-empty .upload-intro h1 { white-space: normal; }
   .landing-has-queue .analysis-queue, .landing-has-queue .landing-main { grid-column: 1; position: static; }
   .landing-has-queue .landing-main { grid-row: 1; }
   .landing-has-queue .analysis-queue { grid-row: 2; }
@@ -481,6 +482,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   .example-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .outcome-panel { min-height: auto; }
   .workspace-tabs { grid-template-columns: repeat(3, 1fr); padding-left: 0; }
+  .workspace-tabs-embedded { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .workspace-tabs-embedded .workspace-reset { justify-self: stretch; padding: 0; }
   .overview-strip { grid-template-columns: repeat(3, 1fr); }
 }
 
@@ -501,6 +504,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   .brand-mark { font-size: 24px; }
   .workspace-tabs { min-height: 54px; }
   .workspace-tabs button { font-size: 12px; }
+  .workspace-tabs-embedded button svg { display: none; }
   .analysis-grid { padding: 10px 8px; gap: 10px; }
   .media-frame.media-portrait,
   .media-frame.media-square { width: min(100%, 300px); max-height: 68vh; }
@@ -522,7 +526,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   .landing-layout.landing-empty { width: calc(100% - 16px); padding-top: 0; }
   .landing-main .video-upload { width: 100%; padding: 34px 0 24px; }
   .landing-main .upload-intro { margin-bottom: 22px; }
-  .landing-main .upload-intro h1 { font-size: clamp(36px, 12vw, 52px); }
   .example-video-library { padding-top: 22px; }
   .example-grid { grid-template-columns: 1fr; gap: 8px; }
   .example-card { display: grid; grid-template-columns: 42% minmax(0, 1fr); }

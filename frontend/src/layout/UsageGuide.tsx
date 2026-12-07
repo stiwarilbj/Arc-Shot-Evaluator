@@ -56,9 +56,9 @@ export function UsageGuide() {
           <article className="guide-card">
             <h3>Analyze a video</h3>
             <ol>
-              <li>On GitHub Pages, start the downloaded app and select Open local Shot Evaluator.</li>
-              <li>Choose a sample clip or add one or more videos. Select Normal or Deep, then start the analysis.</li>
-              <li>Follow progress in the queue. Select a completed clip to review it.</li>
+              <li>On GitHub Pages, start the app and open the local evaluator</li>
+              <li>Choose a clip · Select Normal or Deep</li>
+              <li>Check the queue · Select a finished clip to review it</li>
             </ol>
           </article>
           <article className="guide-card">
