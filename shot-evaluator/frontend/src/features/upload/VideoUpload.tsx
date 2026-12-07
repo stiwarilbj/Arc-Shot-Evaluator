@@ -69,7 +69,7 @@ export function VideoUpload({ error, onFiles, processingMode, onProcessingModeCh
         />
         <span className="upload-icon"><Upload aria-hidden="true" size={24} /></span>
         <strong>Choose basketball videos</strong>
-        <span>Drop one or several clips · MP4, MOV, M4V, AVI, MKV, WebM, MPEG, and more</span>
+        <span>Drop clips · MP4, MOV, WebM and more</span>
       </button>
       {error ? <p className="error-message" role="alert">{formatUiStatement(error)}</p> : null}
       <div className="privacy-row">
