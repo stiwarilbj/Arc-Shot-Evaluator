@@ -18,10 +18,13 @@ let poseDetector: Detector | undefined;
 const canvas = new OffscreenCanvas(SIZE, SIZE);
 const context = canvas.getContext("2d", { willReadFrequently: true })!;
 
-async function loadDetector(filename: string): Promise<Detector> {
+async function loadWeights(filename: string): Promise<ArrayBuffer> {
   const response = await fetch(`${import.meta.env.BASE_URL}analysis/models/${filename}`);
   if (!response.ok) throw new Error(`Could not load ${filename}`);
-  const weights = await response.arrayBuffer();
+  return response.arrayBuffer();
+}
+
+async function createDetector(weights: ArrayBuffer): Promise<Detector> {
   if ("gpu" in navigator) {
     try {
       const session = await ort.InferenceSession.create(weights, { executionProviders: ["webgpu"] });
@@ -118,10 +121,14 @@ self.onmessage = async (event: MessageEvent<{
   const { bitmap, frame, detectPose, crop } = event.data;
   try {
     if (!bitmap) {
-      [ballDetector, poseDetector] = await Promise.all([
-        loadDetector("ball-rim.onnx"),
-        detectPose ? loadDetector("yolo11n-pose.onnx").catch(() => undefined) : undefined,
+      const [ballWeights, poseWeights] = await Promise.all([
+        loadWeights("ball-rim.onnx"),
+        detectPose ? loadWeights("yolo11n-pose.onnx").catch(() => undefined) : undefined,
       ]);
+      // Both sessions share the ONNX runtime. Start them one at a time so
+      // the pose detector does not try to initialize the backend during startup.
+      ballDetector = await createDetector(ballWeights);
+      poseDetector = poseWeights ? await createDetector(poseWeights).catch(() => undefined) : undefined;
       self.postMessage({});
     } else {
       self.postMessage(await detect(bitmap, frame, crop));
