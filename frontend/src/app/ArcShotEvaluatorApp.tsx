@@ -592,13 +592,11 @@ export function ArcShotEvaluatorApp() {
             setTab("shot");
           }} />
           {session.warnings.length ? <div className="warning-row" role="status">{session.warnings.map(formatUiStatement).join(" · ")}</div> : null}
-        </div>
-        <aside className="analysis-side-workspace">
           <AnalysisQueue items={queue} compact {...queueActions} />
-          <div className={`analysis-detail-columns ${shot?.coaching ? "" : "analysis-detail-legacy"}`}>
-            {shot?.coaching ? <CoachNotes shot={shot} /> : null}
-            <ShotDataPanel key={session.session.id} session={session} shot={shot} tab={tab} onSessionChange={handleSessionChange} />
-          </div>
+        </div>
+        <aside className={`analysis-detail-columns ${shot?.coaching ? "" : "analysis-detail-legacy"}`}>
+          {shot?.coaching ? <CoachNotes shot={shot} /> : null}
+          <ShotDataPanel key={session.session.id} session={session} shot={shot} tab={tab} onSessionChange={handleSessionChange} />
         </aside>
       </main>
     </div>

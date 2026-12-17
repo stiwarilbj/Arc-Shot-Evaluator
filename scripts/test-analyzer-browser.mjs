@@ -17,8 +17,8 @@ async function openPage(viewport, touch = false) {
   const page = await browser.newPage({ viewport, hasTouch: touch, isMobile: touch });
   page.setDefaultTimeout(10000);
   page.on("pageerror", (error) => errors.push(error.message));
-  await page.goto(base);
-  await expect(page.getByRole("heading", { name: "See the shot; fix the form" })).toBeVisible();
+  await page.goto(new URL("#shot-analyzer", base).href);
+  await expect(page.locator(".upload-drop")).toBeVisible();
   return page;
 }
 
@@ -979,6 +979,14 @@ async function checkSmoothPlayback(width) {
   }
 }
 
+async function checkReviewLayout() {
+  await checkPlaybackReview(1440, 900);
+  await checkPlaybackReview(1469, 735);
+  await checkPlaybackReview(1280, 720);
+  await checkPlaybackReview(1050, 780);
+  await checkPlaybackReview(320, 640);
+}
+
 async function checkPlaybackReview(width, height) {
   const page = await openPage({ width, height }, width < 620);
   try {
@@ -990,6 +998,17 @@ async function checkPlaybackReview(width, height) {
     const paused = () => video.evaluate((element) => element.paused);
     const pose = player.locator("canvas");
     await expect.poll(position).toBeGreaterThan(0);
+    const download = page.getByRole("link", { name: "Shot data JSON", exact: true });
+    if (width >= 1280) {
+      for (const panel of [player, page.locator(".analysis-queue"), page.locator(".form-panel"),
+        page.locator(".correction-panel"), page.locator(".notes-panel"), download]) {
+        await expect(panel).toBeInViewport({ ratio: 0.99 });
+      }
+    }
+    await page.getByRole("button", { name: "Why these tips?" }).click();
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await expect(download).toBeInViewport({ ratio: 0.99 });
+    await page.getByRole("button", { name: "Hide details" }).click();
     const initialPosition = await position();
     const views = player.getByRole("group", { name: "Video view" });
     await expect(views.getByRole("button")).toHaveText(["Pose", "Original"]);
@@ -1017,12 +1036,8 @@ async function checkPlaybackReview(width, height) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     if (width >= 1280) {
       expect(await summary.evaluate((strip) => new Set([...strip.children].map((card) => card.getBoundingClientRect().top)).size)).toBe(1);
-      const rail = page.locator(".shot-data-panel");
-      await rail.hover();
-      await page.mouse.wheel(0, 1600);
-      await expect.poll(() => rail.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
-      await expect(page.getByRole("link", { name: "Shot data JSON", exact: true })).toBeInViewport();
-      expect(await page.evaluate(() => window.scrollY)).toBe(0);
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      await expect(download).toBeInViewport({ ratio: 0.99 });
     }
 
     if (width < 1280) return;
@@ -1509,10 +1524,7 @@ async function checkHostedAnalyzer() {
   await checkPlaybackFocus(390);
   await checkSmoothPlayback(1440);
   await checkSmoothPlayback(390);
-  await checkPlaybackReview(1440, 900);
-  await checkPlaybackReview(1280, 780);
-  await checkPlaybackReview(1050, 780);
-  await checkPlaybackReview(320, 640);
+  await checkReviewLayout();
   expect(errors).toEqual([]);
   console.log("Review layout, video modes, fullscreen pose and controls, reopen, and hidden-tab pausing passed");
 }
@@ -1525,6 +1537,10 @@ try {
     console.log("Local queue restored one status poll per job, recovered missing results, and resumed the next example after stopping a stalled poll");
     console.log("Overlapping local corrections submitted explicit clears in order and restored them after reload");
     console.log("A pending local manual add blocked repeat clicks and an occupied frame restored the control");
+  } else if (process.env.ARC_ANALYZER_LAYOUT_ONLY) {
+    await checkReviewLayout();
+    expect(errors).toEqual([]);
+    console.log("Shot review layout passed on desktop, tablet, and mobile");
   } else if (process.env.ARC_ANALYZER_FOCUS_ONLY) {
     await checkPlaybackFocus(1440);
     await checkPlaybackFocus(390);

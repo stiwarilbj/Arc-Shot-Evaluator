@@ -10,7 +10,9 @@ Open **Shot Analyzer** on the website or in the downloaded app to add basketball
 
 On GitHub Pages, the browser runs the ball, rim, and pose models on the device. Use a browser-playable format such as H.264 MP4. Add personal clips again after reloading the page. The downloaded app uses the original Python pipeline for format normalization and annotated video exports. Videos stay on your device in both versions.
 
-**Coach Notes** appears beside the shot data in both versions. The coach retrieves tips from the bundled shooting guides using available shot measurements, including arm extension, follow-through and leg position when tracked. Select **Why these tips?** to see the sources and supporting evidence.
+Select a shot below the video to review **Coach Notes**, measurements, and **Form at release**. The **Analysis Queue** sits below the shot selector. Use the review controls to correct an outcome, add notes, or export shot data. On smaller screens, scroll down for the full review.
+
+**Coach Notes** is available in both versions. The coach retrieves tips from the bundled shooting guides using available shot measurements, including arm extension, follow-through and leg position when tracked. Select **Why these tips?** to see the sources and supporting evidence.
 
 Select the **ARC** logo for demos or choose another tool from the navigation.
 
