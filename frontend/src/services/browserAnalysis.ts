@@ -15,6 +15,7 @@ import { trackPoseDetections } from "../domain/browserPoseDetections";
 import { assessBrowserFlight, browserFlightMetrics, fitBrowserBallFlight, INSUFFICIENT_OUTCOME, type BrowserFlightAssessment } from "../domain/browserShotMetrics";
 import { browserRimReference, measureRimPixels } from "../domain/browserRim";
 import type { BrowserFlightRelease } from "../domain/browserShotFlight";
+import { previousDrills, rememberDrills } from "./coachingHistory";
 import { browserShotEndFrame, browserShotReview } from "../domain/shotReview";
 
 export type BrowserAnalysisProgress = (progress: number, stage: string) => void;
@@ -683,8 +684,11 @@ export async function analyzeVideoInBrowser(
         : poseOverlay.frames,
     };
     const sessionId = makeId();
-    const review = browserShotReview(sessionId, shots, shotMode);
+    const coachingHistory = previousDrills();
+    const review = browserShotReview(sessionId, shots, shotMode, coachingHistory);
+    rememberDrills(review.shots, coachingHistory);
     const session: AnalysisSession = {
+      coaching_history: coachingHistory.slice(0, shots.length),
       session: {
         id: sessionId,
         filename,

@@ -12,7 +12,9 @@ On GitHub Pages, the browser runs the ball, rim, and pose models on the device. 
 
 Select a shot below the video to review **Coach Notes**, measurements, and **Form at release**. The **Analysis Queue** sits below the shot selector. Use the review controls to correct an outcome, add notes, or export shot data. On smaller screens, scroll down for the full review.
 
-**Coach Notes** is available in both versions. The coach retrieves tips from the bundled shooting guides using available shot measurements, including arm extension, follow-through and leg position when tracked. Select **Why these tips?** to see the sources and supporting evidence.
+On GitHub Pages, **Coach Notes** picks three cues from [200 drills across ten shooting skills](docs/feature-guide.md#coach-notes). Try one at a time. Select **Why these tips?** to see the measurements, match scores and sources. A higher match means the drill fits what the camera saw. It doesn’t predict whether you’ll score. If tracking is incomplete, practice or recording checks fill the remaining spots.
+
+Analyzing a clip again rotates the drills. Reopening a saved example keeps its selection. The browser stores recent drill IDs locally for this rotation. The downloaded Python analyzer continues to use its own shooting-guide retrieval.
 
 Select the **ARC** logo for demos or choose another tool from the navigation.
 

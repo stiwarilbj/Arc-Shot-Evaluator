@@ -1005,7 +1005,10 @@ async function checkPlaybackReview(width, height) {
         await expect(panel).toBeInViewport({ ratio: 0.99 });
       }
     }
+    await expect(page.locator(".coach-tip")).toHaveCount(3);
     await page.getByRole("button", { name: "Why these tips?" }).click();
+    await expect(page.locator(".coach-source-list strong").filter({ hasText: "% match" })).toHaveCount(3);
+    await expect(page.locator(".coach-source-list a").first()).toHaveAttribute("href", /^https:/);
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
     await expect(download).toBeInViewport({ ratio: 0.99 });
     await page.getByRole("button", { name: "Hide details" }).click();

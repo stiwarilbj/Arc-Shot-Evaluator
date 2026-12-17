@@ -310,13 +310,13 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .coach-source-heading > button { white-space: nowrap; }
 .coach-source-heading > span { color: var(--dim); font-size: 10px; line-height: 1.35; text-align: right; }
 .coach-source-details { margin-top: 11px; }
-.coach-source-list { border-top: 1px solid var(--line); }
-.coach-source-list > a,
-.coach-source-row { min-height: 39px; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 9px; line-height: 1.4; text-decoration: none; }
-.coach-source-list > a:hover { color: var(--text); }
-.coach-source-list > a:hover svg { color: var(--orange); }
-.coach-source-list svg { flex: 0 0 auto; color: var(--dim); }
-.coach-source-details > p { margin: 11px 0 6px; color: var(--dim); font-size: 9px; line-height: 1.45; }
+.coach-source-list { display: grid; gap: 5px; padding: 10px 0; border-top: 1px solid var(--line); font-size: 12px; line-height: 1.4; }
+.coach-source-list > strong, .coach-source-list > a { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.coach-source-list > strong span + span { color: var(--mode-active); white-space: nowrap; }
+.coach-source-list > a { min-height: 24px; color: var(--text); text-underline-offset: 3px; }
+.coach-source-list > a:hover { color: var(--orange); }
+.coach-source-list svg { flex: 0 0 auto; }
+.coach-source-details p { margin: 0 0 4px; color: var(--muted); font-size: 11px; line-height: 1.45; }
 .coach-notes-limited { border-color: rgba(224, 170, 85, .4); }
 .app-footer { min-height: 40px; display: flex; align-items: center; justify-content: center; border-top: 1px solid var(--line); color: var(--dim); font-size: 11px; }
 
@@ -458,6 +458,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   .transport { min-height: 48px; }
   .metric-row { min-height: clamp(22px, 5vh - 14px, 36px); }
   .metric-panel .basis-note { padding: 4px 6px; margin-top: 4px; }
+}
+@media (min-width: 1280px) and (max-height: 800px) {
+  .coach-intro { margin-top: 5px; }
+  .coach-tip { padding-block: 5px; font-size: 12.5px; line-height: 1.36; }
 }
 
 @media (max-width: 860px) {

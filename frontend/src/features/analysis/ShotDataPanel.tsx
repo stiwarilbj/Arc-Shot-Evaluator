@@ -184,7 +184,7 @@ export function ShotDataPanel({ session, shot, tab, onSessionChange }: ShotDataP
               <Metric label="Release height" result={measured(shot.release_height_m, shot.evidence.metric_uncertainty?.release_height_m, " m", 2)} />
               <Metric label="Arc peak" result={measured(shot.arc_peak_m, shot.evidence.metric_uncertainty?.arc_peak_m, " m", 2)} />
               <Metric label="Elbow extension" result={shot.evidence.temporal_mechanics?.elbow_extension_timing_ms == null ? "—" : `${shot.evidence.temporal_mechanics.elbow_extension_timing_ms.toFixed(0)} ms`} />
-              <Metric label="Follow-through" result={shot.evidence.temporal_mechanics?.follow_through_duration_ms == null ? "—" : `${shot.evidence.temporal_mechanics.follow_through_duration_ms.toFixed(0)} ms`} />
+              <Metric label="Follow-through" result={shot.evidence.temporal_mechanics?.follow_through_duration_ms == null ? "—" : `${shot.evidence.temporal_mechanics.follow_through_truncated ? "≥" : ""}${shot.evidence.temporal_mechanics.follow_through_duration_ms.toFixed(0)} ms`} />
               <Metric label="Future FT%" result={shot.evidence.predicted_ft_pct == null ? "Unavailable" : value(shot.evidence.predicted_ft_pct, "%", 0)} />
               {shot.evidence.predicted_ft_pct == null ? <p className="basis-note">Future probability is withheld until a model passes held-out calibration</p> : null}
             </section>

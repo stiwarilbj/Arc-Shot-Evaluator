@@ -66,6 +66,10 @@ export interface ShotCoaching {
     id: string;
     tone: "positive" | "action" | "consistency";
     text: string;
+    topic?: string;
+    similarity?: number;
+    supporting_measurement?: string;
+    comparison?: string;
     evidence: {
       metric: string;
       label: string;
@@ -264,6 +268,7 @@ export interface ShotAnalysis {
 }
 
 export interface AnalysisSession {
+  coaching_history?: string[][];
   session: {
     id: string;
     filename: string;

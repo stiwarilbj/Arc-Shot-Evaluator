@@ -62,11 +62,39 @@ on GitHub Pages. The downloaded app supports additional formats.
 
 ### Coach Notes
 
-Both versions retrieve coaching cues from the same bundled shooting guides.
-The browser uses available ball and shooter measurements and gives recording
-and practice cues when tracking is limited. **Why these tips?** shows the
-source and supporting evidence. See the [original evaluator guide](../shot-evaluator/README.md)
-and its [accuracy protocol](../shot-evaluator/docs/accuracy.md).
+The hosted Shot Analyzer retrieves three practical cues from a local library of
+200 original drills. Each of ten categories has 20 drills. The categories cover
+elbow extension, arm timing, follow-through, shoulder lift, knee bend, hip
+position, entry angle, arc peak, release speed and release height. The browser
+pairs the observed pattern with an instruction. It uses no remote language model.
+
+- Select **Why these tips?** to inspect each match and its sources. For example,
+  the [Jr. NBA practice plans](https://jr.nba.com/basketball-practice-plans/starter/)
+  demonstrate one-hand form shooting. Research on [elbow and wrist coordination](https://pubmed.ncbi.nlm.nih.gov/20552519/)
+  and [free-throw motion](https://www.frontiersin.org/journals/sports-and-active-living/articles/10.3389/fspor.2023.1208915/full)
+  informs the choice of measurements. The drills and matching weights are app
+  heuristics. The studies do not validate individual prescriptions or scores.
+- Each tracked measurement selects the closest of five example profiles.
+  Within it, four drills use different secondary measurements. The match
+  combines two Gaussian similarities with weights of 86% and 14%, discounted
+  for measurement uncertainty. Missing secondary data receives a neutral 0.5.
+  Each category contributes at most one drill. Ranking also weighs the
+  profile’s coaching priority and gives up to 12% extra weight to changes
+  from the same shooter’s median for that shot type. This comparison requires
+  three measurements among the last ten eligible attempts in the clip.
+- The app favors unused drills within the matching profile. It keeps up to nine
+  recent drill IDs per shot position for the first 100 positions in browser
+  storage. A saved example retains its selection history, so reopening it
+  doesn’t rotate the advice. Correcting a release can change the measurements
+  and the matching drills.
+- Timing is relative to the release frame. A negative time means the tracked
+  elbow passed the extension threshold before release. A **≥** by follow-through
+  means tracking ended before the arm came down. The coach skips that duration.
+  Wrist and setup cues are practice experiments. The camera cannot reliably
+  diagnose wrist rotation or elbow flare from a single release angle.
+- The downloaded Python analyzer uses its own local BM25 retrieval. See the
+  [original evaluator guide](../shot-evaluator/README.md) and its
+  [accuracy protocol](../shot-evaluator/docs/accuracy.md).
 
 ## Playbook
 

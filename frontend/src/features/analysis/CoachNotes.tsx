@@ -13,18 +13,6 @@ const ICONS = {
   consistency: ArrowRightCircle,
 };
 
-function sourceRows(coaching: ShotCoaching) {
-  const sources = new Map(coaching.sources.map((source) => [source.id, source]));
-  const seen = new Set<string>();
-  return coaching.tips.flatMap((tip) => tip.source_ids.flatMap((sourceId) => {
-    if (seen.has(sourceId)) return [];
-    const source = sources.get(sourceId);
-    if (!source) return [];
-    seen.add(sourceId);
-    return [{ id: `${tip.id}:${sourceId}`, evidence: tip.evidence, source }];
-  }));
-}
-
 function evidenceText(evidence: ShotCoaching["tips"][number]["evidence"]) {
   if (!evidence) return "Coaching cue";
   if (evidence.metric === "session.attempts") {
@@ -51,12 +39,12 @@ export function CoachNotes({ shot }: CoachNotesProps) {
       return true;
     });
   }, [coaching]);
-  const rows = useMemo(() => coaching ? sourceRows({ ...coaching, tips }) : [], [coaching, tips]);
+  const sources = useMemo(() => new Map(coaching?.sources.map((source) => [source.id, source])), [coaching]);
 
-  useEffect(() => setExpanded(false), [shot.id]);
+  useEffect(() => setExpanded(false), [shot.id, coaching]);
 
   if (!coaching) return null;
-  const matchedLabel = `${rows.length} ${rows.length === 1 ? "source" : "sources"}`;
+  const matchedLabel = `${sources.size} ${sources.size === 1 ? "source" : "sources"}`;
 
   return (
     <section className={`coach-notes ${coaching.limited ? "coach-notes-limited" : ""}`} aria-label={`Coach Notes for Shot ${shot.id}`}>
@@ -69,7 +57,7 @@ export function CoachNotes({ shot }: CoachNotesProps) {
             return (
               <li className={`coach-tip coach-tip-${tip.tone}`} key={tip.id}>
                 <Icon size={17} aria-hidden="true" />
-                <span>{formatUiStatement(tip.text)}</span>
+                <span>{tip.text}</span>
               </li>
             );
           })}
@@ -91,22 +79,28 @@ export function CoachNotes({ shot }: CoachNotesProps) {
 
         {expanded ? (
           <div className="coach-source-details" id={detailsId}>
-            <div className="coach-source-list">
-              {rows.map(({ id, evidence, source }) => {
-                const content = (
-                  <>
-                    <span>{evidenceText(evidence)} · {source.title}</span>
-                    {source.url ? <ExternalLink size={13} aria-hidden="true" /> : null}
-                  </>
-                );
-                return source.url ? (
-                  <a key={id} href={source.url} target="_blank" rel="noreferrer">{content}</a>
-                ) : (
-                  <div className="coach-source-row" key={id}>{content}</div>
-                );
-              })}
-            </div>
-            <p>Single-camera numbers can be a little off</p>
+            {tips.map((tip, index) => (
+              <div className="coach-source-list" key={tip.id}>
+                <strong>
+                  <span>{index + 1}. {tip.topic ?? "Practice check"}</span>
+                  {tip.similarity != null && <span>{Math.round(100 * tip.similarity)}% match</span>}
+                </strong>
+                {tip.evidence && <p>{evidenceText(tip.evidence)}{tip.supporting_measurement && ` · ${tip.supporting_measurement}`}</p>}
+                {tip.comparison && <p>{tip.comparison}</p>}
+                {tip.source_ids.map((id) => {
+                  const source = sources.get(id);
+                  if (!source) return null;
+                  return source.url ? (
+                    <a key={id} href={source.url} target="_blank" rel="noreferrer" title={source.publisher}>
+                      {source.title}<ExternalLink size={12} aria-hidden="true" />
+                    </a>
+                  ) : <span key={id}>{source.title}</span>;
+                })}
+              </div>
+            ))}
+            {tips.some((tip) => tip.similarity != null) && (
+              <p>Match shows how closely your measurements fit a drill. It doesn’t predict a make. Camera estimates can vary.</p>
+            )}
             <button className="coach-hide-details" type="button" onClick={() => setExpanded(false)}>Hide details</button>
           </div>
         ) : null}

@@ -1,7 +1,7 @@
 import type { AnalysisSession, ShotAnalysis, ShotMode } from "./analysisTypes";
 import { browserFlightMetrics } from "./browserShotMetrics.ts";
 import { browserReleasePose, browserTemporalMechanics, BROWSER_MOTION_WINDOW_FLAG, VISIBLE_FORM_REVIEW_FLAG } from "./browserPose.ts";
-import { browserCoaching } from "./browserCoaching.ts";
+import { browserCoaching, coachingMeasurements } from "./browserCoaching.ts";
 
 const EXCLUDED_JUMP_SHOT_TYPES = new Set(["layup", "dunk", "pass", "pump_fake"]);
 
@@ -33,7 +33,7 @@ export function reviewJumpShotClassification(shot: ShotAnalysis, shotType: strin
   };
 }
 
-export function browserShotReview(sessionId: string, reviewedShots: ShotAnalysis[], shotMode?: ShotMode) {
+export function browserShotReview(sessionId: string, reviewedShots: ShotAnalysis[], shotMode?: ShotMode, previous: string[][] = []) {
   const reviewed = reviewedShots.map((shot) => {
     if (shot.evidence.prediction_status !== "confirmed_attempt_estimate") return shot;
     const { predicted_ft_pct, prediction_sample_size, prediction_status, ...evidence } = shot.evidence;
@@ -42,7 +42,25 @@ export function browserShotReview(sessionId: string, reviewedShots: ShotAnalysis
   const isJumpShot = shotMode === "jump_shot";
   const counted = isJumpShot ? reviewed.filter((shot) => shot.evidence.statistics_eligibility?.status !== "excluded") : reviewed;
   const attempts = counted.length;
-  const shots = reviewed.map((shot) => ({ ...shot, coaching: browserCoaching(shot, attempts) }));
+  const history = new Map<string, ReturnType<typeof coachingMeasurements>[]>();
+  let recent: string[] = [];
+  const coached = new Map<number, ShotAnalysis["coaching"]>();
+  const ordered = reviewed.map((shot, index) => ({ shot, index }))
+    .sort((a, b) => a.shot.release_frame - b.shot.release_frame || a.shot.id - b.shot.id);
+  for (const { shot, index } of ordered) {
+    const shooter = shot.evidence.shooter_id ?? shot.evidence.pose_track_id;
+    const key = [shooter, shot.shot_mode ?? shotMode, shot.evidence.shot_type].join("/");
+    const baseline = history.get(key) ?? [];
+    const lastRun = previous[index] ?? [];
+    const avoid = [...lastRun.slice(0, 3), ...recent.slice(0, 3), ...lastRun.slice(3), ...recent.slice(3)];
+    const coaching = browserCoaching(shot, attempts, avoid, baseline);
+    coached.set(index, coaching);
+    recent = [...coaching.tips.map((tip) => tip.id), ...recent].slice(0, 9);
+    if (shooter && shot.evidence.statistics_eligibility?.status !== "excluded") {
+      history.set(key, [...baseline.slice(-9), coachingMeasurements(shot)]);
+    }
+  }
+  const shots = reviewed.map((shot, index) => ({ ...shot, coaching: coached.get(index) }));
   const chronological = [...counted].sort((left, right) => left.release_frame - right.release_frame || left.id - right.id);
   let makes = 0;
   let misses = 0;
@@ -212,6 +230,6 @@ export function refreshBrowserShotReview(session: AnalysisSession): AnalysisSess
     }
     return updated;
   });
-  const review = browserShotReview(session.session.id, shots, session.shot_mode ?? shots[0]?.shot_mode);
+  const review = browserShotReview(session.session.id, shots, session.shot_mode ?? shots[0]?.shot_mode, session.coaching_history);
   return { ...session, shots: review.shots, summary: review.summary, artifacts: { ...session.artifacts, ...review.shotArtifacts } };
 }

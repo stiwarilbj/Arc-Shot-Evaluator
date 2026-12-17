@@ -167,23 +167,24 @@ const grounded = refreshBrowserShotReview({
 }).shots[0].coaching;
 assert.equal(grounded.limited, false);
 assert.equal(grounded.tips[0].evidence.value, "47.2°");
-assert.deepEqual(grounded.tips[0].source_ids, ["biomechanics-review"]);
+assert.deepEqual(grounded.tips[0].source_ids, ["trajectory", "jr-form"]);
 assert.equal(grounded.tips[1].evidence.value, "1");
 assert.ok(grounded.sources.every(({ id }) => grounded.tips.some(({ source_ids }) => source_ids.includes(id))));
 
 const shooting = {
   ...shot,
   shot_mode: "free_throw",
-  form: { ...shot.form, knee: 140 },
+  form: { ...shot.form, knee: 140, shoulder: null, hip: null },
   evidence: { ...shot.evidence, shooter_id: "shooter", pose_sample_frame: 8, pose_confidence: 0.9,
     shooting_hand: "right", temporal_mechanics: {
       elbow_extension_angle_deg: 127, follow_through_duration_ms: 180, follow_through_truncated: false,
     } },
 };
 const personal = browserCoaching(shooting, 1);
-assert.match(personal.tips[0].text, /180 ms.*free throws/);
-assert.match(personal.tips[1].text, /right elbow.*127°/);
-assert.match(personal.tips[2].text, /knee angle.*140°/);
+assert.match(personal.tips[0].text, /right elbow.*Tuck your shooting elbow/);
+assert.match(personal.tips[1].text, /wrist|fingers/);
+assert.match(personal.tips[2].text, /knees/);
+assert.deepEqual(personal.tips.map((tip) => tip.evidence.value), ["127.0°", "180 ms", "140.0°"]);
 assert.ok(personal.tips.every((tip) => tip.source_ids.length && tip.evidence));
 const partial = browserCoaching({ ...shooting, shot_mode: "jump_shot", evidence: {
   ...shooting.evidence, temporal_mechanics: { ...shooting.evidence.temporal_mechanics, follow_through_truncated: true },
