@@ -48,10 +48,35 @@ on GitHub Pages. The downloaded app supports additional formats.
   attempt, and player movement. Select a shot thumbnail to jump to the attempt.
   **Pose** opens first when available. Select **Original** for the source video
   or **Annotated** for the local video export.
-- The website runs ONNX models in the browser, using the ball's departure from
-  the shooter's wrist to match a player track and estimate release timing.
-  With ambiguous matches, the browser leaves the pose overlay hidden. Personal
-  clips need to be added again after a reload.
+- **Predicted** and **Actual** sit at the top of each shot. Predicted fits the
+  ball’s arc on its way down and checks whether it lines up with the hoop.
+  Actual follows the ball after it gets there and compares the net before and
+  after. A ball that goes through throws the net out of place. One that drops in
+  front of it doesn’t. Each area gives its reason in a sentence. **Can’t tell**
+  means the ball and net weren’t clear enough, or the video ended first.
+- Correct the actual result with **Made it**, **Missed**, or **Not sure**. Your
+  makes, misses, and streaks follow the actual result. Overview counts predicted
+  makes and misses separately. Shots from the downloaded app have no flight
+  prediction and say **No prediction**.
+- The website runs ONNX models in the browser, on the graphics processor when
+  the browser offers WebGPU and otherwise on several processor cores. It
+  searches the whole video for a ball near a hoop, then reads closely spaced
+  frames around each arrival. The arc leads back to the player who released the
+  ball. If two players match equally well, the shot is still reported and the
+  pose stays hidden.
+- When the release can’t be seen, such as a camera cut in mid-air, the release
+  time comes from the ball’s flight and is less exact. Check it with the
+  **Release frame** field.
+- **Normal** looks for the ball about 7 times a second and **Deep** about 10.
+  Both read the rim up to 30 times a second. Deep then follows the shooter in
+  close-up for 1.5 seconds around the release, averaging two views of each
+  frame to steady the joints. Supplied examples use prepared ball, hoop, and
+  player tracks, so they finish sooner than uploads.
+- A clip without a hoop in view still gets a pose and release review when the
+  ball clearly leaves a player’s hand. It has no prediction or actual result.
+- Opening an example review saved by an earlier version analyzes the clip again
+  and keeps your corrections. Personal clips need to be added again after a
+  reload.
 - The local Python pipeline detects the ball, rim, and player pose, tracks them
   across frames, and estimates shot measurements when the footage supports
   them. It marks uncertain measurements and outcomes for review. Future FT%

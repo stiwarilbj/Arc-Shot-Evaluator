@@ -22,6 +22,9 @@ export interface BrowserPoseOverlay {
   stride?: number;
   frames: BrowserPoseFrame[];
   ball_frames?: BrowserBallFrame[];
+  rim_frames?: BrowserRimFrame[];
+  /** First frame after each camera cut. */
+  cuts?: number[];
 }
 
 export type BrowserBallObservation = [x: number, y: number, confidence: number];
@@ -118,6 +121,22 @@ export interface ShotOutcomeAssessment {
   crossing_frame: number | null;
 }
 
+/** Where the ball was heading before it touched the rim, kept apart from what happened there. */
+export interface ShotPrediction {
+  outcome: ShotOutcome;
+  basis: string;
+  /** Distance from the middle of the hoop at rim height, in hoop widths · negative is long. */
+  rim_offset: number | null;
+  ball_samples: number;
+}
+
+/** A tightly spaced ball and hoop sample used to read the rim: x, y, confidence, box width (and height). */
+export interface BrowserRimFrame {
+  frame: number;
+  balls: Array<[x: number, y: number, confidence: number, width: number]>;
+  rim: [x: number, y: number, confidence: number, width: number, height: number] | null;
+}
+
 export interface BrowserFlightFit {
   first_frame: number;
   last_frame: number;
@@ -193,6 +212,7 @@ export interface ShotAnalysis {
     crossing_frame: number | null;
     outcome_basis?: string;
     outcome_assessment?: ShotOutcomeAssessment;
+    shot_prediction?: ShotPrediction;
     reappeared_below_rim?: boolean;
     reappearance_frame?: number | null;
     net_slowdown_ratio?: number | null;
@@ -218,7 +238,7 @@ export interface ShotAnalysis {
       takeoff_frame?: number | null;
       release_frame?: number | null;
       release_time?: number | null;
-      timing_source?: "ball_departure" | "tracked_shooter_pose" | "scene_motion" | "manual_review";
+      timing_source?: "ball_departure" | "ball_flight" | "tracked_shooter_pose" | "scene_motion" | "manual_review";
       landing_frame?: number | null;
       follow_through_end_frame?: number | null;
       follow_through_duration_ms?: number | null;

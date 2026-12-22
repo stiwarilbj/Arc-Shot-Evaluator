@@ -4,16 +4,17 @@ import {
   Angle,
   CheckCircle2,
   CircleDot,
+  CircleHelp,
   Code2,
   Download,
   Gauge,
   Ruler,
   ScanLine,
-  TriangleAlert,
   Waypoints,
   XCircle,
 } from "lucide-react";
-import type { AnalysisSession, ShotAnalysis, WorkspaceTab } from "../../domain/analysisTypes";
+import type { AnalysisSession, ShotAnalysis, ShotOutcome, WorkspaceTab } from "../../domain/analysisTypes";
+import { ACTUAL_LABELS, PREDICTED_LABELS, shotCalls } from "../../domain/shotReview";
 import { addManualShot, correctSavedShot } from "../../services/analysisApi";
 
 interface ShotDataPanelProps {
@@ -43,11 +44,15 @@ function parseFrame(value: string) {
   return Number.isFinite(parsed) ? Math.max(0, parsed) : 0;
 }
 
-const OUTCOME = {
-  make: { label: "MAKE", Icon: CheckCircle2 },
-  miss: { label: "MISS", Icon: XCircle },
-  review: { label: "REVIEW", Icon: TriangleAlert },
-};
+const OUTCOME_ICONS = { make: CheckCircle2, miss: XCircle, review: CircleHelp };
+
+function comparison(predicted: ShotOutcome, actual: ShotOutcome) {
+  if (predicted === "review" || actual === "review") return null;
+  if (predicted === actual) return "The prediction matched what happened.";
+  return predicted === "make"
+    ? "It was on target in the air, but it didn’t stay in."
+    : "It looked off target in the air, but it still went in.";
+}
 
 export function ShotDataPanel({ session, shot, tab, onSessionChange }: ShotDataPanelProps) {
   const storageKey = shot ? `arc-note-v1:${session.session.id}:${shot.id}` : "";
@@ -108,15 +113,18 @@ export function ShotDataPanel({ session, shot, tab, onSessionChange }: ShotDataP
     );
   }
 
-  const outcome = OUTCOME[shot.outcome];
-  const OutcomeIcon = outcome.Icon;
+  const { predicted, actual } = shotCalls(shot);
+  const verdict = comparison(predicted.outcome, actual.outcome);
   return (
     <>
       <section className="shot-data-panel" aria-label={`Shot ${shot.id} evidence`}>
-        <header className={`outcome-panel outcome-${shot.outcome}`}>
+        <header className="outcome-panel">
           <h2>Shot {String(shot.id).padStart(2, "0")}</h2>
-          <div className="outcome-title"><OutcomeIcon size={25} /><strong>{outcome.label}</strong></div>
-          <div className="confidence"><strong>{Math.round((shot.observation_confidence ?? shot.confidence) * 100)}%</strong><span>Observation confidence</span></div>
+          <div className="outcome-areas">
+            <OutcomeArea title="Predicted" hint="From the ball’s flight" outcome={predicted.outcome} label={PREDICTED_LABELS[predicted.outcome]} basis={predicted.basis} />
+            <OutcomeArea title="Actual" hint="What really happened" outcome={actual.outcome} label={ACTUAL_LABELS[actual.outcome]} basis={actual.basis} />
+          </div>
+          {verdict ? <p className="outcome-comparison">{verdict}</p> : null}
         </header>
 
         {tab === "tracking" ? (
@@ -157,7 +165,7 @@ export function ShotDataPanel({ session, shot, tab, onSessionChange }: ShotDataP
             {shot.evidence.calibration_status ? (
               <Metric label="Measurement basis" result={shot.evidence.measurement_space === "rim_relative_2d" ? "Rim-scaled 2D" : "Unavailable"} />
             ) : null}
-            {shot.evidence.crossing_frame !== null ? (
+            {shot.evidence.crossing_frame !== null && !shot.evidence.shot_prediction ? (
               <Metric
                 icon={<Waypoints size={15} />}
                 label="Net evidence"
@@ -205,14 +213,15 @@ export function ShotDataPanel({ session, shot, tab, onSessionChange }: ShotDataP
       </section>
 
       <section className="rail-panel correction-panel">
-        <h3>Review this outcome</h3>
-        <p className="basis-note">Confidence reflects what’s visible in the video</p>
+        <h3>What actually happened?</h3>
+        <p className="basis-note">If the actual result is wrong, set it here. Your makes and misses update too.</p>
         <div className="correction-actions" role="group" aria-label="Correct shot outcome">
           {(["make", "miss", "review"] as const).map((nextOutcome) => (
             <button
               key={nextOutcome}
               type="button"
-              className={shot.outcome === nextOutcome ? "is-selected" : ""}
+              className={actual.outcome === nextOutcome ? "is-selected" : ""}
+              aria-pressed={actual.outcome === nextOutcome}
               onClick={() => {
                 setCorrectionError(null);
                 void correctSavedShot(session.session.id, shot.id, { outcome: nextOutcome })
@@ -220,7 +229,7 @@ export function ShotDataPanel({ session, shot, tab, onSessionChange }: ShotDataP
                   .catch((caught: unknown) => setCorrectionError(caught instanceof Error ? caught.message : "Could not save correction"));
               }}
             >
-              {nextOutcome.toUpperCase()}
+              {{ make: "Made it", miss: "Missed", review: "Not sure" }[nextOutcome]}
             </button>
           ))}
         </div>
@@ -296,6 +305,17 @@ export function ShotDataPanel({ session, shot, tab, onSessionChange }: ShotDataP
         </section>
       </div>
     </>
+  );
+}
+
+function OutcomeArea({ title, hint, outcome, label, basis }: { title: string; hint: string; outcome: ShotOutcome; label: string; basis: string }) {
+  const Icon = OUTCOME_ICONS[outcome];
+  return (
+    <section className={`outcome-area outcome-${outcome}`} aria-label={`${title} result`}>
+      <h3>{title}<small>{hint}</small></h3>
+      <strong><Icon size={20} aria-hidden="true" />{label}</strong>
+      {basis ? <p>{basis}</p> : null}
+    </section>
   );
 }
 

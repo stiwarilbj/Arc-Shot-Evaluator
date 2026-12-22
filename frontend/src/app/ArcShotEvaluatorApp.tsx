@@ -15,7 +15,7 @@ import { useWorkspaceNavigation } from "./useWorkspaceNavigation";
 import { IS_GITHUB_PAGES } from "../runtime";
 import { isProcessingMode } from "../domain/analysisModes";
 import { formatUiStatement } from "../domain/formatUiStatement";
-import { refreshBrowserShotReview } from "../domain/shotReview";
+import { upgradeBrowserReview, refreshBrowserShotReview } from "../domain/shotReview";
 import {
   cancelAnalysisJob,
   fetchAnalysisJob,
@@ -25,7 +25,7 @@ import {
   startExampleVideoAnalysis,
   startUploadedVideoAnalysis,
 } from "../services/analysisApi";
-import { analyzeVideoInBrowser, BROWSER_ANALYSIS_VERSION, loadExampleFlightReleases } from "../services/browserAnalysis";
+import { analyzeVideoInBrowser, BROWSER_ANALYSIS_VERSION } from "../services/browserAnalysis";
 import type {
   AnalysisQueueItem,
   AnalysisSession,
@@ -476,54 +476,24 @@ export function ArcShotEvaluatorApp() {
     onShowHidden: showHiddenQueueItems,
   };
 
-  function needsFlightMeasurement(version?: string) {
-    return ["browser-motion-3", "browser-motion-4", "browser-motion-5", "browser-motion-6"].includes(version ?? "");
+  function isEarlierVersion(version?: string) {
+    return version !== BROWSER_ANALYSIS_VERSION && Boolean(version?.startsWith("browser-motion-"));
   }
 
   function openCompletedAnalysis(item: AnalysisQueueItem) {
     const result = item.result;
     if (!result) return;
     openAnalysis(result);
-    if (!IS_GITHUB_PAGES || item.kind !== "example" || !needsFlightMeasurement(result.analysis_version)) return;
+    if (!IS_GITHUB_PAGES || item.kind !== "example" || !isEarlierVersion(result.analysis_version)) return;
 
-    void loadExampleFlightReleases(result.session.filename, result.artifacts.original, result.processing_mode ?? "normal", AbortSignal.timeout(25000))
-      .then((releases) => {
-        if (!releases) return;
-        const upgraded = updateBrowserAnalysisSession(result.session.id, (current) => {
-          if (!needsFlightMeasurement(current.analysis_version)) return current;
-          const shots = current.shots.map((shot) => {
-            const flight = releases.find((release) => release.shooterTrackId === shot.evidence.pose_track_id
-              && Math.abs(release.releaseTime - shot.release_time) <= 0.18);
-            if (!flight) return shot;
-            const assessment = shot.outcome === "review" && !shot.evidence.correction?.fields.includes("outcome")
-              ? flight.outcome : undefined;
-            return {
-              ...shot,
-              ...(assessment && {
-                outcome: assessment.outcome,
-                confidence_label: assessment.outcome === "review" ? "review" as const
-                  : shot.confidence >= 0.84 ? "high" as const : "medium" as const,
-              }),
-              evidence: {
-                ...shot.evidence,
-                browser_flight_fit: flight.fit ?? shot.evidence.browser_flight_fit,
-                entry_angle_estimate: flight.entryAngle
-                  ? { ...flight.entryAngle, release_frame: shot.release_frame } : shot.evidence.entry_angle_estimate,
-                browser_release_arm: flight.releaseArm,
-                rim_track_confidence: flight.fit?.rim_confidence ?? shot.evidence.rim_track_confidence,
-                ...(assessment && {
-                  outcome_assessment: assessment,
-                  outcome_basis: assessment.basis,
-                  crossing_frame: assessment.crossing_frame,
-                }),
-              },
-            };
-          });
-          return refreshBrowserShotReview({ ...current, shots, analysis_version: BROWSER_ANALYSIS_VERSION });
-        });
+    void analyzeVideoInBrowser(result.artifacts.original, result.session.filename, result.processing_mode ?? "normal",
+      result.shot_mode ?? "free_throw", AbortSignal.timeout(60000), () => undefined)
+      .then((fresh) => {
+        const upgraded = updateBrowserAnalysisSession(result.session.id, (current) =>
+          isEarlierVersion(current.analysis_version) ? upgradeBrowserReview(current, fresh) : current);
         handleSessionChange(upgraded);
       })
-      .catch(() => { /* Keep the saved review and retry the measurement load on the next open. */ });
+      .catch(() => { /* Keep the saved review and try again the next time it opens. */ });
   }
 
   function openAnalysis(result: AnalysisSession) {
@@ -571,12 +541,12 @@ export function ArcShotEvaluatorApp() {
       {tab === "overview" ? (
         <section className="overview-strip" aria-label="Session summary">
           <Summary label="Attempts" value={String(session.summary.attempts)} />
-          <Summary label="Makes" value={String(session.summary.makes)} tone="make" />
+          <Summary label="Actual makes / misses" value={`${session.summary.makes} / ${session.summary.misses}`} />
           <Summary label={isJumpShot ? "Observed FG%" : "Observed FT%"} value={(isJumpShot ? session.summary.fg_pct : (session.summary.observed_ft_pct ?? session.summary.fg_pct)) === null ? "—" : `${(isJumpShot ? session.summary.fg_pct : (session.summary.observed_ft_pct ?? session.summary.fg_pct))?.toFixed(0)}%`} />
           <Summary label={isJumpShot ? "Three-point%" : "Future FT%"} value={isJumpShot ? (session.summary.observed_three_pct == null ? "—" : `${session.summary.observed_three_pct.toFixed(0)}%`) : (session.summary.predicted_ft_pct == null ? "Unavailable" : `${session.summary.predicted_ft_pct.toFixed(0)}%`)} />
           <Summary label="Best streak" value={String(session.summary.best_streak)} />
           {session.summary.predicted_makes || session.summary.predicted_misses ? (
-            <Summary label="Likely makes / misses" value={`${session.summary.predicted_makes ?? 0} / ${session.summary.predicted_misses ?? 0}`} />
+            <Summary label="Predicted makes / misses" value={`${session.summary.predicted_makes ?? 0} / ${session.summary.predicted_misses ?? 0}`} />
           ) : (
             <Summary label="Observation confidence" value={`${session.summary.average_confidence.toFixed(0)}%`} />
           )}
@@ -637,6 +607,6 @@ function TabButton({ active, onClick, icon, label }: { active: boolean; onClick:
   return <button type="button" className={active ? "is-active" : ""} onClick={onClick}>{icon}{label}</button>;
 }
 
-function Summary({ label, value, tone }: { label: string; value: string; tone?: "make" }) {
-  return <div><span>{label}</span><strong className={tone ? `text-${tone}` : ""}>{value}</strong></div>;
+function Summary({ label, value }: { label: string; value: string }) {
+  return <div><span>{label}</span><strong>{value}</strong></div>;
 }

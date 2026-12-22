@@ -1,8 +1,13 @@
 """Generate player pose tracks and ball observations for the GitHub Pages analyzer.
 
 The browser compares player poses with the ball’s flight to identify the
-shooter before estimating motion timing and drawing joint angles.
+shooter before estimating motion timing and drawing joint angles. A second,
+closely spaced pass follows the ball and hoop with the same ONNX detector the
+browser uses for uploads, so examples and uploads read the rim the same way.
 The downloaded app continues to run its full local model pipeline.
+
+Pass --rim-only to refresh the ball and hoop pass and camera cuts without
+running the pose models again. It needs onnxruntime but not Ultralytics.
 """
 
 from __future__ import annotations
@@ -15,7 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import cv2
-from ultralytics import YOLO
+import numpy as np
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,7 +28,12 @@ EXAMPLES = ROOT / "examples"
 OUTPUT = EXAMPLES / "pose-data"
 MODEL_PATH = ROOT / "models" / "yolo11n-pose.pt"
 BALL_MODEL_PATH = ROOT / "models" / "ebard-yolov8n.pt"
+BROWSER_BALL_MODEL_PATH = ROOT / "frontend" / "public" / "analysis" / "models" / "ball-rim.onnx"
+BROWSER_INPUT_SIZE = 512
 SAMPLES_PER_SECOND = 12
+RIM_SAMPLES_PER_SECOND = 30
+# Cuts in the example clips measure 0.24 or more; arena camera flashes stay below 0.19.
+CAMERA_CUT_DIFFERENCE = 0.21
 MAX_PEOPLE_PER_FRAME = 20
 MAX_TRACK_GAP = 3
 
@@ -182,7 +192,93 @@ def ball_and_rim(result) -> tuple[list[list[float]], list[float] | None, float |
     return balls, rim, rim_width
 
 
-def generate(path: Path, model: YOLO, ball_model: YOLO) -> None:
+def detect_ball_and_hoop(session, frame: np.ndarray) -> tuple[list[list[float]], list[float] | None]:
+    """Run the browser detector on a letterboxed frame and return source coordinates."""
+    height, width = frame.shape[:2]
+    size = BROWSER_INPUT_SIZE
+    scale = min(size / width, size / height)
+    resized = (round(width * scale), round(height * scale))
+    left, top = (size - resized[0]) // 2, (size - resized[1]) // 2
+    canvas = np.full((size, size, 3), 114, np.uint8)
+    canvas[top:top + resized[1], left:left + resized[0]] = cv2.resize(frame, resized, interpolation=cv2.INTER_AREA)
+    tensor = (canvas[:, :, ::-1].transpose(2, 0, 1)[None] / 255).astype(np.float32)
+    values = session.run(None, {session.get_inputs()[0].name: tensor})[0][0]
+    ball_scores, hoop_scores = values[4], values[5]
+
+    def box(index: int) -> tuple[float, float, float, float]:
+        x, y, box_width, box_height = map(float, values[:4, index])
+        return (x - left) / scale, (y - top) / scale, box_width / scale, box_height / scale
+
+    balls: list[list[float]] = []
+    candidates = np.where((ball_scores >= 0.12) & (ball_scores > hoop_scores))[0]
+    for index in candidates[np.argsort(-ball_scores[candidates])]:
+        x, y, ball_width, _ = box(index)
+        if all(math.hypot(x - other[0], y - other[1]) > ball_width * 0.6 for other in balls):
+            balls.append([round(x, 1), round(y, 1), round(float(ball_scores[index]), 3), round(ball_width, 1)])
+        if len(balls) == 4:
+            break
+    hoop = None
+    index = int(hoop_scores.argmax())
+    if hoop_scores[index] >= 0.3 and hoop_scores[index] > ball_scores[index]:
+        x, y, hoop_width, hoop_height = box(index)
+        hoop = [round(x, 1), round(y, 1), round(float(hoop_scores[index]), 3), round(hoop_width, 1), round(hoop_height, 1)]
+    return balls, hoop
+
+
+def rim_pass(path: Path, session) -> tuple[list[dict], list[int]]:
+    """Follow the ball and hoop closely through the clip and note camera cuts."""
+    capture = cv2.VideoCapture(str(path))
+    if not capture.isOpened():
+        raise RuntimeError(f"Could not open {path}")
+    fps = float(capture.get(cv2.CAP_PROP_FPS) or 30.0)
+    stride = max(1, round(fps / RIM_SAMPLES_PER_SECOND))
+    rows: list[dict] = []
+    cuts: list[int] = []
+    previous = None
+    index = 0
+    while True:
+        ok, frame = capture.read()
+        if not ok:
+            break
+        small = cv2.resize(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), (96, 54), interpolation=cv2.INTER_AREA)
+        if previous is not None and float(cv2.absdiff(small, previous).mean()) / 255 >= CAMERA_CUT_DIFFERENCE:
+            cuts.append(index)
+        previous = small
+        if index % stride == 0:
+            balls, hoop = detect_ball_and_hoop(session, frame)
+            rows.append({"frame": index, "balls": balls, "rim": hoop})
+        index += 1
+    capture.release()
+    return rows, cuts
+
+
+def split_tracks_at_cuts(frames: list[dict], cuts: list[int]) -> list[dict]:
+    """A person cannot be followed through a camera cut, so start a new track after it."""
+    if not cuts:
+        return frames
+    start: dict[str, int] = {}
+    for row in frames:
+        start.setdefault(row["track_id"], sum(cut <= row["frame"] for cut in cuts))
+    result = []
+    for row in frames:
+        scene = sum(cut <= row["frame"] for cut in cuts)
+        track_id = row["track_id"]
+        result.append(row if scene == start[track_id] else {**row, "track_id": f"{track_id}-{scene}"})
+    return result
+
+
+def add_rim_pass(path: Path, payload: dict, session) -> dict:
+    rows, cuts = rim_pass(path, session)
+    return {**payload, "version": 5, "frames": split_tracks_at_cuts(payload["frames"], cuts), "cuts": cuts, "rim_frames": rows}
+
+
+def write_payload(path: Path, payload: dict) -> Path:
+    output = OUTPUT / f"{path.name}.json"
+    output.write_text(json.dumps(payload, separators=(",", ":")) + "\n")
+    return output
+
+
+def generate(path: Path, model, ball_model, rim_session) -> None:
     capture = cv2.VideoCapture(str(path))
     if not capture.isOpened():
         raise RuntimeError(f"Could not open {path}")
@@ -204,7 +300,7 @@ def generate(path: Path, model: YOLO, ball_model: YOLO) -> None:
         if frame_index % stride == 0:
             gray = cv2.resize(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), (96, 54))
             if previous_gray is not None:
-                scene_change = float(cv2.absdiff(gray, previous_gray).mean()) / 255.0 >= 0.4
+                scene_change = float(cv2.absdiff(gray, previous_gray).mean()) / 255.0 >= CAMERA_CUT_DIFFERENCE
                 if scene_change:
                     # Preserve the monotonically increasing ID counter so a
                     # track after a replay/camera cut cannot reuse an old ID.
@@ -221,12 +317,11 @@ def generate(path: Path, model: YOLO, ball_model: YOLO) -> None:
         if frame_index % 120 == 0:
             print(f"{path.name}: {frame_index}/{frame_count}", flush=True)
     capture.release()
-    output = OUTPUT / f"{path.name}.json"
     payload = {
-        "version": 4, "width": width, "height": height, "fps": fps, "stride": stride,
+        "width": width, "height": height, "fps": fps, "stride": stride,
         "frames": frames, "ball_frames": ball_frames,
     }
-    output.write_text(json.dumps(payload, separators=(",", ":")) + "\n")
+    output = write_payload(path, add_rim_pass(path, payload, rim_session))
     tracks = len({item["track_id"] for item in frames})
     print(f"wrote {output} ({len(frames)} person samples across {tracks} tracks)", flush=True)
 
@@ -234,9 +329,11 @@ def generate(path: Path, model: YOLO, ball_model: YOLO) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--clip", help="Generate only the named example clip")
+    parser.add_argument("--rim-only", action="store_true", help="Refresh the ball and hoop pass in existing pose data")
     args = parser.parse_args()
     OUTPUT.mkdir(parents=True, exist_ok=True)
-    for checkpoint in (MODEL_PATH, BALL_MODEL_PATH):
+    required = [BROWSER_BALL_MODEL_PATH] if args.rim_only else [MODEL_PATH, BALL_MODEL_PATH, BROWSER_BALL_MODEL_PATH]
+    for checkpoint in required:
         if not checkpoint.exists():
             print(f"Model is missing: {checkpoint}", file=sys.stderr)
             return 1
@@ -249,10 +346,25 @@ def main() -> int:
     if not paths:
         print("No example clips found", file=sys.stderr)
         return 1
+    try:
+        import onnxruntime
+    except ImportError:
+        print("Install onnxruntime to generate example data: python -m pip install onnxruntime", file=sys.stderr)
+        return 1
+    rim_session = onnxruntime.InferenceSession(str(BROWSER_BALL_MODEL_PATH))
+    if args.rim_only:
+        for path in paths:
+            existing = OUTPUT / f"{path.name}.json"
+            payload = add_rim_pass(path, json.loads(existing.read_text()), rim_session)
+            write_payload(path, payload)
+            print(f"refreshed {existing} ({len(payload['rim_frames'])} hoop samples, cuts at {payload['cuts']})", flush=True)
+        return 0
+    from ultralytics import YOLO
+
     model = YOLO(str(MODEL_PATH))
     ball_model = YOLO(str(BALL_MODEL_PATH))
     for path in paths:
-        generate(path, model, ball_model)
+        generate(path, model, ball_model, rim_session)
     return 0
 
 

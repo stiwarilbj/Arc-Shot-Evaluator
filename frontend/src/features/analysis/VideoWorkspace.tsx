@@ -10,7 +10,7 @@ import {
   VolumeX,
 } from "lucide-react";
 import type { AnalysisSession, ShotAnalysis, VideoMode } from "../../domain/analysisTypes";
-import { browserPoseAtTime } from "../../domain/browserPose";
+import { browserPoseAtTime, browserPoseBetween } from "../../domain/browserPose";
 import { ArcSelect } from "../../components/ArcSelect";
 
 interface VideoWorkspaceProps {
@@ -231,7 +231,7 @@ export function VideoWorkspace({ session, shot, mode, onMode, seekRequest = null
       const offsetX = (displayWidth - overlay.width * scale) / 2;
       const offsetY = (displayHeight - overlay.height * scale) / 2;
       context.setTransform(pixelRatio * scale, 0, 0, pixelRatio * scale, pixelRatio * offsetX, pixelRatio * offsetY);
-      const frame = browserPoseAtTime(overlay, video.currentTime, poseTrackId);
+      const frame = browserPoseBetween(overlay, video.currentTime, poseTrackId);
       const unavailable = frame === undefined;
       if (unavailable !== lastUnavailable) {
         lastUnavailable = unavailable;

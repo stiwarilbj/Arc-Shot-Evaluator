@@ -1,4 +1,4 @@
-from scripts.generate_pose_overlays import PoseCandidate, PoseTracker
+from scripts.generate_pose_overlays import PoseCandidate, PoseTracker, split_tracks_at_cuts
 
 
 def candidate(x: float) -> PoseCandidate:
@@ -27,3 +27,15 @@ def test_pose_tracker_starts_a_new_id_after_a_long_gap() -> None:
     after_gap = tracker.update(25, 5, [candidate(105.0)])[0]
 
     assert after_gap["track_id"] != first["track_id"]
+
+
+def test_tracks_split_at_camera_cuts() -> None:
+    rows = [{"frame": frame, "track_id": track} for frame in (0, 5, 10, 15) for track in ("p001", "p002")]
+    rows = [row for row in rows if row["track_id"] == "p001" or row["frame"] >= 10]
+
+    assert split_tracks_at_cuts(rows, []) == rows
+    split = split_tracks_at_cuts(rows, [10])
+
+    # The first player was followed through the cut. The second one only appears after it.
+    assert [row["track_id"] for row in split if row["frame"] < 10] == ["p001", "p001"]
+    assert {row["track_id"] for row in split if row["frame"] >= 10} == {"p001-1", "p002"}

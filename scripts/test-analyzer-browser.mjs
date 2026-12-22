@@ -106,7 +106,7 @@ async function waitForRequest(delayed) {
 async function sampleInfo(card) {
   const source = await card.locator("video").evaluate((video) => video.src);
   const filename = decodeURIComponent(new URL(source).pathname.split("/").at(-1));
-  const pose = new URL(`pose-data/${encodeURIComponent(filename)}.json?v=4`, source).href;
+  const pose = new URL(`pose-data/${encodeURIComponent(filename)}.json?v=5`, source).href;
   return { source, filename, pose };
 }
 
@@ -568,7 +568,7 @@ async function checkShotReview(width) {
     const note = page.getByRole("textbox", { name: "Shot notes" });
     await expect(page.getByText("Notes can only be kept while this result is open")).toBeVisible();
     await note.fill("Keep the follow-through");
-    await outcomes.getByRole("button", { name: "MAKE", exact: true }).click();
+    await outcomes.getByRole("button", { name: "Made it", exact: true }).click();
     await expect(observed).toHaveText("100%");
     expect((await readExport())[0].outcome).toBe("make");
     const downloadEvent = page.waitForEvent("download");
@@ -619,9 +619,9 @@ async function checkShotReview(width) {
     await page.getByRole("button", { name: "Next shot" }).click();
     await expect(note).toHaveValue("");
     await overview.click();
-    await outcomes.getByRole("button", { name: "REVIEW", exact: true }).click();
+    await outcomes.getByRole("button", { name: "Not sure", exact: true }).click();
     await expect(observed).toHaveText("100%");
-    await outcomes.getByRole("button", { name: "MISS", exact: true }).click();
+    await outcomes.getByRole("button", { name: "Missed", exact: true }).click();
     await expect(observed).toHaveText("50%");
     const edited = await readExport();
     await page.getByRole("button", { name: "Previous shot" }).click();
@@ -665,7 +665,7 @@ async function checkHostedShotStatistics() {
     await assertMeasurements();
     await expect(metric("Future FT%")).toHaveText("Unavailable");
     const outcomes = page.getByRole("group", { name: "Correct shot outcome" });
-    await outcomes.getByRole("button", { name: "MAKE", exact: true }).click();
+    await outcomes.getByRole("button", { name: "Made it", exact: true }).click();
     await expect(metric("Future FT%")).toHaveText("Unavailable");
     const note = page.getByRole("textbox", { name: "Shot notes" });
     await note.fill("Review the release and follow-through");
@@ -692,11 +692,11 @@ async function checkHostedShotStatistics() {
     const restored = await readResult();
     expect(restored.session.id).toBe(original.session.id);
     expect(restored.shots[0]).toMatchObject({ outcome: "make", release_frame: original.shots[0].release_frame });
-    expect(restored.analysis_version).toBe("browser-motion-5");
+    expect(restored.analysis_version).toBe("browser-motion-8");
     expect(restored.summary.observed_ft_pct).toBe(100);
     expect(restored.summary.predicted_ft_pct).toBeNull();
 
-    await outcomes.getByRole("button", { name: "MISS", exact: true }).click();
+    await outcomes.getByRole("button", { name: "Missed", exact: true }).click();
     await expect(metric("Future FT%")).toHaveText("Unavailable");
     const href = await page.getByRole("link", { name: "Shot data JSON" }).getAttribute("href");
     const [exported] = await page.evaluate(async (url) => (await fetch(url)).json(), href);
@@ -708,7 +708,7 @@ async function checkHostedShotStatistics() {
     expect(exported.evidence.metric_uncertainty.entry_angle_deg).toBeGreaterThan(0);
     expect(exported.evidence.browser_flight_fit.verified_measurement.rim_samples).toBeGreaterThanOrEqual(5);
     expect(exported.evidence.predicted_ft_pct).toBeUndefined();
-    await outcomes.getByRole("button", { name: "REVIEW", exact: true }).click();
+    await outcomes.getByRole("button", { name: "Not sure", exact: true }).click();
     await expect(metric("Future FT%")).toHaveText("Unavailable");
     await page.getByRole("button", { name: "Analyze another" }).click();
     await page.locator(".example-card").filter({ hasText: "Example 02" }).click();
@@ -1229,7 +1229,7 @@ async function checkCorrectionDetails() {
     await courtPoints.fill(courtDraft);
     await shooter.fill("reviewed-player");
     await releaseInput.fill(String(release));
-    await page.getByRole("group", { name: "Correct shot outcome" }).getByRole("button", { name: "MISS", exact: true }).tap();
+    await page.getByRole("group", { name: "Correct shot outcome" }).getByRole("button", { name: "Missed", exact: true }).tap();
     const outcomeOnly = await readExport();
     expect(outcomeOnly.outcome).toBe("miss");
     expect(outcomeOnly.evidence.shooter_id).toBe("model-player");
@@ -1373,7 +1373,7 @@ async function checkJumpShotClassification() {
     await expect(classification).toHaveText("Pump fake (exclude)");
     await expect(warning).toBeVisible();
     await page.getByRole("button", { name: "Next shot" }).tap();
-    await page.getByRole("group", { name: "Correct shot outcome" }).getByRole("button", { name: "MISS", exact: true }).tap();
+    await page.getByRole("group", { name: "Correct shot outcome" }).getByRole("button", { name: "Missed", exact: true }).tap();
     await overview.tap();
     await expect(summary("Observed FG%")).toHaveText("0%");
     await expect(summary("Three-point%")).toHaveText("0%");

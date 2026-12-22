@@ -14,7 +14,7 @@ arc-shot-evaluator/
 │   ├── src/app/      Top-level screen composition and application state
 │   ├── src/features/ Components grouped by analysis, queue, and upload workflow
 │   ├── src/domain/   TypeScript versions of the analysis data models
-│   ├── src/services/ Browser calls to the local API
+│   ├── src/services/ Calls to the local API, and in-browser video analysis
 │   ├── src/layout/   App-wide layout components
 │   └── src/styles/   The ARCade Hoops visual system and responsive rules
 ├── tests/            Behavior tests for API, tracking, media, and coaching
@@ -34,6 +34,17 @@ arc-shot-evaluator/
 4. `backend/coaching/retriever.py` matches reliable shot measurements to the local shooting guide.
 5. The finished session is saved in `sessions/` with versioned evidence, uncertainty, and a withheld prediction status. Corrections are stored separately in `corrections.json`.
 6. `frontend/src/app/ArcShotEvaluatorApp.tsx` composes the video workspace, queue, Coach Notes, and shot data.
+
+### On GitHub Pages
+
+The website has no backend. The same review screens run on an analysis made in the browser:
+
+1. `frontend/src/services/browserAnalysis.ts` runs each queued clip and builds the shots. Supplied examples load prepared tracks from `examples/pose-data/`. Uploads go through `shotScan.ts`.
+2. `shotScan.ts` searches the video for a ball near a hoop, reads closely spaced frames around each arrival, and follows the players around the release. In Deep it also reads the shooter in close-up. `videoFrames.ts` decodes frames in order with WebCodecs and falls back to seeking a video element. `visionPool.ts` shares the ONNX work between background workers.
+3. `frontend/src/domain/browserRimWatch.ts` fits the arc into the hoop for the predicted result, then reads the ball and net for the actual one. `browserShooter.ts` and `browserShotFlight.ts` match the ball to the player who released it, and `browserShots.ts` pairs the two.
+4. `frontend/src/domain/shotReview.ts` keeps the predicted and actual results apart, applies corrections, and updates totals.
+
+`scripts/generate_pose_overlays.py` prepares the example tracks. Its `--rim-only` option refreshes the ball, hoop, and camera-cut data without running the pose models again. It needs `onnxruntime` and OpenCV.
 
 The Playbook workspace remains mounted beside the analyzer so switching destinations preserves an in-progress diagram and analysis queue. Its SVG editor uses normalized 0–100 court coordinates, while `backend/api/playbooks.py` validates and atomically persists versioned documents under `playbooks/`.
 
