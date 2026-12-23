@@ -8,6 +8,24 @@ const EXCLUDED_JUMP_SHOT_TYPES = new Set(["layup", "dunk", "pass", "pump_fake"])
 export const PREDICTED_LABELS: Record<ShotOutcome, string> = { make: "Will go in", miss: "Will miss", review: "No prediction" };
 export const ACTUAL_LABELS: Record<ShotOutcome, string> = { make: "Made it", miss: "Missed", review: "Can’t tell" };
 
+export const OUTCOME_SET_IN_REVIEW = "Outcome set during local review";
+export const ADDED_IN_REVIEW_FLAG = "Added in browser review";
+
+/**
+ * Everything the reviewer has set on a shot. Earlier saves listed only the
+ * latest edit, but each one also left its own mark.
+ */
+export function correctedFields({ evidence, flags }: ShotAnalysis) {
+  const fields = new Set(evidence.correction?.fields);
+  if (flags?.includes(ADDED_IN_REVIEW_FLAG)) fields.add("outcome").add("release_frame");
+  if (evidence.outcome_basis === OUTCOME_SET_IN_REVIEW) fields.add("outcome");
+  if (evidence.correction && evidence.motion_events?.timing_source === "manual_review") fields.add("release_frame");
+  if (evidence.correction && evidence.shooter_id && evidence.pose_track_id && evidence.shooter_id !== evidence.pose_track_id) {
+    fields.add("shooter_id");
+  }
+  return fields;
+}
+
 interface ShotCall {
   outcome: ShotOutcome;
   basis: string;
@@ -15,9 +33,9 @@ interface ShotCall {
 
 /** What the flight pointed to, kept apart from what really happened at the rim. */
 export function shotCalls(shot: ShotAnalysis): { predicted: ShotCall; actual: ShotCall } {
-  const { shot_prediction: prediction, outcome_assessment: assessment, outcome_basis: basis, correction } = shot.evidence;
+  const { shot_prediction: prediction, outcome_assessment: assessment, outcome_basis: basis } = shot.evidence;
   const none: ShotCall = { outcome: "review", basis: "This review has no flight prediction." };
-  if (correction?.fields.includes("outcome")) {
+  if (correctedFields(shot).has("outcome")) {
     return { predicted: prediction ?? none, actual: { outcome: shot.outcome, basis: "You set this result." } };
   }
   // Earlier versions stored a guess from the flight as the result itself.
@@ -270,24 +288,24 @@ export function upgradeBrowserReview(saved: AnalysisSession, fresh: AnalysisSess
     if (correction) {
       kept.add(correction);
       ids.add(correction.id);
-      const fields = correction.evidence.correction?.fields ?? ["outcome", "release_frame"];
+      const fields = correctedFields(correction);
       const { evidence } = correction;
       const keep = <K extends keyof ShotAnalysis["evidence"]>(key: K) =>
-        fields.includes(key) ? { [key]: evidence[key] } : {};
+        fields.has(key) ? { [key]: evidence[key] } : {};
       return {
         ...shot,
         id: correction.id,
-        ...(fields.includes("outcome") ? { outcome: correction.outcome, confidence_label: correction.confidence_label } : {}),
-        ...(fields.includes("release_frame") ? {
+        ...(fields.has("outcome") ? { outcome: correction.outcome, confidence_label: correction.confidence_label } : {}),
+        ...(fields.has("release_frame") ? {
           release_frame: correction.release_frame, release_time: correction.release_time, end_frame: correction.end_frame,
         } : {}),
         evidence: {
           ...shot.evidence,
-          ...(fields.includes("outcome") ? { outcome_basis: evidence.outcome_basis, outcome_assessment: undefined } : {}),
+          ...(fields.has("outcome") ? { outcome_basis: evidence.outcome_basis, outcome_assessment: undefined } : {}),
           ...keep("shooter_id"), ...keep("shooting_hand"), ...keep("shot_type"), ...keep("defender_ids"),
           ...keep("team_assignments"), ...keep("player_height_m"),
-          ...(fields.includes("shot_type") ? { statistics_eligibility: evidence.statistics_eligibility } : {}),
-          correction: evidence.correction,
+          ...(fields.has("shot_type") ? { statistics_eligibility: evidence.statistics_eligibility } : {}),
+          correction: { ...evidence.correction, source: "local_user" as const, fields: [...fields] },
         },
       };
     }

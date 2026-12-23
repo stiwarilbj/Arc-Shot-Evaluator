@@ -222,4 +222,27 @@ assert.deepEqual(upgraded.shots.find(({ id }) => id === 4).evidence.shot_predict
 const replaced = upgradeBrowserReview(session([staleOutcome]), fresh);
 assert.equal(replaced.shots[0].outcome, "miss", "An old automatic result gives way to the new one");
 
+// Older saves listed only the latest edit, so earlier ones are recognized by what they left behind.
+const edited = (fields, changes = {}, evidence = {}) => ({ ...rimmedOut, ...changes,
+  evidence: { ...rimmedOut.evidence, pose_track_id: "p001", shooter_id: "p001", ...evidence, correction: { source: "local_user", fields } } });
+const setOutcome = { outcome_basis: "Outcome set during local review", outcome_assessment: undefined };
+const setRelease = { release_frame: 230, release_time: 230 / 60 };
+const timedByHand = { motion_events: { release_frame: 230, release_time: 230 / 60, timing_source: "manual_review" } };
+const upgrade = (shot) => upgradeBrowserReview(session([shot]), fresh).shots.find(({ id }) => id === shot.id);
+const outcomeFirst = edited(["release_frame", "shooter_id"], { outcome: "make", ...setRelease }, { ...setOutcome, ...timedByHand });
+const timingFirst = edited(["outcome"], { outcome: "make", ...setRelease }, { ...setOutcome, ...timedByHand, shooter_id: "Alex" });
+for (const [name, shot] of Object.entries({ outcomeFirst, timingFirst })) {
+  const result = upgrade(shot);
+  assert.deepEqual([result.outcome, result.release_frame], ["make", 230], `${name}: both edits survive an upgrade`);
+  assert.equal(shotCalls(shot).actual.basis, "You set this result.");
+  assert.deepEqual([...result.evidence.correction.fields].sort(), ["outcome", "release_frame", "shooter_id"]);
+  assert.deepEqual(upgrade(result).outcome, "make", `${name}: and the next one`);
+}
+assert.equal(upgrade(timingFirst).evidence.shooter_id, "Alex");
+const timingOnly = upgrade(edited(["release_frame"], { outcome: "make", ...setRelease }, timedByHand));
+assert.deepEqual([timingOnly.outcome, timingOnly.release_frame], ["miss", 230], "A result nobody corrected still updates");
+const addedThenTimed = upgrade({ ...manual, release_time: 230 / 60, release_frame: 230,
+  evidence: { outcome_basis: "Added manually in browser review", correction: { source: "local_user", fields: ["release_frame"] } } });
+assert.deepEqual([addedThenTimed.outcome, addedThenTimed.release_frame], ["make", 230], "An attempt added by hand keeps its result");
+
 console.log("Predicted and actual results, shooters, and releases match all 13 supplied clips. Drawn makes, rim-outs, hidden balls, and saved reviews passed");
