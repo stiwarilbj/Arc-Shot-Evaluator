@@ -107,6 +107,16 @@ async function checkReview() {
     await expect(area(page, "Actual")).toContainText("You set this result.");
     await expect(answer(page, "Predicted")).toHaveText(IN);
     await expect(summary("Actual makes / misses")).toHaveText("1 / 0");
+
+    // A later timing correction keeps the result that was already set.
+    const releaseFrame = page.getByRole("spinbutton", { name: "Release frame" });
+    const correctedFrame = Number(await releaseFrame.inputValue()) + 4;
+    await releaseFrame.fill(String(correctedFrame));
+    await page.getByRole("button", { name: "Save timing / shooter correction" }).click();
+    await expect.poll(async () => (await savedResult(page)).shots[0].release_frame).toBe(correctedFrame);
+    await expect(answer(page, "Actual")).toHaveText("Made it");
+    await expect(area(page, "Actual")).toContainText("You set this result.");
+    expect((await savedResult(page)).shots[0].evidence.correction.fields).toEqual(expect.arrayContaining(["outcome", "release_frame"]));
     const download = page.waitForEvent("download");
     await page.getByRole("link", { name: "Shot data JSON" }).click();
     const [exported] = JSON.parse(await readFile(await (await download).path(), "utf8"));
@@ -127,7 +137,9 @@ async function checkReview() {
       shot.outcome = "make";
       delete shot.evidence.shot_prediction;
       shot.evidence.outcome_assessment = { outcome: "make", source: "predicted", basis: "Heading for the hoop", crossing_frame: 270 };
-      if (!corrected) delete shot.evidence.correction;
+      // Earlier versions listed only the latest edit.
+      if (corrected) shot.evidence.correction.fields = ["release_frame", "shooter_id"];
+      else delete shot.evidence.correction;
       localStorage.setItem(key, JSON.stringify(queue));
     }, [queueKey, corrected]);
     for (const [corrected, actual] of [[true, "Made it"], [false, "Missed"]]) {
@@ -137,6 +149,8 @@ async function checkReview() {
       await expect.poll(async () => (await savedResult(page)).analysis_version, { timeout: 30_000 }).not.toBe("browser-motion-6");
       await expect(answer(page, "Predicted")).toHaveText(IN);
       await expect(answer(page, "Actual")).toHaveText(actual);
+      const { release_frame: frame } = (await savedResult(page)).shots[0];
+      expect(frame === correctedFrame).toBe(corrected);
     }
   } finally {
     await page.close();
