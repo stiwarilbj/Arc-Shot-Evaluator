@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import {
   Activity,
   Angle,
@@ -16,6 +16,7 @@ import {
 import type { AnalysisSession, ShotAnalysis, ShotOutcome, WorkspaceTab } from "../../domain/analysisTypes";
 import { ACTUAL_LABELS, PREDICTED_LABELS, shotCalls } from "../../domain/shotReview";
 import { addManualShot, correctSavedShot } from "../../services/analysisApi";
+import { IS_GITHUB_PAGES } from "../../runtime";
 
 interface ShotDataPanelProps {
   session: AnalysisSession;
@@ -57,16 +58,56 @@ function comparison(predicted: ShotOutcome, actual: ShotOutcome) {
 export function ShotDataPanel({ session, shot, tab, onSessionChange }: ShotDataPanelProps) {
   const storageKey = shot ? `arc-note-v1:${session.session.id}:${shot.id}` : "";
   const [note, setNote] = useState("");
+  /** Notes the browser wouldn't store, kept until this review closes. */
+  const unsavedNotes = useRef(new Map<string, string>());
+  const [noteUnsaved, setNoteUnsaved] = useState(false);
+  const [addingAttempt, setAddingAttempt] = useState(false);
+  const lastAttemptFrame = useRef<number | null>(null);
   const [correctionError, setCorrectionError] = useState<string | null>(null);
   const [releaseFrameDraft, setReleaseFrameDraft] = useState(shot?.release_frame ?? 0);
   const [shooterDraft, setShooterDraft] = useState("");
 
   useEffect(() => {
-    setNote(storageKey ? window.localStorage.getItem(storageKey) ?? "" : "");
+    let saved = unsavedNotes.current.get(storageKey) ?? null;
+    let unsaved = saved !== null;
+    try {
+      if (storageKey) saved ??= window.localStorage.getItem(storageKey);
+    } catch {
+      unsaved = true;
+    }
+    setNote(saved ?? "");
+    setNoteUnsaved(unsaved);
+  }, [storageKey]);
+
+  useEffect(() => {
     setCorrectionError(null);
     setReleaseFrameDraft(shot?.release_frame ?? 0);
     setShooterDraft(shot?.evidence.shooter_id ?? "");
   }, [shot?.evidence.shooter_id, shot?.release_frame, storageKey]);
+
+  function editNote(next: string) {
+    setNote(next);
+    try {
+      window.localStorage.setItem(storageKey, next);
+      unsavedNotes.current.delete(storageKey);
+      setNoteUnsaved(false);
+    } catch {
+      unsavedNotes.current.set(storageKey, next);
+      setNoteUnsaved(true);
+    }
+  }
+
+  function addMissedAttempt(event: MouseEvent) {
+    // A double-click adds one attempt, even when the first click has already been answered.
+    if (addingAttempt || (event.detail > 1 && lastAttemptFrame.current === releaseFrameDraft)) return;
+    lastAttemptFrame.current = releaseFrameDraft;
+    setCorrectionError(null);
+    setAddingAttempt(true);
+    void addManualShot(session.session.id, { outcome: "miss", release_frame: releaseFrameDraft })
+      .then((updated) => onSessionChange?.(updated))
+      .catch((caught: unknown) => setCorrectionError(caught instanceof Error ? caught.message : "Could not add attempt"))
+      .finally(() => setAddingAttempt(false));
+  }
 
   if (!shot) {
     return (
@@ -95,16 +136,7 @@ export function ShotDataPanel({ session, shot, tab, onSessionChange }: ShotDataP
               onChange={(event) => setReleaseFrameDraft(parseFrame(event.currentTarget.value))}
             />
           </label>
-          <button
-            className="correction-save"
-            type="button"
-            onClick={() => {
-              setCorrectionError(null);
-              void addManualShot(session.session.id, { outcome: "miss", release_frame: releaseFrameDraft })
-                .then((updated) => onSessionChange?.(updated))
-                .catch((caught: unknown) => setCorrectionError(caught instanceof Error ? caught.message : "Could not add attempt"));
-            }}
-          >
+          <button className="correction-save" type="button" aria-disabled={addingAttempt} onClick={addMissedAttempt}>
             Add missed attempt
           </button>
           {correctionError ? <p className="error-message" role="alert">{correctionError}</p> : null}
@@ -119,12 +151,14 @@ export function ShotDataPanel({ session, shot, tab, onSessionChange }: ShotDataP
     <>
       <section className="shot-data-panel" aria-label={`Shot ${shot.id} evidence`}>
         <header className="outcome-panel">
-          <h2>Shot {String(shot.id).padStart(2, "0")}</h2>
+          <div className="outcome-heading">
+            <h2>Shot {String(shot.id).padStart(2, "0")}</h2>
+            {verdict ? <p>{verdict}</p> : null}
+          </div>
           <div className="outcome-areas">
             <OutcomeArea title="Predicted" hint="From the ball’s flight" outcome={predicted.outcome} label={PREDICTED_LABELS[predicted.outcome]} basis={predicted.basis} />
             <OutcomeArea title="Actual" hint="What really happened" outcome={actual.outcome} label={ACTUAL_LABELS[actual.outcome]} basis={actual.basis} />
           </div>
-          {verdict ? <p className="outcome-comparison">{verdict}</p> : null}
         </header>
 
         {tab === "tracking" ? (
@@ -259,7 +293,8 @@ export function ShotDataPanel({ session, shot, tab, onSessionChange }: ShotDataP
             setCorrectionError(null);
             void correctSavedShot(session.session.id, shot.id, {
               release_frame: releaseFrameDraft,
-              ...(shooterDraft.trim() ? { shooter_id: shooterDraft.trim() } : {}),
+              // Sent even when empty, so a saved label can be removed.
+              shooter_id: shooterDraft.trim() || null,
             })
               .then((updated) => onSessionChange?.(updated))
               .catch((caught: unknown) => setCorrectionError(caught instanceof Error ? caught.message : "Could not save correction"));
@@ -267,16 +302,7 @@ export function ShotDataPanel({ session, shot, tab, onSessionChange }: ShotDataP
         >
           Save timing / shooter correction
         </button>
-        <button
-          className="correction-save"
-          type="button"
-          onClick={() => {
-            setCorrectionError(null);
-            void addManualShot(session.session.id, { outcome: "miss", release_frame: releaseFrameDraft })
-              .then((updated) => onSessionChange?.(updated))
-              .catch((caught: unknown) => setCorrectionError(caught instanceof Error ? caught.message : "Could not add attempt"));
-          }}
-        >
+        <button className="correction-save" type="button" aria-disabled={addingAttempt} onClick={addMissedAttempt}>
           Add missed attempt at this frame
         </button>
         {shot.evidence.correction ? <p className="basis-note">Locally corrected · model evidence remains in the export</p> : null}
@@ -290,18 +316,15 @@ export function ShotDataPanel({ session, shot, tab, onSessionChange }: ShotDataP
             aria-label="Shot notes"
             placeholder="Add a note…"
             value={note}
-            onChange={(event) => {
-              const next = event.currentTarget.value;
-              setNote(next);
-              window.localStorage.setItem(storageKey, next);
-            }}
+            onChange={(event) => editNote(event.currentTarget.value)}
           />
+          {noteUnsaved ? <p className="basis-note" role="status">Your browser isn’t saving notes. They’ll be lost when you leave this review.</p> : null}
         </section>
         <section className="rail-panel export-panel">
           <h3>Export</h3>
           {session.artifacts.source_original ? <a href={session.artifacts.source_original} download><Download size={16} />Source original</a> : null}
           {session.artifacts.annotated !== session.artifacts.original ? <a href={session.artifacts.annotated} download><Download size={16} />Annotated MP4</a> : null}
-          <a href={session.artifacts.shots_jsonl} download><Code2 size={16} />Shot data JSON</a>
+          <a href={session.artifacts.shots_jsonl} download={IS_GITHUB_PAGES ? "shot-data.json" : true}><Code2 size={16} />Shot data JSON</a>
         </section>
       </div>
     </>

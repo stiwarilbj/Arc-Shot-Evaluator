@@ -12,10 +12,6 @@
  * app instead, serve a build made without VITE_DEPLOY_TARGET and set
  * ARC_ANALYZER_NATIVE_URL. Its local API is stubbed. Set ARC_CHROMIUM_PATH to use
  * a specific Chromium.
- *
- * A check wrapped in knownBug describes what the page should do but doesn't yet.
- * It's listed at the end of the run, and fails once the bug is fixed so the
- * wrapper can go.
  */
 import { createRequire } from "node:module";
 import { setTimeout as wait } from "node:timers/promises";
@@ -34,18 +30,6 @@ const occupiedFrame = "An attempt already uses this frame · Review that shot or
 /** Analysis time depends on the machine, so waits for a finished example are long. */
 const ANALYZED = { timeout: 60_000 };
 const errors = [];
-const knownBugs = new Set();
-
-async function knownBug(title, check) {
-  try {
-    await check();
-  } catch (error) {
-    if (!error.matcherResult) throw error;
-    knownBugs.add(title);
-    return;
-  }
-  throw new Error(`This works now, so make it an ordinary check: ${title}`);
-}
 
 const isTouch = (width) => width < 620;
 const activate = (page, control) => isTouch(page.viewportSize().width) ? control.tap() : control.click();
@@ -281,9 +265,10 @@ async function checkUploads() {
   try {
     await drag("dragEnter", edge);
     await expect(button).toHaveClass(/is-dragging/);
+    // Passing over the label is still inside the box.
     await drag("dragOver", center);
-    await knownBug("The upload box loses its highlight once a dragged file passes over its label",
-      () => expect(button).toHaveClass(/is-dragging/, { timeout: 1000 }));
+    await wait(200);
+    await expect(button).toHaveClass(/is-dragging/);
     await drag("dragOver", { x: 1, y: 1 });
     await expect(button).not.toHaveClass(/is-dragging/);
     await drag("dragOver", center);
@@ -456,9 +441,10 @@ async function checkShotEditing(width) {
     await activate(page, addMiss);
     await expect(alert).toHaveText(occupiedFrame);
 
-    // An added miss counts, once.
+    // An added miss counts, once. A double-click adds one attempt and isn't an error.
     await frame.fill("0");
-    await activate(page, addMiss);
+    await (isTouch(width) ? addMiss.tap() : addMiss.dblclick());
+    await expect(alert).toHaveCount(0);
     await activate(page, overview);
     await expect(summary(page, "Observed FT%")).toHaveText("50%");
     const edited = await readExport(page);
@@ -533,11 +519,14 @@ async function checkShooterCorrection() {
     await expect(frame).toHaveValue(String(release));
     expect((await readExport(page))[0]).toEqual(corrected);
 
+    // Clearing the label removes it for good, and leaves the other corrections alone.
     await shooter.fill("");
     await save.tap();
+    await expect.poll(async () => (await readExport(page))[0].evidence.shooter_id).toBeNull();
     await reopen(page);
-    await knownBug("A saved shooter label can’t be removed: clearing it and saving brings it back after a reload",
-      () => expect(shooter).toHaveValue("", { timeout: 1000 }));
+    await expect(frame).toHaveValue(String(release));
+    await expect(shooter).toHaveValue("");
+    expect((await readExport(page))[0]).toMatchObject({ outcome: "miss", evidence: { shooter_id: null } });
   } finally {
     await page.close();
   }
@@ -548,27 +537,54 @@ async function checkExportName() {
   try {
     const download = page.waitForEvent("download");
     await page.getByRole("link", { name: "Shot data JSON" }).click();
-    const name = (await download).suggestedFilename();
-    await knownBug("Every shot data export downloads as download.json", () => expect(name).toBe("shot-data.json"));
+    expect((await download).suggestedFilename()).toBe("shot-data.json");
   } finally {
     await page.close();
   }
 }
 
-async function checkBlockedStorage() {
-  const message = "Site storage is blocked";
+/** Without site storage, or once it's full, a review still opens and keeps notes while it's open. */
+async function checkUnsavedNotes() {
   const page = await openPage({ before: () => {
     Object.defineProperty(window, "localStorage", { get() { throw new DOMException("Site storage is blocked", "SecurityError"); } });
   } });
+  const note = page.getByRole("textbox", { name: "Shot notes" });
+  const warning = page.getByText("Your browser isn’t saving notes. They’ll be lost when you leave this review.");
+  const step = (name) => page.getByRole("button", { name, exact: true }).click();
   try {
     await page.locator(".example-card").first().click();
-    await page.waitForFunction(() => document.querySelector(".notes-panel") || !document.querySelector("#root").childElementCount,
-      null, ANALYZED);
-    await knownBug("Opening a review leaves a blank page when the browser blocks site storage",
-      () => expect(page.getByRole("textbox", { name: "Shot notes" })).toBeVisible({ timeout: 1000 }));
-    for (let index = errors.indexOf(message); index >= 0; index = errors.indexOf(message)) errors.splice(index, 1);
+    await expect(note).toBeVisible(ANALYZED);
+    await expect(warning).toBeVisible();
+    await note.fill("Hold the finish");
+    await page.getByRole("spinbutton", { name: "Release frame" }).fill("0");
+    await page.getByRole("button", { name: "Add missed attempt at this frame" }).click();
+    await step("Next shot");
+    await expect(note).toHaveValue("");
+    await step("Previous shot");
+    await expect(note).toHaveValue("Hold the finish");
   } finally {
     await page.close();
+  }
+
+  const full = await openExample(1);
+  try {
+    const typed = full.getByRole("textbox", { name: "Shot notes" });
+    const unsaved = full.getByText("Your browser isn’t saving notes.");
+    await expect(unsaved).toHaveCount(0);
+    await full.evaluate(() => {
+      const { setItem } = Storage.prototype;
+      Storage.prototype.setItem = () => { throw new DOMException("Storage is full", "QuotaExceededError"); };
+      window.freeStorage = () => { Storage.prototype.setItem = setItem; };
+    });
+    await typed.fill("Too long to save");
+    await expect(unsaved).toBeVisible();
+    await full.evaluate(() => window.freeStorage());
+    await typed.fill("Saved again");
+    await expect(unsaved).toHaveCount(0);
+    await reopen(full);
+    await expect(typed).toHaveValue("Saved again");
+  } finally {
+    await full.close();
   }
 }
 
@@ -761,7 +777,6 @@ async function checkSmoothPlayback(width) {
 }
 
 async function checkReviewSeeks() {
-  // Any narrower and a shot card is wider than the strip that holds it.
   const page = await openExample(1, { width: 390, height: 844 });
   const lateMode = await delayResponse(page, (url) => url.searchParams.get("view") === "annotated");
   try {
@@ -784,10 +799,9 @@ async function checkReviewSeeks() {
     await page.getByRole("button", { name: "Next shot" }).tap();
     await expect.poll(() => position(page)).toBeCloseTo(start, 2);
     await seekTo(page, first.release_time + 1);
+    // Tapping the open shot goes back to it, which is all a one-shot clip's card can do.
     await cards.nth(1).tap();
-    await knownBug("Tapping the selected shot after scrubbing doesn’t return to it, so a one-shot clip’s card does nothing",
-      () => expect.poll(() => position(page), { timeout: 1500 }).toBeCloseTo(start, 2));
-    await seekTo(page, start);
+    await expect.poll(() => position(page)).toBeCloseTo(start, 2);
 
     // Playback carries on through a switch to a video that's slow to load, and back again.
     const views = player(page).getByRole("group", { name: "Video view" });
@@ -807,15 +821,25 @@ async function checkReviewSeeks() {
     expect(await position(page)).toBeGreaterThanOrEqual(start - 0.02);
     await pause.tap();
 
-    const inStrip = (card) => card.evaluate((element) => {
+    // The strip follows the selected shot, including when the page gets narrower.
+    const offsets = (card) => card.evaluate((element) => {
       const bounds = element.getBoundingClientRect();
       const strip = element.parentElement.getBoundingClientRect();
-      return bounds.left >= strip.left - 1 && bounds.right <= strip.right + 1;
+      return { left: bounds.left - strip.left, right: strip.right - bounds.right };
     });
+    const inStrip = async (card) => Object.values(await offsets(card)).every((space) => space >= -1);
     for (let index = 2; index < 4; index += 1) await page.getByRole("button", { name: "Next shot" }).tap();
     await expect(cards.last()).toHaveClass(/is-selected/);
-    await knownBug("Stepping through shots on a phone doesn’t scroll the strip to the selected one",
-      () => expect.poll(() => inStrip(cards.last()), { timeout: 1500 }).toBe(true));
+    await expect.poll(() => inStrip(cards.last())).toBe(true);
+    await page.setViewportSize({ width: 360, height: 844 });
+    await expect.poll(() => inStrip(cards.last())).toBe(true);
+    for (let index = 0; index < 3; index += 1) await page.getByRole("button", { name: "Previous shot" }).tap();
+    await expect(cards.first()).toHaveClass(/is-selected/);
+    await expect.poll(() => inStrip(cards.first())).toBe(true);
+    // At 320px a card is wider than the strip, so its thumbnail and number stay in view.
+    await page.setViewportSize({ width: 320, height: 844 });
+    await page.getByRole("button", { name: "Next shot" }).tap();
+    await expect.poll(async () => Math.abs((await offsets(cards.nth(1))).left)).toBeLessThanOrEqual(1);
   } finally {
     lateMode.release();
     await page.close();
@@ -832,17 +856,9 @@ async function checkReviewLayout(width, height) {
     const pose = workspace.locator("canvas");
     await expect(workspace).toBeVisible(ANALYZED);
     await expect.poll(() => position(page)).toBeGreaterThan(0);
-    if (isTouch(width)) {
-      await knownBug("A review opens scrolled as far down as the example list was, which hides the player on phones",
-        () => expect(workspace).toBeInViewport({ ratio: 0.99, timeout: 1000 }));
-    }
-    await page.evaluate(() => window.scrollTo(0, 0));
+    // Example 09 is far down the list on a phone, but its review opens at the top.
     await expect(workspace).toBeInViewport({ ratio: 0.99 });
-    if (width >= 1280) {
-      const pageHeight = await page.evaluate(() => document.documentElement.scrollHeight);
-      await knownBug("Reviews no longer fit laptop screens without scrolling since the Predicted and Actual areas were added",
-        () => expect(pageHeight).toBeLessThanOrEqual(height));
-    }
+    expect(await page.evaluate(() => scrollY)).toBe(0);
     await expect(page.locator(".coach-tip")).toHaveCount(3);
     await page.getByRole("button", { name: "Why these tips?" }).click();
     await expect(page.locator(".coach-source-list strong").filter({ hasText: "% match" })).toHaveCount(3);
@@ -1139,17 +1155,51 @@ async function checkNativeEdits() {
       await route.fulfill({ status: 409, json: { detail: occupiedFrame } });
     });
     await addMiss.dblclick();
-    await expect.poll(() => addRequests).toBeGreaterThan(0);
+    await expect.poll(() => addRequests).toBe(1);
+    // A second click waits for the first one's answer.
+    await addMiss.click({ force: true });
     releaseAdd.resolve();
     await expect(page.getByRole("alert").filter({ hasText: occupiedFrame })).toBeVisible();
     await expect(addMiss).toBeEnabled();
     await expect(frame).toHaveValue(String(second.release_frame));
-    // Requests go out one at a time, so give a second one time to follow.
+    // The answer can also arrive between the two clicks of a double-click.
+    await page.mouse.down({ clickCount: 2 });
+    await page.mouse.up({ clickCount: 2 });
+    // Requests go out one at a time, so give another one time to follow.
     await wait(500);
-    await knownBug("Double-clicking Add missed attempt in the downloaded app sends it twice, and its worker saves both",
-      () => expect(addRequests).toBe(1));
+    expect(addRequests).toBe(1);
+    await addMiss.click();
+    await expect.poll(() => addRequests).toBe(2);
+
+    // Removing a label sends that it's gone, not nothing.
+    await shooter.fill("");
+    await save.click();
+    await expect.poll(() => sent.at(-1)).toEqual({ release_frame: second.release_frame, shooter_id: null });
+    await reopen(page);
+    await expect(shooter).toHaveValue("");
   } finally {
     acknowledgeFirst.resolve();
+    await page.close();
+  }
+}
+
+/** On a laptop, the whole review is in view. These two examples have the longest coaching and result text. */
+async function checkReviewFits(number) {
+  const page = await openExample(number);
+  const fits = (height) => expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(height);
+  try {
+    for (const [width, height] of [[1440, 900], [1469, 735], [1280, 720]]) {
+      await page.setViewportSize({ width, height });
+      for (const tab of ["Shot 01", "Tracking"]) {
+        await page.getByRole("button", { name: tab, exact: true }).click();
+        await fits(height);
+        for (const part of [".outcome-panel", ".notes-panel", ".export-panel"]) await expect(page.locator(part)).toBeInViewport({ ratio: 0.99 });
+      }
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.getByRole("button", { name: "Overview", exact: true }).click();
+    await fits(900);
+  } finally {
     await page.close();
   }
 }
@@ -1161,7 +1211,7 @@ const CHECKS = nativeBase ? {
   },
   async edits() {
     await checkNativeEdits();
-    console.log("Overlapping local corrections save in order, and a rejected attempt says why");
+    console.log("Overlapping local corrections save in order, a label can be removed, and a double-click adds one attempt");
   },
 } : {
   async navigation() {
@@ -1192,7 +1242,7 @@ const CHECKS = nativeBase ? {
     await checkShotEditing(320);
     await checkShooterCorrection();
     await checkExportName();
-    await checkBlockedStorage();
+    await checkUnsavedNotes();
     console.log("Release frames, shooter labels, added attempts, and notes save, reject bad frames, and survive a reload");
   },
   async measurements() {
@@ -1217,6 +1267,7 @@ const CHECKS = nativeBase ? {
   },
   async layout() {
     for (const [width, height] of [[1440, 900], [1469, 735], [1280, 720], [1050, 780], [320, 640]]) await checkReviewLayout(width, height);
+    for (const number of [1, 3]) await checkReviewFits(number);
     console.log("Review controls, video views, full screen, reopening, and hidden-tab pausing work from 320 to 1469 px");
   },
 };
@@ -1231,5 +1282,4 @@ try {
   }
 } finally {
   await browser.close();
-  if (knownBugs.size) console.log(`\nKnown bugs still present:\n${[...knownBugs].map((title) => `- ${title}`).join("\n")}`);
 }

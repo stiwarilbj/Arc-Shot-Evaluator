@@ -49,6 +49,7 @@ EXAMPLE_FILES = (
 app = FastAPI(title="ARC Local Shot Analysis", version="2.1.0")
 jobs: dict[str, dict] = {}
 jobs_lock = threading.Lock()
+review_lock = threading.Lock()
 job_cancel_events: dict[str, threading.Event] = {}
 job_futures: dict[str, Future] = {}
 job_session_dirs: dict[str, Path] = {}
@@ -294,7 +295,12 @@ def get_analysis_job(job_id: str) -> dict:
         value = jobs.get(job_id)
         if value is None:
             raise HTTPException(404, "Job not found")
-        return dict(value)
+        value = dict(value)
+    if value.get("result"):
+        # The job keeps the result as first analyzed. A reloaded page reads it
+        # here, so layer the saved corrections over it.
+        value["result"] = refresh_saved_analysis(value["result"])
+    return value
 
 
 @app.delete("/api/jobs/{job_id}")
@@ -340,35 +346,36 @@ def correct_saved_shot(session_id: str, shot_id: int, correction: dict) -> dict:
         if field in correction and correction[field] is not None and not isinstance(correction[field], str):
             raise HTTPException(400, f"{field} must be text")
     payload = json.loads(analysis_path.read_text())
-    correction_path = ANALYSIS_SESSIONS_DIR / session_id / "corrections.json"
-    stored: dict = {"version": 1, "shots": {}}
-    if correction_path.is_file():
-        try:
-            loaded = json.loads(correction_path.read_text())
-            if isinstance(loaded, dict):
-                stored.update(loaded)
-        except (OSError, ValueError, TypeError):
-            pass
-    original_ids = {int(shot.get("id", -1)) for shot in payload.get("shots", [])}
-    raw_manual = stored.get("manual_shots", [])
-    manual_ids = {
-        int(shot.get("id", -1))
-        for shot in (raw_manual if isinstance(raw_manual, list) else [])
-        if isinstance(shot, dict)
-    }
-    if shot_id not in original_ids and shot_id not in manual_ids:
-        raise HTTPException(404, "Shot not found")
-    shots = stored.setdefault("shots", {})
-    if not isinstance(shots, dict):
-        shots = {}
-        stored["shots"] = shots
-    existing = shots.get(str(shot_id), {})
-    if not isinstance(existing, dict):
-        existing = {}
-    existing.update(correction)
-    existing["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
-    shots[str(shot_id)] = existing
-    correction_path.write_text(json.dumps(stored, indent=2))
+    with review_lock:
+        correction_path = ANALYSIS_SESSIONS_DIR / session_id / "corrections.json"
+        stored: dict = {"version": 1, "shots": {}}
+        if correction_path.is_file():
+            try:
+                loaded = json.loads(correction_path.read_text())
+                if isinstance(loaded, dict):
+                    stored.update(loaded)
+            except (OSError, ValueError, TypeError):
+                pass
+        original_ids = {int(shot.get("id", -1)) for shot in payload.get("shots", [])}
+        raw_manual = stored.get("manual_shots", [])
+        manual_ids = {
+            int(shot.get("id", -1))
+            for shot in (raw_manual if isinstance(raw_manual, list) else [])
+            if isinstance(shot, dict)
+        }
+        if shot_id not in original_ids and shot_id not in manual_ids:
+            raise HTTPException(404, "Shot not found")
+        shots = stored.setdefault("shots", {})
+        if not isinstance(shots, dict):
+            shots = {}
+            stored["shots"] = shots
+        existing = shots.get(str(shot_id), {})
+        if not isinstance(existing, dict):
+            existing = {}
+        existing.update(correction)
+        existing["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+        shots[str(shot_id)] = existing
+        correction_path.write_text(json.dumps(stored, indent=2))
     return refresh_saved_analysis(payload)
 
 
@@ -394,55 +401,65 @@ def add_manual_shot(session_id: str, attempt: dict) -> dict:
         if field in attempt and attempt[field] is not None and not isinstance(attempt[field], str):
             raise HTTPException(400, f"{field} must be text")
     payload = json.loads(analysis_path.read_text())
-    existing_ids = [int(shot.get("id", 0)) for shot in payload.get("shots", [])]
-    correction_path = ANALYSIS_SESSIONS_DIR / session_id / "corrections.json"
-    stored: dict = {"version": 1, "shots": {}, "manual_shots": []}
-    if correction_path.is_file():
-        try:
-            loaded = json.loads(correction_path.read_text())
-            if isinstance(loaded, dict):
-                stored.update(loaded)
-        except (OSError, ValueError, TypeError):
-            pass
-    manual_shots = stored.setdefault("manual_shots", [])
-    if not isinstance(manual_shots, list):
-        manual_shots = []
-        stored["manual_shots"] = manual_shots
-    for manual in manual_shots:
-        if isinstance(manual, dict):
-            existing_ids.append(int(manual.get("id", 0)))
-    shot_id = max(existing_ids, default=0) + 1
-    fps = float(payload.get("session", {}).get("fps") or 0.0)
-    manual_shots.append({
-        "id": shot_id,
-        "outcome": outcome,
-        "confidence": 1.0,
-        "observation_confidence": 1.0,
-        "release_frame": release_frame,
-        "release_time": round(release_frame / fps, 3) if fps > 0 else 0.0,
-        "end_frame": release_frame,
-        "release_speed_ms": None,
-        "release_height_m": None,
-        "entry_angle_deg": None,
-        "arc_peak_m": None,
-        "form": {"elbow": None, "knee": None, "shoulder": None, "hip": None},
-        "flags": ["manually added attempt; no model trace is available"],
-        "evidence": {
-            "manual": True,
-            "outcome_basis": "user-added attempt",
-            **({"shooter_id": attempt["shooter_id"]} if attempt.get("shooter_id") else {}),
-            "prediction_status": "unavailable_unvalidated",
-            "metric_availability": {},
-            "metric_uncertainty": {},
-        },
-        "correction": {
-            "source": "local_user",
-            "updated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
-            "fields": ["manual_attempt"],
-            **({"comment": attempt["comment"]} if attempt.get("comment") else {}),
-        },
-    })
-    correction_path.write_text(json.dumps(stored, indent=2))
+    with review_lock:
+        correction_path = ANALYSIS_SESSIONS_DIR / session_id / "corrections.json"
+        stored: dict = {"version": 1, "shots": {}, "manual_shots": []}
+        if correction_path.is_file():
+            try:
+                loaded = json.loads(correction_path.read_text())
+                if isinstance(loaded, dict):
+                    stored.update(loaded)
+            except (OSError, ValueError, TypeError):
+                pass
+        manual_shots = stored.setdefault("manual_shots", [])
+        if not isinstance(manual_shots, list):
+            manual_shots = []
+            stored["manual_shots"] = manual_shots
+        corrections = stored.get("shots")
+        if not isinstance(corrections, dict):
+            corrections = {}
+        existing_ids = []
+        for shot in (*payload.get("shots", []), *manual_shots):
+            if not isinstance(shot, dict):
+                continue
+            existing_ids.append(int(shot.get("id", 0)))
+            correction = corrections.get(str(shot.get("id")))
+            corrected_frame = correction.get("release_frame") if isinstance(correction, dict) else None
+            frame = corrected_frame if isinstance(corrected_frame, int) else shot.get("release_frame")
+            if frame == release_frame:
+                raise HTTPException(409, "An attempt already uses this frame · Review that shot or choose another frame")
+        shot_id = max(existing_ids, default=0) + 1
+        fps = float(payload.get("session", {}).get("fps") or 0.0)
+        manual_shots.append({
+            "id": shot_id,
+            "outcome": outcome,
+            "confidence": 1.0,
+            "observation_confidence": 1.0,
+            "release_frame": release_frame,
+            "release_time": round(release_frame / fps, 3) if fps > 0 else 0.0,
+            "end_frame": release_frame,
+            "release_speed_ms": None,
+            "release_height_m": None,
+            "entry_angle_deg": None,
+            "arc_peak_m": None,
+            "form": {"elbow": None, "knee": None, "shoulder": None, "hip": None},
+            "flags": ["manually added attempt; no model trace is available"],
+            "evidence": {
+                "manual": True,
+                "outcome_basis": "user-added attempt",
+                **({"shooter_id": attempt["shooter_id"]} if attempt.get("shooter_id") else {}),
+                "prediction_status": "unavailable_unvalidated",
+                "metric_availability": {},
+                "metric_uncertainty": {},
+            },
+            "correction": {
+                "source": "local_user",
+                "updated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+                "fields": ["manual_attempt"],
+                **({"comment": attempt["comment"]} if attempt.get("comment") else {}),
+            },
+        })
+        correction_path.write_text(json.dumps(stored, indent=2))
     return refresh_saved_analysis(payload)
 
 
