@@ -26,7 +26,9 @@
       "congestionSha256": "7cc127a9551a80a0df74eee47047e9ad31a5fbedec814e6f6611789b645c531a",
       "congestionSteps": 319,
       "releaseContextSha256": "f1fe5bcd8395a7d8feddfffaf5c44774102cfbec8eb22095d86824e947e740b8",
-      "releaseContextSteps": 319
+      "releaseContextSteps": 319,
+      "portableMathSha256": "ee5427c83588b5826364da2d0ab2d0daaaea76a9ff7f415b3554da714a62103d",
+      "portableMathSteps": 319
     },
     {
       "playIndex": 1,
@@ -52,7 +54,9 @@
       "congestionSha256": "6d97db254f4871cc3e1c45392736b38779b3afaca4fc03eedc65cc3afa10c310",
       "congestionSteps": 290,
       "releaseContextSha256": "32db64bcecc67c2d5d5b6e7e91423b2a038b066311c2c7007308a583995ff0d0",
-      "releaseContextSteps": 290
+      "releaseContextSteps": 290,
+      "portableMathSha256": "59530bb5cccccd8d18b2fb9915d8649357d36c7c613d033c330eff0dcbf1dd77",
+      "portableMathSteps": 290
     },
     {
       "playIndex": 2,
@@ -79,7 +83,9 @@
       "congestionSha256": "5fa43667e06390bc6014ed6cdaba0b87e692febc34f77506220556620c89f8f2",
       "congestionSteps": 247,
       "releaseContextSha256": "4a750d2eaa6f83edf12bf60b76619a33f289c7aea876c06bcbb75be9267ce8bb",
-      "releaseContextSteps": 247
+      "releaseContextSteps": 247,
+      "portableMathSha256": "923424b780b708e2c8c470f92bc7e5021593e462e1b38b7afa70f7ac6d4dd690",
+      "portableMathSteps": 247
     },
     {
       "playIndex": 3,
@@ -106,7 +112,9 @@
       "congestionSha256": "1b4f477460276b45ac80637088425cedf0b79248471dd9afeaaf64ef6cb04d97",
       "congestionSteps": 288,
       "releaseContextSha256": "80129353c45ed92f080be32e4131d76213825146dbdc64347fc2894cb19f3a81",
-      "releaseContextSteps": 288
+      "releaseContextSteps": 288,
+      "portableMathSha256": "4eb7aa1a145ebd5870857ac38a9bdb0bfb08829fe82c1b613af0f475680680a1",
+      "portableMathSteps": 288
     },
     {
       "playIndex": 4,
@@ -133,7 +141,9 @@
       "congestionSha256": "fd768b2a29d8baf69a953fd2b7961654796fdc42f166c76188351908a8d41bb5",
       "congestionSteps": 335,
       "releaseContextSha256": "4ccb099c6ec560b4c237b5849074352414c75f14a1ea6394ab6dd6d3cb876cdc",
-      "releaseContextSteps": 335
+      "releaseContextSteps": 335,
+      "portableMathSha256": "382d25b371363386fdd792d71a8672598534d99807f948e2f40ff61ef3b2541a",
+      "portableMathSteps": 335
     },
     {
       "playIndex": 5,
@@ -160,7 +170,9 @@
       "congestionSha256": "a339b8cf3f4d43ef7c11e138c318fdcebeb39000171e643c040e437435fc6201",
       "congestionSteps": 221,
       "releaseContextSha256": "09633006ce794fc595e38a7eeeae7c7096db4dc0d06579f03833da529f17082f",
-      "releaseContextSteps": 221
+      "releaseContextSteps": 221,
+      "portableMathSha256": "e588c687b09288be2ae778ab56f3b1857333fcecf7522529f2b86d54650f52ef",
+      "portableMathSteps": 221
     },
     {
       "playIndex": 6,
@@ -187,7 +199,9 @@
       "congestionSha256": "755cd2659d99cdefe399c7674bcb98094790c969320f5a43f2900b8eba8152ef",
       "congestionSteps": 287,
       "releaseContextSha256": "3c6ea0a6a18a11efce4fa505c868cb980a723b035d0349d258d9be64bfd2d98d",
-      "releaseContextSteps": 287
+      "releaseContextSteps": 287,
+      "portableMathSha256": "a558d8bcbea511ebd891714c83e8f8cae6a91d1e834460c34c339f04aab9d76e",
+      "portableMathSteps": 287
     },
     {
       "playIndex": 7,
@@ -214,7 +228,9 @@
       "congestionSha256": "baa5557e5df8b80e0b4dcac52a761456e0a8d9fe9f0db65fa7a4caf8144b2b95",
       "congestionSteps": 309,
       "releaseContextSha256": "83ab9e5c82aecd8594f70cc465c3b2c7e38f5f1ecf9e1c05c4a75a388599b0e9",
-      "releaseContextSteps": 309
+      "releaseContextSteps": 309,
+      "portableMathSha256": "89153aa00724da116c7e05f16c94499a94e744f12fc2834870b5b9b88ed0ebee",
+      "portableMathSteps": 309
     },
     {
       "playIndex": 8,
@@ -241,7 +257,9 @@
       "congestionSha256": "fccdac91eb8418d51378fed7e4cbaf540488e544f5cd34e03a01b3a5725efc57",
       "congestionSteps": 259,
       "releaseContextSha256": "c9f19ed89b5e90abaf88c1135a00c40821a95211a523cb48dacc3d0421e2b31b",
-      "releaseContextSteps": 259
+      "releaseContextSteps": 259,
+      "portableMathSha256": "4039c964e0e20593f60ea4587cf62dfa2d756dc576753874d0cc6c353156ef68",
+      "portableMathSteps": 259
     },
     {
       "playIndex": 9,
@@ -268,7 +286,9 @@
       "congestionSha256": "d2c8af55a72825795cad7d3088f7683fd350677e31877596c0520ef58265a30f",
       "congestionSteps": 279,
       "releaseContextSha256": "5121be5415ef467b2ab28c9bf582ccb7ab21b1542d4d1f45f7fcc7ad5666305c",
-      "releaseContextSteps": 279
+      "releaseContextSteps": 279,
+      "portableMathSha256": "915aeb7e1936312415b2f8c6e4052476d15ee8c3cf74c5086bf15b0e11dbe402",
+      "portableMathSteps": 279
     },
     {
       "playIndex": 10,
@@ -295,7 +315,9 @@
       "congestionSha256": "cedfcc6703759311793ee0715132451dd3930da77d1b560b5925019d986745af",
       "congestionSteps": 326,
       "releaseContextSha256": "e8ae58d569d1da30c34b06f14ceb786151586adda79770cf74e304152401601c",
-      "releaseContextSteps": 326
+      "releaseContextSteps": 326,
+      "portableMathSha256": "101d4fc73b2db7557f97d1c55fcbfbc7d1c6e7e9986b3f6a771dd9707ace2a6f",
+      "portableMathSteps": 326
     },
     {
       "playIndex": 11,
@@ -322,7 +344,9 @@
       "congestionSha256": "44d69f1ef5608a83161cacc8bdeef0343c333369062768ed8e0be60a53dc3034",
       "congestionSteps": 327,
       "releaseContextSha256": "2c4eb293f231f44ae395b26da3194402de7077b095f2796d463559f3f059bb9b",
-      "releaseContextSteps": 327
+      "releaseContextSteps": 327,
+      "portableMathSha256": "a318f1660f196ff3fc629163d15f02d8939a010ff43ae778bb62acb7187fc86f",
+      "portableMathSteps": 327
     },
     {
       "playIndex": 12,
@@ -349,7 +373,9 @@
       "congestionSha256": "7d051ab87c3e8569ff9fa099fe9393c49492890f2e387e437b936d650103a19a",
       "congestionSteps": 130,
       "releaseContextSha256": "a919b165364ec2150fb00fa636cde60c9f565f0667b3bdc3439baa1223e849de",
-      "releaseContextSteps": 130
+      "releaseContextSteps": 130,
+      "portableMathSha256": "824349f15ac9dc8fb89315e4597f92509cc0d1218499bbd193a7da8a24d82e18",
+      "portableMathSteps": 130
     },
     {
       "playIndex": 13,
@@ -376,7 +402,9 @@
       "congestionSha256": "0d73254d2234d4b52c4b63bef981da82ce7fccd758482eeb37d915b3606bc6c2",
       "congestionSteps": 316,
       "releaseContextSha256": "c722876971fd138fb416f858b31cb9b5a5e7b0a603f828e0ad576ecd2de16215",
-      "releaseContextSteps": 316
+      "releaseContextSteps": 316,
+      "portableMathSha256": "e744708dee8d0d55d9bf5027a8169d21efaeb3b9be9320dfd84935dbee2334c0",
+      "portableMathSteps": 316
     },
     {
       "playIndex": 14,
@@ -403,7 +431,9 @@
       "congestionSha256": "dbbfe95ae356f349b917f3545030e7bd42bfe3de7b1b269c855e333c1a32f790",
       "congestionSteps": 287,
       "releaseContextSha256": "856df45fb9c4ffa2f9620b494a6631916167fbee54a38944d3dc127d2d8c8d0d",
-      "releaseContextSteps": 287
+      "releaseContextSteps": 287,
+      "portableMathSha256": "20ad9efbb18e36781ae7196038ccffbf8e2114e132b0a5a65b723a55f1f8925f",
+      "portableMathSteps": 287
     },
     {
       "playIndex": 15,
@@ -430,7 +460,9 @@
       "congestionSha256": "456622bbca97cc93acf1fe46f399baa7748867d6bb47d25a79d34e5e984bf944",
       "congestionSteps": 249,
       "releaseContextSha256": "4cbfc77a067b772c1223b505566e4c9ce502e2ea87af07d595d35eee6e770bbf",
-      "releaseContextSteps": 249
+      "releaseContextSteps": 249,
+      "portableMathSha256": "aef3c6eab2f1389129be87d1b1f40fece1c0c52f36d6ba941130e590e6667de6",
+      "portableMathSteps": 249
     },
     {
       "playIndex": 16,
@@ -457,7 +489,9 @@
       "congestionSha256": "d7a898f0149fdef34382b4589309c19477a58b01a039b68832ec832a95f7ecf5",
       "congestionSteps": 339,
       "releaseContextSha256": "fe4ffca486d8313488a6326a81400f5aa973f3009af83f281aea4495edae245a",
-      "releaseContextSteps": 339
+      "releaseContextSteps": 339,
+      "portableMathSha256": "e5207fd5d405abcec9f9c9c9b27659473a12067a40a1eb00c359f20a82b00b14",
+      "portableMathSteps": 339
     },
     {
       "playIndex": 17,
@@ -484,7 +518,9 @@
       "congestionSha256": "fb0de4d2e6eb58255dfc9269edea0a095be5a6163004edfc657eaa651eb637aa",
       "congestionSteps": 224,
       "releaseContextSha256": "bd32f3959a0577f170e16a716816c45620072e1fc06bc9b3a12d7aabcffb1b17",
-      "releaseContextSteps": 224
+      "releaseContextSteps": 224,
+      "portableMathSha256": "1d103ba7d9ee4f007faa6339022a5ac6eb96e3a37a51bb659d6b766479594bb3",
+      "portableMathSteps": 224
     },
     {
       "playIndex": 18,
@@ -511,7 +547,9 @@
       "congestionSha256": "99da8d60073579760c26674ba9b12588ba34f20f43beadaa554db9d91c430c74",
       "congestionSteps": 139,
       "releaseContextSha256": "2e04e4e84e1e4d8af8c16fe333086fbb936e5cd13bb7551ecb159b5e0a80eadf",
-      "releaseContextSteps": 139
+      "releaseContextSteps": 139,
+      "portableMathSha256": "9d032796416dbc5b1b5538c9195b75e16f76a7548dd11980efd659f461a4a8b0",
+      "portableMathSteps": 139
     },
     {
       "playIndex": 19,
@@ -538,7 +576,9 @@
       "congestionSha256": "006b3694371fc54165294836aa9fb460889e4506445007e36bbf91af666684b4",
       "congestionSteps": 320,
       "releaseContextSha256": "371c46f1ab89574e38a69ef756f1e44e4c7e815262c6a77393363b167fbb7389",
-      "releaseContextSteps": 320
+      "releaseContextSteps": 320,
+      "portableMathSha256": "3f94e3dc1022a200b6e464bd0f1b9855aeefc90e6ca5fe4a3500c6d9c349e7d6",
+      "portableMathSteps": 320
     },
     {
       "playIndex": 20,
@@ -565,7 +605,9 @@
       "congestionSha256": "e23e1ebb85ce3a56d65b0327671d72e4a26e734ccd0da87b594d517877dca45b",
       "congestionSteps": 304,
       "releaseContextSha256": "edcf538f5175e0459dc06cac055728f4e5cb09d7f4eea6e0d33468699f9866b6",
-      "releaseContextSteps": 304
+      "releaseContextSteps": 304,
+      "portableMathSha256": "9db26a223672b9e68bae32ef291521801293f99324c742951551da8cc3d8ca13",
+      "portableMathSteps": 304
     },
     {
       "playIndex": 21,
@@ -592,7 +634,9 @@
       "congestionSha256": "10b5bcbf442e745d7cf2be4e519891bc105a64f3d1d6eab98b5e7a7355071700",
       "congestionSteps": 361,
       "releaseContextSha256": "fb75b0edcb9dc4d966c18cd594eef85ebaf3b6b657a9c4e1ab61ed763399fbde",
-      "releaseContextSteps": 361
+      "releaseContextSteps": 361,
+      "portableMathSha256": "8a7a303fa1c1453dbd0e87f19861211a28145b5b1b35867fee1ecf9ce34354b8",
+      "portableMathSteps": 361
     },
     {
       "playIndex": 22,
@@ -619,7 +663,9 @@
       "congestionSha256": "002d093811080b387706ae91b883e31948f3ea1dc1136623c79034758d1ec594",
       "congestionSteps": 338,
       "releaseContextSha256": "d5d19e6ee279e548852eb0eb577e6ac302a41d050ffdb0c667ea431d986cd757",
-      "releaseContextSteps": 346
+      "releaseContextSteps": 346,
+      "portableMathSha256": "6f2335ccbb029c6e54428795964f90592d9fb73800aeaf3bcf9b8f1c3075d3e9",
+      "portableMathSteps": 346
     },
     {
       "playIndex": 23,
@@ -646,7 +692,9 @@
       "congestionSha256": "f8ec29bcd7a2cb4dbc7a1e7f3f1822b96a8fd78009480ef79e4029bc33b78b81",
       "congestionSteps": 251,
       "releaseContextSha256": "08f438869252a00a9d6e6763d7bcf15e89d263bfef380f698514f5ce810f823e",
-      "releaseContextSteps": 251
+      "releaseContextSteps": 251,
+      "portableMathSha256": "11c42eb008e9ef6517d88889b76153eeab5528c2ab1a1000e6b08c2e83e5fad9",
+      "portableMathSteps": 251
     },
     {
       "playIndex": 0,
@@ -673,7 +721,9 @@
       "congestionSha256": "131716cbb999983e9fb001ae1f349e5d9836bcf136ea7aad83e6b315ff60570e",
       "congestionSteps": 292,
       "releaseContextSha256": "e8e79badbfe706f80f7f1279e41faefa647fdbcb4c2636bb24c8e047b8465910",
-      "releaseContextSteps": 292
+      "releaseContextSteps": 292,
+      "portableMathSha256": "37fa56051d7d9a2bcca465d71dca518d10f74d7db4b9622fecb56fd2dc70cbc3",
+      "portableMathSteps": 292
     },
     {
       "playIndex": 1,
@@ -700,7 +750,9 @@
       "congestionSha256": "6399566f8075255b025d28152ca510c77d922ace3b32192986cb031b01d45c2f",
       "congestionSteps": 328,
       "releaseContextSha256": "56ac52d2d49efa9380aebcd87b73bee18097bc5579ea9db5fcb9599ee5b46603",
-      "releaseContextSteps": 328
+      "releaseContextSteps": 328,
+      "portableMathSha256": "e24d9c602f95fc5e9584051b9cc42b5e2ca7fa46043c371139727a91d8eb9097",
+      "portableMathSteps": 328
     },
     {
       "playIndex": 2,
@@ -727,7 +779,9 @@
       "congestionSha256": "3100b52c453059aca89c467c403a852b269b08515a7d0109d8c9a96c5b59bb76",
       "congestionSteps": 244,
       "releaseContextSha256": "05bb9335badf5ad195f31bd38f1b7e4affd0c999e7d971a1f12c13c8e812c9fc",
-      "releaseContextSteps": 244
+      "releaseContextSteps": 244,
+      "portableMathSha256": "8e56596ceb7c83e53b394f068682a83263bbc0c529315e72d334922414d1d27a",
+      "portableMathSteps": 244
     },
     {
       "playIndex": 3,
@@ -754,7 +808,9 @@
       "congestionSha256": "5c474838588dac0b70f68e3f13854c3245263949e49b466670f15e070d1b7c5e",
       "congestionSteps": 288,
       "releaseContextSha256": "9e066e18b9941ec5c651f06e2bbf25062049d8472c508fdaaeaf921fcd7b121c",
-      "releaseContextSteps": 288
+      "releaseContextSteps": 288,
+      "portableMathSha256": "da3a50e55ed5684d539d48e7dffee93386126e515e2f07fcee0a624b4368a0a9",
+      "portableMathSteps": 288
     },
     {
       "playIndex": 4,
@@ -781,7 +837,9 @@
       "congestionSha256": "f512c0743abee54ac3ac984b59754ccf82a674945587acbeaaa31bbaed56ae5e",
       "congestionSteps": 362,
       "releaseContextSha256": "7cc4ce8742cbcbff832f1ffd45453d2f45296355223d8e5f89c153a7c192b445",
-      "releaseContextSteps": 362
+      "releaseContextSteps": 362,
+      "portableMathSha256": "ae038e4db8c920fbaeaa7c8d2c622ab3693541308b317bcea95514b20521a05f",
+      "portableMathSteps": 362
     },
     {
       "playIndex": 5,
@@ -808,7 +866,9 @@
       "congestionSha256": "0e5b6702a5400f33bdb8f5f02650ad0501c5d1618216f7b51371581257b02bc1",
       "congestionSteps": 252,
       "releaseContextSha256": "f28da491c4cc7f85c5f0b7f7bc99bb422946fc808834ec989d735d3d23a4a06c",
-      "releaseContextSteps": 252
+      "releaseContextSteps": 252,
+      "portableMathSha256": "aabfc0ba54c3088096419bbebee121c727cb4379dd545b5ae57c5f30fb0b365a",
+      "portableMathSteps": 252
     },
     {
       "playIndex": 6,
@@ -835,7 +895,9 @@
       "congestionSha256": "28583225acbb4d2e909394fd0ce7dc6de961b68b09a78a8db6fb7864bae00a4e",
       "congestionSteps": 259,
       "releaseContextSha256": "6aa7e8d12947772847b2496b6275cfd5517863700e82e6e4ffd375b0f98889a6",
-      "releaseContextSteps": 259
+      "releaseContextSteps": 259,
+      "portableMathSha256": "052a674231882281c3b2e1a0410e6f4d0b35b05869098342780d2062585aa60c",
+      "portableMathSteps": 293
     },
     {
       "playIndex": 7,
@@ -862,7 +924,9 @@
       "congestionSha256": "9322f27bcf527355ce4a0968675b59a96db3bd0832fc44ddd5335353960204ca",
       "congestionSteps": 295,
       "releaseContextSha256": "8995b9b354d5f447e912b8f75fc88e4e3b2ceb6fb80dfa484a0d7afd6373d377",
-      "releaseContextSteps": 295
+      "releaseContextSteps": 295,
+      "portableMathSha256": "b16ace8cae41c61081b7069c5e29f7c0de132cb97530dfbc5817e92f42e2f990",
+      "portableMathSteps": 295
     },
     {
       "playIndex": 8,
@@ -889,7 +953,9 @@
       "congestionSha256": "3db061d6293310a5ebe358aa5ae6f8537c1037599dc3cc4bf235120e55ef65d2",
       "congestionSteps": 266,
       "releaseContextSha256": "b01146cb795e72312e4a3be1bd270c55c740946e85a4963534353d46d7d6ee49",
-      "releaseContextSteps": 266
+      "releaseContextSteps": 266,
+      "portableMathSha256": "b0119589074812807bae1a3b4f5ea548af4f3a690d1c35a704d8a7979758c276",
+      "portableMathSteps": 266
     },
     {
       "playIndex": 9,
@@ -916,7 +982,9 @@
       "congestionSha256": "2809a6c6df38d9cb2b556ed8263005a777f6cb673f0dbc8a28a9a749b03722a4",
       "congestionSteps": 286,
       "releaseContextSha256": "79ab6fa4b3343e59ade0ad4ec98efe779af87f760877b37322b6778b16a9004c",
-      "releaseContextSteps": 286
+      "releaseContextSteps": 286,
+      "portableMathSha256": "3bc90b1b82cc82e84380ad134de4b3921e1b53334011b1f24da53cf185db8623",
+      "portableMathSteps": 286
     },
     {
       "playIndex": 10,
@@ -943,7 +1011,9 @@
       "congestionSha256": "25565a54567843143a9787e3f2daa22f9489e1cc98af4f7a57cea5533a5e2eb3",
       "congestionSteps": 259,
       "releaseContextSha256": "cf04d7fb2e5f050be431c0576c674b2cc53c10b090b6a27dc9f71ef4a8c41c0c",
-      "releaseContextSteps": 259
+      "releaseContextSteps": 259,
+      "portableMathSha256": "140e2507b7951fab6df0068563085723189f8c538bd3bf1e8397090947d78bfc",
+      "portableMathSteps": 259
     },
     {
       "playIndex": 11,
@@ -970,7 +1040,9 @@
       "congestionSha256": "27645075785870569632e5ef9166c30ac310c498cc7f37a3724ae94fa44f65b6",
       "congestionSteps": 245,
       "releaseContextSha256": "bdc6d1b5dad63f5045a45fc8d6aea9dcbdf0a1a37a55f65dbb81490a3f89c815",
-      "releaseContextSteps": 245
+      "releaseContextSteps": 245,
+      "portableMathSha256": "d03dd82d75ccb2b915fca514ed3f5ecdcf92361adf83444c720de67eb6ba55f6",
+      "portableMathSteps": 245
     },
     {
       "playIndex": 12,
@@ -997,7 +1069,9 @@
       "congestionSha256": "47c77fc2b89e2eb42a795d0943af18f675f4509a3b88dd09ae1d5a0be71b248e",
       "congestionSteps": 128,
       "releaseContextSha256": "725f3110de72a802a23b01126037891746ea2297a121acbc2916643b32e6c8ee",
-      "releaseContextSteps": 128
+      "releaseContextSteps": 128,
+      "portableMathSha256": "2fab3dc3f2e9039b77817b3498533fb8f62d14c39f2d1673caac7794551b4924",
+      "portableMathSteps": 128
     },
     {
       "playIndex": 13,
@@ -1024,7 +1098,9 @@
       "congestionSha256": "226b529e2aa752ea51a5d7c082dbf70b926fc631eff6bfe89257f04ea64b0be5",
       "congestionSteps": 327,
       "releaseContextSha256": "f1832f543c8fe8bca787c1aac5e51d4cb0e2d01ced4521d8b9d1725b2267eebd",
-      "releaseContextSteps": 327
+      "releaseContextSteps": 327,
+      "portableMathSha256": "6fa890e53c479aed27a3e0dcd2331154b6d18b732fc93d81486e9e74f934329d",
+      "portableMathSteps": 327
     },
     {
       "playIndex": 14,
@@ -1051,7 +1127,9 @@
       "congestionSha256": "5a64acd9be7c50df0d674c47aacd289a7dc4a50ceabb968f0eab5eb223966fe1",
       "congestionSteps": 343,
       "releaseContextSha256": "a75eacb12f526f6b8b5f2e93602a506d9110e6ae77dae8f4b5e7dfb735704af0",
-      "releaseContextSteps": 343
+      "releaseContextSteps": 343,
+      "portableMathSha256": "684bf5514ec7ec27d8ba99a98c56a481b1629389961d0b9ecd102c61904c5107",
+      "portableMathSteps": 343
     },
     {
       "playIndex": 15,
@@ -1078,7 +1156,9 @@
       "congestionSha256": "95d0e1078a88c6f27c21daa2f29a4e6b70b41892053c35bfafed8fedbf8c3701",
       "congestionSteps": 247,
       "releaseContextSha256": "c67f2dd7d225b91b914ea42db2a8dc31cef728f53fcc8e2a19cc962b421a78d6",
-      "releaseContextSteps": 247
+      "releaseContextSteps": 247,
+      "portableMathSha256": "cbf8b15f3d892645537d94c3ebcf88e4c1055533f1371838edfb2e20d409b440",
+      "portableMathSteps": 247
     },
     {
       "playIndex": 16,
@@ -1105,7 +1185,9 @@
       "congestionSha256": "7594fa2dd12dc16ea310ae26303ed892f73dbe5c570ad8362b8a43995289b3ed",
       "congestionSteps": 280,
       "releaseContextSha256": "462173ff714add48fa2f90ffe04a4bfa0462eb4c79863bd4818bada925c8eee8",
-      "releaseContextSteps": 280
+      "releaseContextSteps": 280,
+      "portableMathSha256": "bf255dae56f407dac4c5aae82429441a5f71824b5f03fe1aff2b54e8ec69fc8d",
+      "portableMathSteps": 280
     },
     {
       "playIndex": 17,
@@ -1132,7 +1214,9 @@
       "congestionSha256": "9c699a1b0d2c03024d587eaf0288cb692a6900fc0b7567e2609366c5350ce5c5",
       "congestionSteps": 193,
       "releaseContextSha256": "76fd1046f4d4e4dbe4b8755680e7cc549d5dda596a686c8bd0d28c5e679f77bc",
-      "releaseContextSteps": 193
+      "releaseContextSteps": 193,
+      "portableMathSha256": "ef3be93fd539a0b4019a5dfe4700f8eb26a1a23baf6c9ee486700a1b6aaa5fca",
+      "portableMathSteps": 193
     },
     {
       "playIndex": 18,
@@ -1159,7 +1243,9 @@
       "congestionSha256": "aacc415789cdf5e4c06f1493fc120d15f98879dd8c14a19453ea038aab71056e",
       "congestionSteps": 161,
       "releaseContextSha256": "4decb07102e91b7e6351ef35a3f7ec9f32782c25d65a38c5d494a7be230c2e70",
-      "releaseContextSteps": 161
+      "releaseContextSteps": 161,
+      "portableMathSha256": "24718014ca600255fc42d1815f6113647a0c6f5e4eb124e2cc098906ff7d3d48",
+      "portableMathSteps": 161
     },
     {
       "playIndex": 19,
@@ -1186,7 +1272,9 @@
       "congestionSha256": "dc1a79ad5efca540f1c48f1e4f85ed891d0cfc229971cecfbc9b48f6b0f09eb2",
       "congestionSteps": 339,
       "releaseContextSha256": "822d94a997ca0cd504fbf066a6823a66643794c6f4d0973a75d379b924649519",
-      "releaseContextSteps": 339
+      "releaseContextSteps": 339,
+      "portableMathSha256": "491c6f4ed05e043853de4fa721975f262dd1780c0e0504a8932b510781314f2e",
+      "portableMathSteps": 339
     },
     {
       "playIndex": 20,
@@ -1213,7 +1301,9 @@
       "congestionSha256": "fcf3eba6361d53ef5b2426a24a529d4348406bd224f36cdfc52b5ede4b727dc0",
       "congestionSteps": 291,
       "releaseContextSha256": "a7fe740f91e5b55b9af33dfc7272fc98f24adb1b0e4b22c0cfa04fb5a5eba0f7",
-      "releaseContextSteps": 291
+      "releaseContextSteps": 291,
+      "portableMathSha256": "6c60ab7e8166c7e685a1938c4b8e3a9ee8c189f63bcf14d3d65fd094f4e43c62",
+      "portableMathSteps": 291
     },
     {
       "playIndex": 21,
@@ -1240,7 +1330,9 @@
       "congestionSha256": "0e0dff05c18cbf1dad98ff130ff7796bfeb7be0a93db3e5b5d6124b49716dcf2",
       "congestionSteps": 355,
       "releaseContextSha256": "7efa8db7122a498c1ef862c940804eef56d3104012f8a25decc73746cb42fc3b",
-      "releaseContextSteps": 355
+      "releaseContextSteps": 355,
+      "portableMathSha256": "6a11a47ca2723568a072184937552cc8e1f7023ab0a2722fd30f5dbf297c444b",
+      "portableMathSteps": 355
     },
     {
       "playIndex": 22,
@@ -1267,7 +1359,9 @@
       "congestionSha256": "26f39c2bd42ab790b23a34436207dbc6c7f5eab24b0f07b067aa0e2641913d82",
       "congestionSteps": 223,
       "releaseContextSha256": "837f54c2904b253e01a4d2190dbbb97809a6ea533f2f73bcd60ef0d6fd36f16e",
-      "releaseContextSteps": 223
+      "releaseContextSteps": 223,
+      "portableMathSha256": "38789196942876ec01466aca22c8be6d44572a326e418044b980957361e47095",
+      "portableMathSteps": 223
     },
     {
       "playIndex": 23,
@@ -1294,7 +1388,9 @@
       "congestionSha256": "2bed45af9a1628bd8631d5c7302e7f1de609ac58d66e164eb1c8fedbefb2752a",
       "congestionSteps": 250,
       "releaseContextSha256": "0572073777871d901aebff026386ba4412fdb7bb808d2bf0794a99ddc9a5e7d0",
-      "releaseContextSteps": 250
+      "releaseContextSteps": 250,
+      "portableMathSha256": "cee12f03e0bb3ffcd6197ea1e8e2db9044bc1d05e3f285c80b95c0965df07a83",
+      "portableMathSteps": 250
     },
     {
       "playIndex": 0,
@@ -1321,7 +1417,9 @@
       "congestionSha256": "7cc127a9551a80a0df74eee47047e9ad31a5fbedec814e6f6611789b645c531a",
       "congestionSteps": 319,
       "releaseContextSha256": "f1fe5bcd8395a7d8feddfffaf5c44774102cfbec8eb22095d86824e947e740b8",
-      "releaseContextSteps": 319
+      "releaseContextSteps": 319,
+      "portableMathSha256": "ee5427c83588b5826364da2d0ab2d0daaaea76a9ff7f415b3554da714a62103d",
+      "portableMathSteps": 319
     },
     {
       "playIndex": 1,
@@ -1348,7 +1446,9 @@
       "congestionSha256": "6d97db254f4871cc3e1c45392736b38779b3afaca4fc03eedc65cc3afa10c310",
       "congestionSteps": 290,
       "releaseContextSha256": "32db64bcecc67c2d5d5b6e7e91423b2a038b066311c2c7007308a583995ff0d0",
-      "releaseContextSteps": 290
+      "releaseContextSteps": 290,
+      "portableMathSha256": "59530bb5cccccd8d18b2fb9915d8649357d36c7c613d033c330eff0dcbf1dd77",
+      "portableMathSteps": 290
     },
     {
       "playIndex": 2,
@@ -1376,7 +1476,9 @@
       "congestionSha256": "0cfe99b6378d02937739d166242edb0b60cb6fa719a552917e16db59e97ca84b",
       "congestionSteps": 103,
       "releaseContextSha256": "d9f18ca641b83e78e7e5f1f61dab3e9081944ec4415ba1f5cf952cba091c7808",
-      "releaseContextSteps": 103
+      "releaseContextSteps": 103,
+      "portableMathSha256": "cb79a3a6c027abc5da005f777af3d9398f2862e43573deee20025b3636a27b28",
+      "portableMathSteps": 103
     },
     {
       "playIndex": 3,
@@ -1404,7 +1506,9 @@
       "congestionSha256": "5c474838588dac0b70f68e3f13854c3245263949e49b466670f15e070d1b7c5e",
       "congestionSteps": 288,
       "releaseContextSha256": "9e066e18b9941ec5c651f06e2bbf25062049d8472c508fdaaeaf921fcd7b121c",
-      "releaseContextSteps": 288
+      "releaseContextSteps": 288,
+      "portableMathSha256": "da3a50e55ed5684d539d48e7dffee93386126e515e2f07fcee0a624b4368a0a9",
+      "portableMathSteps": 288
     }
   ]
 }

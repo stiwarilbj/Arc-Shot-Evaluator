@@ -9,6 +9,25 @@ import { DEFAULT_SIMULATION_SETTINGS } from '../frontend/src/features/playbook/t
 // when comparing defaults/prepared runs and the pre-change deterministic traces.
 const originalRandom = Math.random;
 Math.random = () => 0.375;
+// Math.exp and Math.sin may round their last digit differently on each processor
+// and Node version, and one digit can change a defender's assignment. Hold them
+// fixed too, using only arithmetic that gives the same answer everywhere.
+const { exp: originalExp, sin: originalSin } = Math;
+const portable = (name, original, series) => x => {
+  const value = series(x);
+  assert.ok(Math.abs(value - original(x)) < 1e-12, `The fixed Math.${name} must stay accurate for ${x}`);
+  return value;
+};
+Math.exp = portable('exp', originalExp, x => {
+  let term = 1, sum = 1;
+  for (let n = 1; n <= 30; n++) sum += term *= x / n;
+  return sum;
+});
+Math.sin = portable('sin', originalSin, x => {
+  let term = x, sum = x;
+  for (let n = 2; n <= 40; n += 2) sum += term *= -x * x / (n * (n + 1));
+  return sum;
+});
 const source = STARTER_PLAYS[0];
 const originalSource = structuredClone(source);
 const settings = () => structuredClone(DEFAULT_SIMULATION_SETTINGS);
@@ -70,8 +89,9 @@ const scripted = createSimulationRun(source, { ...settings(), offenseMode: 'scri
 assert.equal(scripted.settings.offenseOffBall, 'off');
 assert.deepEqual(scripted.settings.automaticActions, { screen: false, handoff: false, pickRoll: false, offBallScreen: false });
 
-// Release-context snapshots include every display/diagnostic sample.
-// Historical pre-validation hashes remain in the fixture for before/after audits.
+// Portable-math snapshots include every display/diagnostic sample.
+// Historical hashes remain in the fixture for before/after audits. The
+// releaseContext ones were recorded on ARM with its own Math.exp and Math.sin.
 const baselineFile = JSON.parse(readFileSync(new URL('../tests/fixtures/simulation-settings-baseline.json', import.meta.url)));
 assert.equal(Math.random(), baselineFile.randomSample);
 const baseline = baselineFile.cases;
@@ -86,11 +106,11 @@ for (const fixture of baseline) {
   while (current.elapsedMs < current.durationMs) {
     advanceSimulationState(current, 50);
     hash.update(JSON.stringify([current.elapsedMs, current.durationMs, getSimulationFrame(current), observeCounterLabRun(current)]));
-    assert.ok(++steps <= fixture.releaseContextSteps);
+    assert.ok(++steps <= fixture.portableMathSteps);
   }
-  assert.equal(hash.digest('hex'), fixture.releaseContextSha256, `Exact release-context replay/diagnostic equality: ${JSON.stringify(input)}`);
-  assert.equal(steps, fixture.releaseContextSteps);
+  assert.equal(hash.digest('hex'), fixture.portableMathSha256, `Exact replay/diagnostic equality: ${JSON.stringify(input)}`);
+  assert.equal(steps, fixture.portableMathSteps);
   assert.deepEqual(input, fixture.settings);
 }
-Math.random = originalRandom;
-console.log(`Simulation settings passed: ${invalid.length} malformed inputs across direct/prepared/update/advance boundaries; unchanged state on failure, defaults, mutable caller inputs, scripted overrides and ${baseline.length} exact release-context deterministic trials across all ${STARTER_PLAYS.length} starters`);
+Object.assign(Math, { random: originalRandom, exp: originalExp, sin: originalSin });
+console.log(`Simulation settings passed: ${invalid.length} malformed inputs across direct/prepared/update/advance boundaries; unchanged state on failure, defaults, mutable caller inputs, scripted overrides and ${baseline.length} exact deterministic trials across all ${STARTER_PLAYS.length} starters`);
