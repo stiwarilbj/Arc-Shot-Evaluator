@@ -18,15 +18,25 @@ export function processingModeLabel(value: unknown) {
   return PROCESSING_MODE_OPTIONS.find((option) => option.value === value)?.label ?? "Normal";
 }
 
-export function browserSamplingPlan(mode: ProcessingMode, durationSeconds: number) {
-  const duration = Number.isFinite(durationSeconds) && durationSeconds > 0 ? durationSeconds : 1;
-  const plan = mode === "fast"
-    ? { framesPerSecond: 2, minimum: 14, maximum: 80, candidateLimit: 4 }
-    : mode === "deep"
-      ? { framesPerSecond: 7.5, minimum: 30, maximum: 220, candidateLimit: 10 }
-      : { framesPerSecond: 3.75, minimum: 22, maximum: 120, candidateLimit: 7 };
+export interface BrowserScanPlan {
+  /** Frames between looks for the ball and hoop across the whole video. */
+  searchStride: number;
+  /** Frames between looks while the ball is near the hoop. The rim needs these in every mode. */
+  rimStride: number;
+  /** Frames between player pose samples around a release. */
+  poseStride: number;
+}
+
+/** Choose which frames to read. Strides share a grid so each frame is read at most once. */
+export function browserScanPlan(mode: ProcessingMode, fps: number, durationSeconds: number): BrowserScanPlan {
+  const rimStride = Math.max(1, Math.round(fps / 30));
+  const grid = fps / rimStride;
+  const rate = { fast: 6, normal: 7.5, deep: 10 }[mode];
+  // Shots are still found at four looks a second, which keeps long practice videos manageable.
+  const searchRate = Math.max(4, Math.min(rate, 900 / Math.max(1, durationSeconds)));
   return {
-    sampleCount: Math.min(plan.maximum, Math.max(plan.minimum, Math.round(duration * plan.framesPerSecond))),
-    candidateLimit: plan.candidateLimit,
+    rimStride,
+    searchStride: rimStride * Math.max(1, Math.round(grid / searchRate)),
+    poseStride: rimStride * 2,
   };
 }

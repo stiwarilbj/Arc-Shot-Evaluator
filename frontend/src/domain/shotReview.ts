@@ -1,9 +1,49 @@
-import type { AnalysisSession, ShotAnalysis, ShotMode } from "./analysisTypes";
+import type { AnalysisSession, ShotAnalysis, ShotMode, ShotOutcome } from "./analysisTypes";
 import { browserFlightMetrics } from "./browserShotMetrics.ts";
 import { browserReleasePose, browserTemporalMechanics, BROWSER_MOTION_WINDOW_FLAG, VISIBLE_FORM_REVIEW_FLAG } from "./browserPose.ts";
 import { browserCoaching, coachingMeasurements } from "./browserCoaching.ts";
 
 const EXCLUDED_JUMP_SHOT_TYPES = new Set(["layup", "dunk", "pass", "pump_fake"]);
+
+export const PREDICTED_LABELS: Record<ShotOutcome, string> = { make: "Will go in", miss: "Will miss", review: "No prediction" };
+export const ACTUAL_LABELS: Record<ShotOutcome, string> = { make: "Made it", miss: "Missed", review: "Can’t tell" };
+
+export const OUTCOME_SET_IN_REVIEW = "Outcome set during local review";
+export const ADDED_IN_REVIEW_FLAG = "Added in browser review";
+
+/**
+ * Everything the reviewer has set on a shot. Earlier saves listed only the
+ * latest edit, but each one also left its own mark.
+ */
+export function correctedFields({ evidence, flags }: ShotAnalysis) {
+  const fields = new Set(evidence.correction?.fields);
+  if (flags?.includes(ADDED_IN_REVIEW_FLAG)) fields.add("outcome").add("release_frame");
+  if (evidence.outcome_basis === OUTCOME_SET_IN_REVIEW) fields.add("outcome");
+  if (evidence.correction && evidence.motion_events?.timing_source === "manual_review") fields.add("release_frame");
+  if (evidence.correction && evidence.shooter_id && evidence.pose_track_id && evidence.shooter_id !== evidence.pose_track_id) {
+    fields.add("shooter_id");
+  }
+  return fields;
+}
+
+interface ShotCall {
+  outcome: ShotOutcome;
+  basis: string;
+}
+
+/** What the flight pointed to, kept apart from what really happened at the rim. */
+export function shotCalls(shot: ShotAnalysis): { predicted: ShotCall; actual: ShotCall } {
+  const { shot_prediction: prediction, outcome_assessment: assessment, outcome_basis: basis } = shot.evidence;
+  const none: ShotCall = { outcome: "review", basis: "This review has no flight prediction." };
+  if (correctedFields(shot).has("outcome")) {
+    return { predicted: prediction ?? none, actual: { outcome: shot.outcome, basis: "You set this result." } };
+  }
+  // Earlier versions stored a guess from the flight as the result itself.
+  if (!prediction && assessment?.source === "predicted") {
+    return { predicted: assessment, actual: { outcome: "review", basis: "The video didn’t clearly show what happened at the rim." } };
+  }
+  return { predicted: prediction ?? none, actual: { outcome: shot.outcome, basis: basis ?? "" } };
+}
 
 export function isReleaseFrame(frame: number, frameCount: number) {
   return Number.isSafeInteger(frame) && frame >= 0 && frame < frameCount;
@@ -73,22 +113,19 @@ export function browserShotReview(sessionId: string, reviewedShots: ShotAnalysis
   let confidence = 0;
   for (const shot of chronological) {
     confidence += shot.observation_confidence ?? shot.confidence;
-    if (shot.evidence.outcome_assessment?.source === "predicted") {
-      if (shot.outcome === "make") predictedMakes += 1;
-      if (shot.outcome === "miss") predictedMisses += 1;
-      streak = 0;
-      continue;
-    }
+    const { predicted, actual: { outcome } } = shotCalls(shot);
+    if (predicted.outcome === "make") predictedMakes += 1;
+    if (predicted.outcome === "miss") predictedMisses += 1;
     if (isJumpShot && shot.evidence.shot_type === "three_pointer"
-        && (shot.outcome === "make" || shot.outcome === "miss")) {
+        && (outcome === "make" || outcome === "miss")) {
       threePointAttempts += 1;
-      if (shot.outcome === "make") threePointMakes += 1;
+      if (outcome === "make") threePointMakes += 1;
     }
-    if (shot.outcome === "make") {
+    if (outcome === "make") {
       makes += 1;
       streak += 1;
       bestStreak = Math.max(bestStreak, streak);
-    } else if (shot.outcome === "miss") {
+    } else if (outcome === "miss") {
       misses += 1;
       streak = 0;
     }
@@ -99,7 +136,7 @@ export function browserShotReview(sessionId: string, reviewedShots: ShotAnalysis
     attempts,
     makes,
     misses,
-    review: attempts - decided - predictedMakes - predictedMisses,
+    review: attempts - decided,
     predicted_makes: predictedMakes,
     predicted_misses: predictedMisses,
     fg_pct: observed,
@@ -232,4 +269,55 @@ export function refreshBrowserShotReview(session: AnalysisSession): AnalysisSess
   });
   const review = browserShotReview(session.session.id, shots, session.shot_mode ?? shots[0]?.shot_mode, session.coaching_history);
   return { ...session, shots: review.shots, summary: review.summary, artifacts: { ...session.artifacts, ...review.shotArtifacts } };
+}
+
+/**
+ * Bring a saved example review up to date with a fresh analysis of the same
+ * clip, keeping anything the reviewer corrected or added.
+ */
+export function upgradeBrowserReview(saved: AnalysisSession, fresh: AnalysisSession): AnalysisSession {
+  const reviewed = saved.shots.filter((shot) => shot.evidence.correction || !shot.flags.includes(BROWSER_MOTION_WINDOW_FLAG));
+  const kept = new Set<ShotAnalysis>();
+  let nextId = Math.max(0, ...saved.shots.map((shot) => shot.id)) + 1;
+  const ids = new Set<number>();
+  const shots = fresh.shots.map((shot) => {
+    const nearest = (list: ShotAnalysis[]) => list.filter((item) => !kept.has(item) && !ids.has(item.id)
+      && Math.abs(item.release_time - shot.release_time) <= 0.6)
+      .sort((a, b) => Math.abs(a.release_time - shot.release_time) - Math.abs(b.release_time - shot.release_time))[0];
+    const correction = nearest(reviewed);
+    if (correction) {
+      kept.add(correction);
+      ids.add(correction.id);
+      const fields = correctedFields(correction);
+      const { evidence } = correction;
+      const keep = <K extends keyof ShotAnalysis["evidence"]>(key: K) =>
+        fields.has(key) ? { [key]: evidence[key] } : {};
+      return {
+        ...shot,
+        id: correction.id,
+        ...(fields.has("outcome") ? { outcome: correction.outcome, confidence_label: correction.confidence_label } : {}),
+        ...(fields.has("release_frame") ? {
+          release_frame: correction.release_frame, release_time: correction.release_time, end_frame: correction.end_frame,
+        } : {}),
+        evidence: {
+          ...shot.evidence,
+          ...(fields.has("outcome") ? { outcome_basis: evidence.outcome_basis, outcome_assessment: undefined } : {}),
+          ...keep("shooter_id"), ...keep("shooting_hand"), ...keep("shot_type"), ...keep("defender_ids"),
+          ...keep("team_assignments"), ...keep("player_height_m"),
+          ...(fields.has("shot_type") ? { statistics_eligibility: evidence.statistics_eligibility } : {}),
+          correction: { ...evidence.correction, source: "local_user" as const, fields: [...fields] },
+        },
+      };
+    }
+    const id = nearest(saved.shots)?.id ?? nextId++;
+    ids.add(id);
+    return { ...shot, id };
+  });
+  return refreshBrowserShotReview({
+    ...saved,
+    ...fresh,
+    session: { ...fresh.session, id: saved.session.id, created_at: saved.session.created_at },
+    coaching_history: saved.coaching_history,
+    shots: [...shots, ...reviewed.filter((shot) => !kept.has(shot))],
+  });
 }

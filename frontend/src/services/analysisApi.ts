@@ -1,5 +1,5 @@
 import type { AnalysisJobState, AnalysisSession, ExampleVideo, ProcessingMode, ShotAnalysis, ShotMode } from "../domain/analysisTypes";
-import { browserShotEndFrame, isReleaseFrame, refreshBrowserShotReview, releaseFrameError, reviewJumpShotClassification, reviewShotMotion } from "../domain/shotReview";
+import { ADDED_IN_REVIEW_FLAG, browserShotEndFrame, correctedFields, isReleaseFrame, OUTCOME_SET_IN_REVIEW, refreshBrowserShotReview, releaseFrameError, reviewJumpShotClassification, reviewShotMotion } from "../domain/shotReview";
 import { IS_GITHUB_PAGES } from "../runtime";
 
 const browserSessions = new Map<string, AnalysisSession>();
@@ -146,7 +146,7 @@ export async function correctSavedShot(
             ...shot.evidence,
             ...(correction.outcome === undefined ? {} : {
               outcome_assessment: undefined,
-              outcome_basis: "Outcome set during local review",
+              outcome_basis: OUTCOME_SET_IN_REVIEW,
             }),
             shooter_id: correction.shooter_id === undefined ? shot.evidence.shooter_id : correction.shooter_id,
             shooting_hand: correction.shooting_hand ?? shot.evidence.shooting_hand,
@@ -154,7 +154,12 @@ export async function correctSavedShot(
             defender_ids: correction.defender_ids ?? shot.evidence.defender_ids,
             team_assignments: correction.team_assignments ?? shot.evidence.team_assignments,
             player_height_m: correction.player_height_m === undefined ? shot.evidence.player_height_m : correction.player_height_m,
-            correction: { source: "local_user", updated_at: new Date().toISOString(), fields: Object.keys(correction), comment: correction.comment },
+            correction: {
+              source: "local_user",
+              updated_at: new Date().toISOString(),
+              fields: [...new Set([...correctedFields(shot), ...Object.keys(correction)])],
+              comment: correction.comment ?? shot.evidence.correction?.comment,
+            },
           },
         };
         const reviewed = reviewShotMotion(updated, fps, takeoff);
@@ -196,7 +201,7 @@ export async function addManualShot(
         entry_angle_deg: null,
         arc_peak_m: null,
         form: { elbow: null, knee: null, shoulder: null, hip: null },
-        flags: ["Added in browser review"],
+        flags: [ADDED_IN_REVIEW_FLAG],
         evidence: {
           observed_ball_frames: 0,
           tracked_frames: 0,

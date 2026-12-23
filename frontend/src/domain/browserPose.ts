@@ -1,4 +1,5 @@
 import type { BrowserPoseFrame, BrowserPoseOverlay, PoseKeypoint, ShotAnalysis } from "./analysisTypes";
+import { blendPoses } from "./browserShooter.ts";
 
 export const BROWSER_MOTION_WINDOW_FLAG = "Motion window ready for review";
 export const VISIBLE_FORM_REVIEW_FLAG = "Visible form needs review";
@@ -62,6 +63,22 @@ export function browserPoseAtTime(
     }
   }
   return best?.keypoints.some((candidate) => candidate?.[2] >= 0.16) ? best : undefined;
+}
+
+/** The pose to draw at a moment, blended between samples so the skeleton keeps up with fast arms. */
+export function browserPoseBetween(overlay: BrowserPoseOverlay | undefined, time: number, trackId?: string) {
+  const nearest = browserPoseAtTime(overlay, time, trackId);
+  if (!overlay || !nearest) return nearest;
+  const frame = time * overlay.fps;
+  const step = Math.max(overlay.stride ?? 1, overlay.fps * 0.05) * 2.1;
+  let before: BrowserPoseFrame | undefined;
+  let after: BrowserPoseFrame | undefined;
+  for (const pose of overlay.frames) {
+    if (pose.track_id !== nearest.track_id) continue;
+    if (pose.frame <= frame && (!before || pose.frame > before.frame)) before = pose;
+    if (pose.frame >= frame && (!after || pose.frame < after.frame)) after = pose;
+  }
+  return before && after && after.frame - before.frame <= step ? blendPoses(before, after, frame) : nearest;
 }
 
 function motionSample(frame: BrowserPoseFrame, fps: number): PoseMotionSample | undefined {

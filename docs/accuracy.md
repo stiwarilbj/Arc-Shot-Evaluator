@@ -2,7 +2,8 @@
 
 ARCade Hoops reports four different things for a shot:
 
-- `outcome` is the observed make, miss, or review state.
+- `outcome` is the observed make, miss, or review state. The website shows it as
+  **Actual**, apart from its **Predicted** result.
 - `confidence` (also exported as `observation_confidence`) describes the
   evidence for that state: ball tracking, rim geometry, pose association, and
   whether the trajectory completed.
@@ -34,6 +35,47 @@ provenance layer. A correction can change an outcome or release frame without
 rewriting the original video or detector trace. Jump-shot reviews can also
 assign shooter, teammate, opponent, or official roles to persistent tracks so
 a nearby referee or teammate is not counted as a defender.
+
+## Website results on the supplied clips
+
+The website reports `evidence.shot_prediction` (where the arc was heading) and
+`outcome` with `evidence.outcome_assessment` (what the ball and net did). They
+use different frames. The prediction stops when the ball reaches rim height and
+the result starts there, so neither can copy the other.
+
+A person watched each supplied clip to set the expected result. Every example
+gives the results below in Normal and Deep, both as a supplied example and as
+an upload. `npm run test:shot-outcomes` checks the prepared data against them.
+`node scripts/test-shot-results-browser.mjs` checks what a built website shows for
+every example and for sample uploads. Its header explains how to run it.
+
+| Clip | Predicted | Actual | Watched result |
+| --- | --- | --- | --- |
+| Example 01 | Will go in | Made it | Make |
+| Example 02 | Will miss | Missed | Miss off the back of the rim |
+| Example 03 | Will go in | Missed | On target, bounced up, and fell in front of the net |
+| Example 04 | Will go in | Made it | Make |
+| Example 05 | Will miss | Missed | Miss off the back of the rim |
+| Example 06 | Will go in | Made it | Make |
+| Example 07 | Will go in | Made it | Make |
+| Example 08 | Will miss | Missed | Miss |
+| Example 09 | Will go in | Made it | Make |
+| Example 10 | Will miss | Missed | Airball |
+| Example 11 | Will go in | Made it | Make |
+| Example 12, first shot | Will go in | Missed | On target, then rimmed out |
+| Example 12, second shot | Will go in | Made it | Make, with a camera cut in mid-air |
+
+`examples/20.0-26.0.mp4` is not in the hosted grid. Its first shot reads as a
+make. Its second reads **Can’t tell** because the clip ends before the ball
+comes down.
+
+These clips also set the thresholds, so they show that the analyzer handles
+them. They are not a held-out accuracy score. All of them are broadcast free
+throws. Phone footage, three-pointers, layups, bank shots, and views from
+straight behind the hoop have no measured accuracy yet. The prediction compares
+the arc with the hoop in the picture and doesn’t model bounces off the rim or
+backboard, so a shot that rattles in or banks in can show **Will miss** and
+**Made it**.
 
 ## Jump-shot mode
 

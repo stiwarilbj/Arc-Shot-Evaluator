@@ -2,6 +2,10 @@ import type { BrowserPoseFrame, PoseKeypoint } from "./analysisTypes";
 
 type Box = NonNullable<BrowserPoseFrame["box"]>;
 
+/** A clear detection can start following someone. A faint one, from blur or compression, can only continue. */
+const CLEAR_PERSON = 0.38;
+const FAINT_PERSON = 0.2;
+
 function overlap(first: Box, second: Box) {
   const width = Math.max(0, Math.min(first[2], second[2]) - Math.max(first[0], second[0]));
   const height = Math.max(0, Math.min(first[3], second[3]) - Math.max(first[1], second[1]));
@@ -18,7 +22,7 @@ export function decodePoseDetections(
   for (let index = 0; index < count; index++) {
     const read = (channel: number) => values[channel * count + index];
     const confidence = read(4);
-    if (confidence < 0.38) continue;
+    if (confidence < FAINT_PERSON) continue;
     const x = (read(0) - left) / scale;
     const y = (read(1) - top) / scale;
     const halfWidth = read(2) / (2 * scale);
@@ -39,6 +43,20 @@ export function decodePoseDetections(
     if (selected.length === 20) break;
   }
   return selected;
+}
+
+/** Turn a pose found in a flipped picture back around, swapping left and right joints with it. */
+export function mirrorPose(pose: BrowserPoseFrame, center: number): BrowserPoseFrame {
+  const flip = (x: number) => 2 * center - x;
+  return {
+    ...pose,
+    box: pose.box && [flip(pose.box[2]), pose.box[1], flip(pose.box[0]), pose.box[3]],
+    // The nose comes first, then every joint is a left and right pair.
+    keypoints: pose.keypoints.map((_, index): PoseKeypoint => {
+      const [x, y, confidence] = pose.keypoints[index === 0 ? 0 : index % 2 ? index + 1 : index - 1];
+      return [flip(x), y, confidence];
+    }),
+  };
 }
 
 function anchor(pose: BrowserPoseFrame, box: Box) {
@@ -70,7 +88,8 @@ export function trackPoseDetections(samples: BrowserPoseFrame[][], fps: number) 
         const distance = Math.hypot(x - previousX, y - previousY) / scale;
         const heightChange = Math.abs(height - previousHeight) / scale;
         return distance <= 0.22 && heightChange < 0.4
-          ? [{ index, id: track.track_id, cost: distance + heightChange * 0.13 + (1 - overlap(pose.box, track.box)) * 0.14 }]
+          ? [{ index, id: track.track_id, cost: distance + heightChange * 0.13 + (1 - overlap(pose.box, track.box)) * 0.14
+            + (pose.confidence < CLEAR_PERSON ? 0.1 : 0) }]
           : [];
       });
     }).sort((first, second) => first.cost - second.cost);
@@ -82,6 +101,7 @@ export function trackPoseDetections(samples: BrowserPoseFrame[][], fps: number) 
       used.add(match.id);
     }
     detections.forEach((pose, index) => {
+      if (!assignments.has(index) && pose.confidence < CLEAR_PERSON) return;
       const id = assignments.get(index) ?? `person-${++sequence}`;
       const tracked = { ...pose, track_id: id };
       tracks.set(id, tracked);

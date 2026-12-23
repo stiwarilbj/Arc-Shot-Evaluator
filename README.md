@@ -10,7 +10,16 @@ Open **Shot Analyzer** on the website or in the downloaded app to add basketball
 
 On GitHub Pages, the browser runs the ball, rim, and pose models on the device. Use a browser-playable format such as H.264 MP4. Add personal clips again after reloading the page. The downloaded app uses the original Python pipeline for format normalization and annotated video exports. Videos stay on your device in both versions.
 
-Select a shot below the video to review **Coach Notes**, measurements, and **Form at release**. The **Analysis Queue** sits below the shot selector. Use the review controls to correct an outcome, add notes, or export shot data. On smaller screens, scroll down for the full review.
+Every shot shows two answers side by side:
+
+- **Predicted** is where the ball was heading in the air, before it reached the hoop: **Will go in** or **Will miss**.
+- **Actual** is what happened: **Made it** or **Missed**. It says **Can’t tell** when the video doesn’t clearly show the ball and net at the hoop, or ends too soon.
+
+They can disagree. A shot that’s on target and then rims out shows **Will go in** and **Missed**. If the actual result is wrong, set it under **What actually happened?** and your makes and misses update. The prediction stays as it was. Predictions come from the website’s analyzer, so shots from the downloaded app show **No prediction** beside their actual result.
+
+On the website, **Normal** and **Deep** check the ball, rim, and net equally closely. Deep also searches the video more often and studies the shooter’s body up close through the release, so it takes longer. Keep the hoop in view for a make or miss. The supplied examples are broadcast free throws, so [other angles and shot types are less tested](docs/accuracy.md#website-results-on-the-supplied-clips).
+
+Select a shot below the video to review **Coach Notes**, measurements, and **Form at release**. The **Analysis Queue** sits below the shot selector. Use the review controls to correct a result or release frame, add notes, or export shot data. On smaller screens, scroll down for the full review.
 
 On GitHub Pages, **Coach Notes** picks three cues from [200 drills across ten shooting skills](docs/feature-guide.md#coach-notes). Try one at a time. Select **Why these tips?** to see the measurements, match scores and sources. A higher match means the drill fits what the camera saw. It doesn’t predict whether you’ll score. If tracking is incomplete, practice or recording checks fill the remaining spots.
 
@@ -22,7 +31,7 @@ Select the **ARC** logo for demos or choose another tool from the navigation.
 
 | **Workspace**                                                                        | **What you can do**                                                                                           |
 | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
-| [Shot Analyzer](https://stiwarilbj.github.io/Arc-Shot-Evaluator/#shot-analyzer)      | Analyze videos, review the shooter’s pose and release timing, and export shot data |
+| [Shot Analyzer](https://stiwarilbj.github.io/Arc-Shot-Evaluator/#shot-analyzer)      | Analyze videos, compare each shot’s predicted and actual result, review the shooter’s pose and release timing, and export shot data |
 | [Playbook](https://stiwarilbj.github.io/Arc-Shot-Evaluator/#playbook)                | Draw and simulate plays, choreograph timing, rehearse roles, teach reads, check spacing, connect bait to payoff, build walkthroughs, and exchange player responsibilities across endings |
 | [Counter Lab](https://stiwarilbj.github.io/Arc-Shot-Evaluator/#counter-lab)          | Test defenses, follow recorded openings through a possession, compare repairs, and replay a defender’s dilemma |
 | [Others → Guess the Jumper](https://stiwarilbj.github.io/Arc-Shot-Evaluator/#jumper) | Mask and edit jumpshots, keep a private library, and guess the shooter · Desktop and split-screen layouts fit without page scrolling |
