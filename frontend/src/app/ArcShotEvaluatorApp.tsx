@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { BarChart3, CircleDot, Waypoints } from "lucide-react";
 import { CoachNotes } from "../features/analysis/CoachNotes";
 import { ShotDataPanel } from "../features/analysis/ShotDataPanel";
@@ -122,6 +122,7 @@ export function ArcShotEvaluatorApp() {
   const [examplesError, setExamplesError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selectedShot, setSelectedShot] = useState(0);
+  const [shotSelections, setShotSelections] = useState(0);
   const [reviewOpening, setReviewOpening] = useState(0);
   const [mode, setMode] = useState<VideoMode>("pose");
   const { workspace, changeWorkspace, analysisView: tab, changeAnalysisView: setTab, jumperView, changeJumperView, playbookView, rolePlayerId, changePlaybookView } = useWorkspaceNavigation();
@@ -506,6 +507,12 @@ export function ArcShotEvaluatorApp() {
     setError(null);
   }
 
+  // A review replaces the page it was opened from, so start at its top. One that
+  // opens while another tool is showing leaves that tool where it was.
+  useLayoutEffect(() => {
+    if (reviewOpening && workspace === "analyzer") window.scrollTo(0, 0);
+  }, [reviewOpening]);
+
   function handleSessionChange(next: AnalysisSession) {
     setSession((current) => current?.session.id === next.session.id ? next : current);
     setQueue((current) => current.map((item) => (
@@ -556,9 +563,10 @@ export function ArcShotEvaluatorApp() {
 
       <main className="analysis-grid">
         <div className="analysis-main">
-          <VideoWorkspace key={reviewKey} session={session} shot={shot} mode={mode} onMode={setMode} active={workspace === "analyzer"} />
+          <VideoWorkspace key={reviewKey} session={session} shot={shot} mode={mode} onMode={setMode} selections={shotSelections} active={workspace === "analyzer"} />
           <ShotSelector key={`shots:${reviewKey}`} session={session} selected={selectedShot} onSelect={(index) => {
             setSelectedShot(index);
+            setShotSelections((count) => count + 1);
             setTab("shot");
           }} />
           {session.warnings.length ? <div className="warning-row" role="status">{session.warnings.map(formatUiStatement).join(" · ")}</div> : null}

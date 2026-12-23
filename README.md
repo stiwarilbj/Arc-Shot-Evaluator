@@ -19,7 +19,7 @@ They can disagree. A shot that’s on target and then rims out shows **Will go i
 
 On the website, **Normal** and **Deep** check the ball, rim, and net equally closely. Deep also searches the video more often and studies the shooter’s body up close through the release, so it takes longer. Keep the hoop in view for a make or miss. The supplied examples are broadcast free throws, so [other angles and shot types are less tested](docs/accuracy.md#website-results-on-the-supplied-clips).
 
-Select a shot below the video to review **Coach Notes**, measurements, and **Form at release**. The **Analysis Queue** sits below the shot selector. Use the review controls to correct a result or release frame, add notes, or export shot data. On smaller screens, scroll down for the full review.
+Select a shot below the video to review **Coach Notes**, measurements, and **Form at release**. The **Analysis Queue** sits below the shot selector. Use the review controls to correct a result, release frame, or shooter label, add notes, or export shot data. Most reviews fit on one laptop screen. On smaller screens, scroll down for the full review. If your browser blocks site storage, notes last only while the review is open.
 
 On GitHub Pages, **Coach Notes** picks three cues from [200 drills across ten shooting skills](docs/feature-guide.md#coach-notes). Try one at a time. Select **Why these tips?** to see the measurements, match scores and sources. A higher match means the drill fits what the camera saw. It doesn’t predict whether you’ll score. If tracking is incomplete, practice or recording checks fill the remaining spots.
 

@@ -1825,10 +1825,12 @@ def refresh_saved_analysis(payload: dict) -> dict:
             fps = float(payload.get("session", {}).get("fps") or 0.0)
             if fps > 0:
                 raw["release_time"] = round(correction["release_frame"] / fps, 3)
-        if correction.get("shooter_id") is not None:
+        if "shooter_id" in correction:
+            # A saved null removes the label, including one the detector supplied.
+            shooter_id = correction["shooter_id"]
             raw["evidence"] = {
                 **dict(raw.get("evidence") or {}),
-                "shooter_id": str(correction["shooter_id"]),
+                "shooter_id": None if shooter_id is None else str(shooter_id),
             }
         raw["correction"] = {
             "source": "local_user",

@@ -18,7 +18,8 @@ interface VideoWorkspaceProps {
   shot: ShotAnalysis | null;
   mode: VideoMode;
   onMode: (mode: VideoMode) => void;
-  seekRequest?: { time: number } | null;
+  /** Counts shot selections, so choosing the open shot again returns to it. */
+  selections?: number;
   active?: boolean;
 }
 
@@ -56,7 +57,7 @@ function formatRate(rate: number) {
   return `${rate % 1 === 0 ? rate.toFixed(1) : rate}×`;
 }
 
-export function VideoWorkspace({ session, shot, mode, onMode, seekRequest = null, active = true }: VideoWorkspaceProps) {
+export function VideoWorkspace({ session, shot, mode, onMode, selections = 0, active = true }: VideoWorkspaceProps) {
   const workspaceRef = useRef<HTMLElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const timelineRef = useRef<HTMLInputElement>(null);
@@ -182,11 +183,7 @@ export function VideoWorkspace({ session, shot, mode, onMode, seekRequest = null
   useLayoutEffect(() => { latestPreviewStart.current = previewStart; }, [previewStart]);
   useEffect(() => {
     if (shot) seekVideo(latestPreviewStart.current);
-  }, [shot?.id, releaseTime, seekVideo]);
-
-  useEffect(() => {
-    if (seekRequest) seekVideo(seekRequest.time);
-  }, [seekRequest, seekVideo]);
+  }, [shot?.id, releaseTime, selections, seekVideo]);
 
   useEffect(() => {
     function pauseWhenHidden() {

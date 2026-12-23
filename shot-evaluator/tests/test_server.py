@@ -1,4 +1,5 @@
 import json
+from concurrent.futures import ThreadPoolExecutor
 
 from fastapi.testclient import TestClient
 
@@ -132,3 +133,79 @@ def test_manual_attempt_can_be_corrected_without_rewriting_analysis(tmp_path, mo
     assert corrected.json()["shots"][0]["outcome"] == "make"
     assert corrected.json()["shots"][0]["evidence"]["shooter_id"] == "player-1"
     assert (session_dir / "analysis.json").read_text() == original
+
+
+def test_manual_attempt_cannot_reuse_a_frame(tmp_path, monkeypatch) -> None:
+    session_dir = tmp_path / "session-4"
+    session_dir.mkdir()
+    (session_dir / "analysis.json").write_text(json.dumps({
+        "session": {"id": "session-4", "fps": 30},
+        "shots": [{"id": 1, "outcome": "make", "release_frame": 30, "end_frame": 60}],
+    }))
+    monkeypatch.setattr(api_module, "ANALYSIS_SESSIONS_DIR", tmp_path)
+    monkeypatch.setattr(pipeline, "ANALYSIS_SESSIONS_DIR", tmp_path)
+    client = TestClient(app)
+    shots_url = "/api/sessions/session-4/shots"
+
+    def add(frame: int):
+        return client.post(shots_url, json={"outcome": "miss", "release_frame": frame})
+
+    detected = add(30)
+    assert detected.status_code == 409
+    assert "already uses this frame" in detected.json()["detail"]
+    assert not (session_dir / "corrections.json").exists()
+
+    # A double-click sends the same attempt twice, and both can arrive together.
+    with ThreadPoolExecutor(8) as pool:
+        assert sorted(response.status_code for response in pool.map(add, [45] * 8)) == [200] + [409] * 7
+
+    # Moving a shot frees its old frame and takes the new one.
+    assert client.patch(f"{shots_url}/1", json={"release_frame": 32}).status_code == 200
+    assert add(32).status_code == 409
+    assert [shot["release_frame"] for shot in add(30).json()["shots"]] == [32, 45, 30]
+
+
+def test_shooter_label_can_be_removed(tmp_path, monkeypatch) -> None:
+    session_dir = tmp_path / "session-5"
+    session_dir.mkdir()
+    (session_dir / "analysis.json").write_text(json.dumps({
+        "session": {"id": "session-5", "fps": 30},
+        "shots": [{"id": 1, "outcome": "make", "release_frame": 30, "evidence": {"shooter_id": "detected"}}],
+    }))
+    monkeypatch.setattr(api_module, "ANALYSIS_SESSIONS_DIR", tmp_path)
+    monkeypatch.setattr(pipeline, "ANALYSIS_SESSIONS_DIR", tmp_path)
+    client = TestClient(app)
+    shots_url = "/api/sessions/session-5/shots"
+    assert client.post(shots_url, json={"release_frame": 45, "shooter_id": "added"}).status_code == 200
+
+    def labels(result: dict) -> list:
+        return [shot["evidence"].get("shooter_id") for shot in result["shots"]]
+
+    assert labels(client.patch(f"{shots_url}/1", json={"shooter_id": "player-1"}).json()) == ["player-1", "added"]
+    # A later timing correction leaves the label alone.
+    assert labels(client.patch(f"{shots_url}/1", json={"release_frame": 31}).json()) == ["player-1", "added"]
+    client.patch(f"{shots_url}/1", json={"shooter_id": None})
+    assert labels(client.patch(f"{shots_url}/2", json={"shooter_id": None}).json()) == [None, None]
+    assert labels(client.get("/api/sessions/session-5").json()) == [None, None]
+
+
+def test_reloaded_job_includes_saved_corrections(tmp_path, monkeypatch) -> None:
+    session_dir = tmp_path / "session-6"
+    session_dir.mkdir()
+    result = {
+        "session": {"id": "session-6", "fps": 30},
+        "shots": [{"id": 1, "outcome": "make", "release_frame": 30, "end_frame": 60}],
+    }
+    (session_dir / "analysis.json").write_text(json.dumps(result))
+    monkeypatch.setattr(api_module, "ANALYSIS_SESSIONS_DIR", tmp_path)
+    monkeypatch.setattr(pipeline, "ANALYSIS_SESSIONS_DIR", tmp_path)
+    monkeypatch.setitem(api_module.jobs, "session-6", {"id": "session-6", "status": "done", "result": result})
+    client = TestClient(app)
+    client.patch("/api/sessions/session-6/shots/1", json={"outcome": "miss"})
+    client.post("/api/sessions/session-6/shots", json={"outcome": "miss", "release_frame": 45})
+
+    reloaded = client.get("/api/jobs/session-6").json()
+
+    assert reloaded["status"] == "done"
+    assert [(shot["outcome"], shot["release_frame"]) for shot in reloaded["result"]["shots"]] == [("miss", 30), ("miss", 45)]
+    assert result["shots"][0]["outcome"] == "make"

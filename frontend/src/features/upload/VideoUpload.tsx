@@ -49,7 +49,10 @@ export function VideoUpload({ error, onFiles, processingMode, onProcessingModeCh
           setDragging(true);
         }}
         onDragOver={(event) => event.preventDefault()}
-        onDragLeave={() => setDragging(false)}
+        onDragLeave={(event) => {
+          // Moving onto the icon or label inside the box also counts as leaving it.
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false);
+        }}
         onDrop={(event) => {
           event.preventDefault();
           setDragging(false);

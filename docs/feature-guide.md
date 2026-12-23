@@ -46,6 +46,7 @@ on GitHub Pages. The downloaded app supports additional formats.
   **Deep**. The ARCade Hoops queue runs one clip at a time.
 - Use **Overview**, **Shot**, and **Tracking** to review the session, selected
   attempt, and player movement. Select a shot thumbnail to jump to the attempt.
+  Select it again to go back to the start of that attempt.
   **Pose** opens first when available. Select **Original** for the source video
   or **Annotated** for the local video export.
 - **Predicted** and **Actual** sit at the top of each shot. Predicted fits the
@@ -81,9 +82,15 @@ on GitHub Pages. The downloaded app supports additional formats.
   across frames, and estimates shot measurements when the footage supports
   them. It marks uncertain measurements and outcomes for review. Future FT%
   requires a validated forecasting model.
-- The shot panel supports outcome and timing review, notes, and downloads. The
-  original evaluator writes annotated clips and shot data under
-  `shot-evaluator/sessions/`.
+- The shot panel supports outcome, timing, and shooter label review, added
+  attempts, notes, and downloads. To remove a shooter label, clear the field and
+  save. Each release frame can hold one attempt. Notes are saved in the browser.
+  If it blocks site storage or runs out of room, they last while the review is
+  open and the panel says so.
+- On the website, **Shot data JSON** downloads as `shot-data.json`. The original
+  evaluator writes annotated clips, shot data, and your corrections under
+  `shot-evaluator/sessions/`. While the downloaded app is running, reloading the
+  page keeps your corrections.
 
 ### Coach Notes
 
