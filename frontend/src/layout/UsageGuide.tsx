@@ -89,7 +89,7 @@ export function UsageGuide() {
               <li>Choose Play to run the sequence; ARCade Hoops moves defenders, adjusts help and closeouts, then reads the live defense for an open cut, roll, post, drive, or perimeter pass before the shot</li>
               <li>Playback advances on a steady clock and blends positions between updates; passes and handoffs travel from the live ball position into a moving receiver's hands, and resuming after a pause or hidden tab does not jump ahead</li>
               <li>Use Auto actions in the left rail to choose which screens, handoffs, pick and rolls, and off-ball screens the simulator may add when a matchup allows</li>
-              <li>Set Offense AI and Defense AI to Standard, Pro, or Elite beside the court · Playbook starts at Elite; Counter Lab uses the standard AI</li>
+              <li>Set Offense AI and Defense AI to Standard, Pro, or Elite beside the court · Playbook and Counter Lab both start at Elite</li>
               <li>Turn on AI vision to label each defender’s job and see the offense’s next read; after the possession, the report shows what helped and hurt the look, or who stole the pass</li>
               <li>Pause while a player holds the ball to see the best reads from there; drag a marker to see how they change</li>
               <li>Open Defense schemes and choose Test every defense to run the play three times against each one, then pick a row to use that defense</li>
@@ -114,11 +114,12 @@ export function UsageGuide() {
             <h3>Break a play</h3>
             <ul>
               <li>From Playbook, choose Test in Counter Lab to carry over the current draft, or import a saved play or starter set</li>
-              <li>Choose defensive responses and compare the authored sequence with the simulator’s adaptive offense</li>
-              <li>Select a matchup to replay it; the timeline marks sustained loss of an opening and reports blocked authored passes separately</li>
-              <li>Repairs appear only after rerunning the changed actions shows at least five quality points gained or a resolved breakdown without lower final quality; compare the results and routes before saving a new Playbook copy</li>
+              <li>Choose which defenses to face, or AI finds the toughest, then how many possessions to play and how smart each side is</li>
+              <li>Compare only the drawn play with an offense that improvises when the drawing stops working</li>
+              <li>Defenses are ranked from toughest to easiest; choose one, then any numbered possession, to watch it and see where the play broke down</li>
+              <li>Changes appear only when they did better on new possessions; some adjust one move, and some are whole plays written by the AI · Compare them side by side before saving a new Playbook copy</li>
               <li>Use Arrows in either workspace to hide routes, show main on-ball actions, include off-ball actions, or include small movement trails · The preference applies to both workspaces; select a hidden Playbook action from Actions to edit it</li>
-              <li>Counter Lab scores are simulation outputs, not real-game probabilities; Playbook edits and repair saves preserve reports until another play is imported or the page reloads</li>
+              <li>Counter Lab scores are simulation outputs, not real-game probabilities; Playbook edits and repair saves preserve reports until you import another play, change the test, or reload the page</li>
             </ul>
           </article>
         </div>

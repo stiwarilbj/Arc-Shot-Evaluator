@@ -27,8 +27,9 @@ be `standard`, `pro`, or `elite`. Standard is the engine's earlier behavior exac
 so recordings without these fields still replay under the same engine version.
 Normalized settings leave `standard` out. Scripted offense ignores `offenseAI`, and
 `defenseStrategy: "off"` ignores `defenseAI`. Playbook starts from
-`PLAYBOOK_DEFAULT_SETTINGS` (both `elite`); Counter Lab, tests, and other callers use
-`DEFAULT_SIMULATION_SETTINGS`, which omits them. Saved Read Coach and walkthrough
+`PLAYBOOK_DEFAULT_SETTINGS` (both `elite`). Counter Lab also starts at `elite` with
+`aiVersion: 3` and steals on; with both sides on `standard` it uses
+`DEFAULT_SIMULATION_SETTINGS`, which omits them, as tests and other callers do. Saved Read Coach and walkthrough
 settings accept the same three values in the browser and the Python API.
 
 `aiVersion` picks the generation of Pro and Elite play: omitted or `1` is the first,

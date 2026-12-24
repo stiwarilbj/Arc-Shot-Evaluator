@@ -1,6 +1,6 @@
 # Shot release evaluation
 
-Playbook and Counter Lab share engine version 8. Saved version-1 drawings and
+Playbook and Counter Lab share one simulation engine. Saved version-1 drawings and
 the interface are unchanged. Release records are internal, in-memory simulation
 evidence; neither build uses a server or external model for this calculation.
 

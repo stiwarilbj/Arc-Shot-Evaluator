@@ -1,4 +1,5 @@
 import type { ActionDiagnostic } from "./simulation.ts";
+import { openingLook } from "./counterLabTypes.ts";
 import type { AdvantageRelay, AdvantageRelayEvent, AdvantageRelayEvidence, CounterLabFrame, CounterLabOpportunity } from "./counterLabTypes.ts";
 
 export const ADVANTAGE_OPENING_QUALITY = 55;
@@ -10,9 +11,9 @@ type OpeningEpisode = { createdAtMs: number; lostAtMs: number | null; lossConfir
 type LossSignal = { atMs: number; confirmedAtMs: number; frame: CounterLabFrame };
 
 const rankedOptions = (options: CounterLabOpportunity[]) => [...options].sort((a, b) =>
-  b.score - a.score || b.quality - a.quality || a.playerId - b.playerId || a.kind.localeCompare(b.kind));
+  b.score - a.score || openingLook(b) - openingLook(a) || a.playerId - b.playerId || a.kind.localeCompare(b.kind));
 const bestQualityOption = (options: CounterLabOpportunity[]) => [...options].sort((a, b) =>
-  b.quality - a.quality || b.score - a.score || a.playerId - b.playerId || a.kind.localeCompare(b.kind))[0] ?? null;
+  openingLook(b) - openingLook(a) || b.score - a.score || a.playerId - b.playerId || a.kind.localeCompare(b.kind))[0] ?? null;
 
 function evidenceAt(frame: CounterLabFrame, actionId: string | null = null): AdvantageRelayEvidence {
   const execution = frame.execution?.filter((action) => action.sequence === frame.sequence && action.startedAtMs !== null
@@ -29,7 +30,7 @@ function evidenceAt(frame: CounterLabFrame, actionId: string | null = null): Adv
 }
 
 function activeOption(frame: CounterLabFrame) {
-  return rankedOptions(frame.opportunities.filter((option) => option.quality >= ADVANTAGE_OPENING_QUALITY))[0]
+  return rankedOptions(frame.opportunities.filter((option) => openingLook(option) >= ADVANTAGE_OPENING_QUALITY))[0]
     ?? bestQualityOption(frame.opportunities);
 }
 
@@ -48,7 +49,7 @@ export function buildAdvantageRelay(diagnosticTrace: CounterLabFrame[], trace: C
     if (frame.shotPhase === "air" || frame.shotPhase === "result") break;
     lastEvaluatedMs = frame.elapsedMs;
     if (frame.ballPhase === "pass-in-flight") { pendingAtMs = null; pendingFrame = null; continue; }
-    const best = Math.max(0, ...frame.opportunities.map((option) => option.quality));
+    const best = Math.max(0, ...frame.opportunities.map(openingLook));
     if (best >= ADVANTAGE_OPENING_QUALITY) {
       if (!activeEpisode) {
         activeEpisode = { createdAtMs: frame.elapsedMs, lostAtMs: null, lossConfirmedAtMs: null };
@@ -141,7 +142,7 @@ export function buildAdvantageRelay(diagnosticTrace: CounterLabFrame[], trace: C
       if (beginAtMs - frame.elapsedMs > stepMs * 1.1) continue;
       if (frame.ballHandlerId !== transfer.giverId || frame.ballPhase !== "held") continue;
       const option = frame.opportunities.find((candidate) => candidate.kind === "pass" && candidate.playerId === transfer.receiverId
-        && candidate.quality >= ADVANTAGE_OPENING_QUALITY);
+        && openingLook(candidate) >= ADVANTAGE_OPENING_QUALITY);
       const activeAction = action.startedAtMs !== null && action.startedAtMs <= beginAtMs + 1e-6;
       if (activeAction && option) { setupFrame = frame; setupPassOpportunity = option; }
     }
@@ -149,7 +150,7 @@ export function buildAdvantageRelay(diagnosticTrace: CounterLabFrame[], trace: C
 
     const continuation = trace.find((frame) => frame.elapsedMs + 1e-6 >= caughtAtMs
       && frame.ballPhase === "held" && frame.ballHandlerId === transfer.receiverId
-      && frame.opportunities.some((option) => option.quality >= ADVANTAGE_OPENING_QUALITY));
+      && frame.opportunities.some((option) => openingLook(option) >= ADVANTAGE_OPENING_QUALITY));
     if (!continuation) continue;
     // The opening must exist before the transfer begins and still be alive at
     // the receiver's continuation. A brand-new opening after a lost pass
@@ -160,7 +161,7 @@ export function buildAdvantageRelay(diagnosticTrace: CounterLabFrame[], trace: C
       && !losses.some((loss) => loss.confirmedAtMs <= continuation.elapsedMs && loss.atMs >= candidate.createdAtMs));
     if (!episode) continue;
 
-    const continuationOpportunity = bestQualityOption(continuation.opportunities.filter((candidate) => candidate.quality >= ADVANTAGE_OPENING_QUALITY));
+    const continuationOpportunity = bestQualityOption(continuation.opportunities.filter((candidate) => openingLook(candidate) >= ADVANTAGE_OPENING_QUALITY));
     if (!continuationOpportunity) continue;
     const snapshot = evidenceAt(continuation, action.actionId);
     events.push({
@@ -250,8 +251,8 @@ export function validateAdvantageRelay(value: unknown, playerIds: ReadonlySet<nu
         && transfer.continuationAtMs === eventAtMs && evidence.snapshotMs === eventAtMs
         && transfer.passOpportunity !== null);
       check(validOpportunity(transfer.passOpportunity, playerIds) && transfer.passOpportunity.kind === "pass"
-        && transfer.passOpportunity.playerId === transfer.receiverId && transfer.passOpportunity.quality >= ADVANTAGE_OPENING_QUALITY);
-      check(validOpportunity(transfer.continuationOpportunity, playerIds) && transfer.continuationOpportunity.quality >= ADVANTAGE_OPENING_QUALITY
+        && transfer.passOpportunity.playerId === transfer.receiverId && openingLook(transfer.passOpportunity) >= ADVANTAGE_OPENING_QUALITY);
+      check(validOpportunity(transfer.continuationOpportunity, playerIds) && openingLook(transfer.continuationOpportunity) >= ADVANTAGE_OPENING_QUALITY
         && raw.playerIds.includes(transfer.giverId) && raw.playerIds.includes(transfer.receiverId));
     } else check(raw.transfer === null);
     if (raw.kind === "lost") check(raw.confirmedAtMs !== null);
@@ -276,7 +277,7 @@ export function isValidAdvantageRelay(value: unknown, playerIds: ReadonlySet<num
 
 function validOpportunity(value: unknown, playerIds: ReadonlySet<number>): value is CounterLabOpportunity {
   return record(value) && ["shot", "pass", "drive"].includes(value.kind as string) && identity(value.playerId) && playerIds.has(value.playerId as number)
-    && finite(value.quality) && finite(value.score) && gap(value.receiverGap)
+    && finite(value.quality) && finite(value.score) && gap(value.receiverGap) && [undefined, 2, 3].includes(value.points as undefined)
     // The shared opportunity model intentionally uses +Infinity for shots,
     // where a passing lane does not apply. Keep that sentinel lossless.
     && (value.kind === "shot" ? value.laneGap === Infinity || gap(value.laneGap) : gap(value.laneGap));

@@ -1,5 +1,5 @@
 import type { CounterLabMessage, CounterLabRequest, CounterLabProfile, CounterLabMode } from "./counterLabTypes.ts";
-import { COUNTER_LAB_DEFAULT_PROFILES, COUNTER_LAB_EXTRA_SCHEMES, COUNTER_LAB_EXTRA_STRATEGIES } from "./counterLabTypes.ts";
+import { COUNTER_LAB_DEFAULT_PROFILES, COUNTER_LAB_EXTRA_SCHEMES, COUNTER_LAB_EXTRA_STRATEGIES, COUNTER_LAB_POSSESSIONS, validCounterLabAI } from "./counterLabTypes.ts";
 import { validateCounterLabInput } from "./counterLabEngine.ts";
 import { validatePlaybookDocument } from "./documentValidation.ts";
 import { dilemmaReleaseMilestones, DILEMMA_CHOICES, type DefenderDilemmaChoice } from "./defenderDilemma.ts";
@@ -8,6 +8,7 @@ import type { PlaybookDraft } from "./types.ts";
 const strategies = new Set<string>([...COUNTER_LAB_DEFAULT_PROFILES, ...COUNTER_LAB_EXTRA_STRATEGIES].map((profile) => profile.strategy));
 const schemes = new Set(["man-to-man", ...COUNTER_LAB_EXTRA_SCHEMES.map((profile) => profile.scheme)]);
 const modes = new Set(["scripted", "adaptive"]);
+const MOST_POSSESSIONS = Math.max(...COUNTER_LAB_POSSESSIONS);
 const kinds = new Set(["movement", "pass", "screen", "slip-screen", "handoff", "pick-roll", "pick-pop", "off-ball-screen", "pin-down", "backdoor-cut"]);
 const record = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);
 const identifier = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
@@ -27,6 +28,8 @@ export function parseCounterLabRequest(value: unknown): CounterLabRequest {
       requireField(identifier(value.repairId), "repair ID is required");
       const parts = typeof value.key === "string" ? value.key.split(":") : [];
       requireField(parts.length === 2 && identifier(parts[0]) && modes.has(parts[1]), "replay defense/mode key is invalid");
+      // A repair is checked on a second set of possessions, numbered after the first.
+      requireField(value.possession === undefined || Number.isInteger(value.possession) && Number(value.possession) >= 0 && Number(value.possession) < MOST_POSSESSIONS * 2, "possession is invalid");
       return value as CounterLabRequest;
     }
     case "dilemma-cancel": {
@@ -45,6 +48,7 @@ export function parseCounterLabRequest(value: unknown): CounterLabRequest {
         && typeof value.profile.scheme === "string" && schemes.has(value.profile.scheme), "defense profile is invalid");
       requireField(typeof value.mode === "string" && modes.has(value.mode), "offense mode is invalid");
       requireField(Number.isInteger(value.seed) && Number(value.seed) >= 0 && Number(value.seed) <= 0xffffffff, "seed is invalid");
+      requireField(value.ai === undefined || validCounterLabAI(value.ai), "AI level is invalid");
       const config = value.configuration;
       requireField(record(config), "dilemma configuration is invalid");
       requireField(Number.isInteger(config.defenderId) && Number(config.defenderId) > 0
@@ -79,6 +83,9 @@ export function parseCounterLabRequest(value: unknown): CounterLabRequest {
       requireField(new Set(value.profiles.map((profile) => profile.id)).size === value.profiles.length, "defense IDs must be unique");
       requireField(Array.isArray(value.modes) && value.modes.length > 0 && Array.from(value.modes).every((mode) => modes.has(mode)), "offense modes are invalid");
       requireField(new Set(value.modes).size === value.modes.length, "offense modes must be unique");
+      requireField(value.ai === undefined || validCounterLabAI(value.ai), "AI level is invalid");
+      requireField(value.possessions === undefined || (COUNTER_LAB_POSSESSIONS as readonly unknown[]).includes(value.possessions), "possession count is invalid");
+      requireField(value.scout === undefined || typeof value.scout === "boolean", "scouting choice is invalid");
       const draft = value.draft;
       requireField(record(draft) && draft.version === 1 && identifier(draft.id) && typeof draft.name === "string" && typeof draft.defenders_visible === "boolean", "play document is invalid");
       requireField((draft.created_at == null || typeof draft.created_at === "string") && (draft.updated_at == null || typeof draft.updated_at === "string"), "play timestamps are invalid");

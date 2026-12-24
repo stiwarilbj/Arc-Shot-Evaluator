@@ -14,6 +14,9 @@ for (const type of ['cancel', 'release']) assert.deepEqual(parseCounterLabReques
 const details = { type: 'details', id: 'a', detailId: 'detail-1', key: 'switch:scripted', repairId: 'original' };
 assert.equal(parseCounterLabRequest(details), details);
 assert.ok(parseCounterLabRequest({ ...details, key: 'custom-profile:adaptive', repairId: 'slip-screen-one' }));
+for (const extra of [{ ai: { offense: 'elite', defense: 'standard' }, possessions: 8 }, { possessions: 1, scout: false }, { possessions: 16, scout: true }])
+  assert.ok(parseCounterLabRequest({ ...request(), ...extra }), 'AI levels, possessions, and scouting are accepted');
+assert.ok(parseCounterLabRequest({ ...details, possession: 31 }), 'the last checking possession of the longest test can be replayed');
 const dilemma = { type: 'dilemma', id: 'analysis-d', dilemmaId: 'dilemma-1', draft: structuredClone(STARTER_PLAYS[0]),
   profile: structuredClone(COUNTER_LAB_DEFAULT_PROFILES.find((profile) => profile.id === 'switch')), mode: 'scripted', seed: 193,
   configuration: { defenderId: 1, stayWithPlayerId: 1, tagPlayerId: 2, actionId: 'pickroll-screen', milestone: 'screen-set' } };
@@ -43,6 +46,9 @@ for (const [field, values] of Object.entries({ profiles: [null, {}, [], [null], 
 for (const [field, content] of [['id', ''], ['id', 'bad:key'], ['label', null], ['strategy', 'other'], ['scheme', 'auto'], ['scheme', 'other']]) {
   const value = request(); value.profiles[0][field] = content; invalid(value);
 }
+for (const extra of [{ ai: null }, { ai: { offense: 'elite' } }, { ai: { offense: 'best', defense: 'elite' } }, { possessions: 0 }, { possessions: 3 }, { possessions: '8' }, { possessions: 1e9 }, { scout: 'yes' }]) invalid({ ...request(), ...extra });
+for (const possession of [-1, 1.5, 32, '2', null, NaN]) invalid({ ...details, possession });
+invalid({ ...dilemma, ai: 'elite' });
 const duplicate = request(); duplicate.profiles.push(duplicate.profiles[0]); invalid(duplicate);
 for (const [field, content] of [['version', 2], ['id', null], ['name', {}], ['defenders_visible', 'yes'], ['players', [null]], ['defenders', [null]], ['arrows', [null]], ['ball', undefined], ['ball', {x: Infinity,y: 1}], ['created_at', 12]]) {
   const value = request(); value.draft[field] = content; invalid(value);

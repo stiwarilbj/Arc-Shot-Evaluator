@@ -3,19 +3,50 @@ import type { BallPhase } from "./ballState.ts";
 import type { ShotReleaseContext } from "./shotReleaseContext.ts";
 import type { CourtRoute } from "./arrowVisibility";
 import type { ReplayArchive } from "./counterLabReplayArchive.ts";
-import type { CourtPoint, DefenseScheme, DefenseStrategy, PlaybookDraft } from "./types";
-import { bindAuthoredActions, DEFENSE_SCHEME_ORDER, type ActionDiagnostic } from "./simulation.ts";
+import { AI_LEVELS, CURRENT_AI_VERSION, DEFAULT_SIMULATION_SETTINGS } from "./types.ts";
+import type { AILevel, CourtPoint, DefenseScheme, DefenseStrategy, PlaybookDraft, SimulationSettings } from "./types.ts";
+import { bindAuthoredActions, DEFENSE_SCHEME_LABELS, DEFENSE_SCHEME_ORDER, type ActionDiagnostic } from "./simulation.ts";
+import { MAKE_LINE_QUALITY, THREE_MAKE_LINE_QUALITY } from "./offenseAI.ts";
 import type { DefenderDilemmaChoice, DefenderDilemmaConfiguration, DefenderDilemmaChoiceSummary, DefenderDilemmaProgress } from "./defenderDilemma.ts";
 import type { SimulationFrame } from "./simulation.ts";
 
 export type CounterLabMode = "scripted" | "adaptive";
 export type CounterLabProfile = { id: string; label: string; strategy: DefenseStrategy; scheme: Exclude<DefenseScheme, "auto"> };
+export type CounterLabAI = { offense: AILevel; defense: AILevel };
+/** What the page starts with. Callers that name no level keep the standard AI. */
+export const COUNTER_LAB_DEFAULT_AI: CounterLabAI = { offense: "elite", defense: "elite" };
+/** One possession uses the exact drawn spots. More start everyone a step off. */
+export const COUNTER_LAB_POSSESSIONS = [1, 4, 8, 16] as const;
+export const COUNTER_LAB_DEFAULT_POSSESSIONS = 8;
+export function validCounterLabAI(value: unknown): value is CounterLabAI {
+  return value !== null && typeof value === "object" && [(value as CounterLabAI).offense, (value as CounterLabAI).defense].every((level) => (AI_LEVELS as readonly unknown[]).includes(level));
+}
+/** Settings for one matchup. Two standard sides play exactly as they did before AI levels. */
+export function counterLabSettings(profile: CounterLabProfile, mode: CounterLabMode, ai?: CounterLabAI): SimulationSettings {
+  const own = mode === "adaptive";
+  return { ...DEFAULT_SIMULATION_SETTINGS, defenseScheme: profile.scheme, defenseStrategy: profile.strategy, offenseMode: mode,
+    automaticActions: { screen: own, handoff: own, pickRoll: own, offBallScreen: own },
+    ...(ai && (ai.offense !== "standard" || ai.defense !== "standard") ? { offenseAI: ai.offense, defenseAI: ai.defense, aiVersion: CURRENT_AI_VERSION, steals: true } : {}) };
+}
+/** How one possession ended. `look` puts every shot on one scale, where 68 or
+ * better goes in: threes have an easier make line, so they gain the difference. */
+export type CounterLabPossession = { index: number; result: "made" | "missed" | "stolen"; points: 0 | 2 | 3; look: number; three: boolean };
+export type CounterLabSample = { possessions: CounterLabPossession[]; made: number; stolen: number; points: number; look: number };
+/** What a point per possession is worth next to average shot quality. */
+const POINT_WEIGHT = 34;
+/** Toughest first: fewest points, then the poorest looks, then the most steals. */
+export const compareDefenses = (a: CounterLabSample, b: CounterLabSample) => a.points * POINT_WEIGHT + a.look - b.points * POINT_WEIGHT - b.look || b.stolen - a.stolen;
+export const evidenceValue = (evidence: { gain: number; pointsGain?: number }) => evidence.gain + (evidence.pointsGain ?? 0) * POINT_WEIGHT;
+/** The possessions behind a result; an exact-spots test has just the one. */
+export const possessionsOf = (result: { sample?: CounterLabSample; ending: CounterLabPossession }): CounterLabSample => result.sample
+  ?? { possessions: [result.ending], made: Number(result.ending.result === "made"), stolen: Number(result.ending.result === "stolen"), points: result.ending.points, look: result.ending.look };
+export const lookOnOneScale = (quality: number, makeLine = MAKE_LINE_QUALITY) => quality + MAKE_LINE_QUALITY - makeLine;
 export type PassDiagnostic = {
   actionId: string; sequence: number; actorId: number | null; playerId: number | null;
   status: "delivered" | "failed" | "interrupted"; atMs: number;
   unsafeAtMs: number | null; receiverGap: number; laneGap: number;
 };
-export type CounterLabEvent = { kind: "opening-lost" | "failed-pass" | "obstructed-action" | "action-conflict"; atMs: number; sequence: number | null; actionId: string | null; playerId: number | null };
+export type CounterLabEvent = { kind: "opening-lost" | "failed-pass" | "stolen-pass" | "obstructed-action" | "action-conflict"; atMs: number; sequence: number | null; actionId: string | null; playerId: number | null };
 export type CounterLabFrame = {
   defensiveResponsibilities?: DefensiveResponsibility[];
   ballPhase?: BallPhase;
@@ -31,7 +62,15 @@ export type CounterLabFrame = {
   ball: CourtPoint | null; shotPhase: "idle" | "setup" | "air" | "result";
   defenderDilemma?: SimulationFrame["defenderDilemma"];
 };
-export type CounterLabOpportunity = { kind: "shot" | "pass" | "drive"; playerId: number; quality: number; score: number; receiverGap: number; laneGap: number };
+export function describeEnding(frame: Pick<SimulationFrame, "turnover" | "shotRelease" | "shotResult" | "shotQuality" | "makeLine">, index: number): CounterLabPossession {
+  if (frame.turnover) return { index, result: "stolen", points: 0, look: 0, three: false };
+  const three = frame.shotRelease?.shooter.skill === "threePoint", made = frame.shotResult === "made";
+  return { index, result: made ? "made" : "missed", points: made ? three ? 3 : 2 : 0, look: Math.max(0, Math.min(100, lookOnOneScale(frame.shotQuality, frame.makeLine))), three };
+}
+/** `points` is present when threes have their own make line. */
+export type CounterLabOpportunity = { kind: "shot" | "pass" | "drive"; playerId: number; quality: number; score: number; receiverGap: number; laneGap: number; points?: 2 | 3 };
+/** An opening's quality on the same scale for twos and threes. */
+export const openingLook = (option: { quality: number; points?: 2 | 3 }) => option.points === 3 ? lookOnOneScale(option.quality, THREE_MAKE_LINE_QUALITY) : option.quality;
 export type AdvantageRelayEvidence = {
   snapshotMs: number;
   ballHandlerId: number | null;
@@ -87,15 +126,24 @@ export type CounterLabResult = {
   adaptiveAttempts: number; adaptiveSuccesses: number; recoveredAtMs: number | null;
   actionDiagnostics: ActionDiagnostic[];
   actions: string[]; notice: string | null; trace: CounterLabFrame[];
+  /** How this possession ended, and the steal that ended it */
+  ending: CounterLabPossession;
+  steal: { defenderId: number; passerId: number; receiverId: number; atMs: number } | null;
+  /** Every possession played in this matchup, when more than one was */
+  sample?: CounterLabSample;
 };
-export type RepairEvidence = { key: string; gain: number; verified: boolean; cleared: boolean; opening: "cleared" | "delayed" | "still failing" | "not created" | "unchanged"; delayMs: number; passCleared: boolean };
+export type RepairEvidence = { key: string; gain: number; verified: boolean; cleared: boolean; opening: "cleared" | "delayed" | "still failing" | "not created" | "unchanged"; delayMs: number; passCleared: boolean;
+  /** Points per possession gained, and the matched possessions behind it */
+  pointsGain?: number; original?: CounterLabSample; repaired?: CounterLabSample };
 export type CounterLabSummary = Omit<CounterLabResult, "trace">;
-export type CounterLabRepair = { id: string; name: string; reason: string; play: PlaybookDraft; results: CounterLabSummary[]; evidence: RepairEvidence[]; averageGain: number; bestGain: number; resolvedBreakdowns: number };
-export type CounterLabProgress = { completed: number; total: number; label: string; stage: "defenses" | "repairs" };
+export type CounterLabRepair = { id: string; name: string; reason: string; play: PlaybookDraft; results: CounterLabSummary[]; evidence: RepairEvidence[]; averageGain: number; bestGain: number; resolvedBreakdowns: number;
+  /** Set when the AI wrote this counter from one of its own possessions */
+  source?: { profileId: string; label: string; possession: number } };
+export type CounterLabProgress = { completed: number; total: number; label: string; stage: "scout" | "defenses" | "repairs" };
 export type CounterLabRequest =
-  | { type: "analyze"; id: string; draft: PlaybookDraft; profiles: CounterLabProfile[]; modes: CounterLabMode[] }
-  | { type: "details"; id: string; detailId: string; key: string; repairId: string }
-  | { type: "dilemma"; id: string; dilemmaId: string; draft: PlaybookDraft; profile: CounterLabProfile; mode: CounterLabMode; configuration: DefenderDilemmaConfiguration; seed: number }
+  | { type: "analyze"; id: string; draft: PlaybookDraft; profiles: CounterLabProfile[]; modes: CounterLabMode[]; ai?: CounterLabAI; possessions?: number; scout?: boolean }
+  | { type: "details"; id: string; detailId: string; key: string; repairId: string; possession?: number }
+  | { type: "dilemma"; id: string; dilemmaId: string; draft: PlaybookDraft; profile: CounterLabProfile; mode: CounterLabMode; configuration: DefenderDilemmaConfiguration; seed: number; ai?: CounterLabAI }
   | { type: "dilemma-details"; id: string; dilemmaId: string; detailId: string; choice: DefenderDilemmaChoice }
   | { type: "dilemma-cancel"; id: string; dilemmaId: string }
   | { type: "cancel"; id: string }
@@ -105,7 +153,7 @@ export type CounterLabMessage =
   | { type: "baseline"; id: string; results: CounterLabSummary[] }
   | { type: "complete"; id: string; results: CounterLabSummary[]; repairs: CounterLabRepair[] }
   | { type: "cancelled"; id: string }
-  | { type: "details"; id: string; detailId: string; key: string; repairId: string; original: ReplayArchive | null; repaired: ReplayArchive | null }
+  | { type: "details"; id: string; detailId: string; key: string; repairId: string; possession?: number; original: ReplayArchive | null; repaired: ReplayArchive | null; originalSummary?: CounterLabSummary | null; repairedSummary?: CounterLabSummary | null }
   | ({ type: "dilemma-progress"; id: string; dilemmaId: string } & DefenderDilemmaProgress)
   | { type: "dilemma-complete"; id: string; dilemmaId: string; summaries: DefenderDilemmaChoiceSummary[] }
   | { type: "dilemma-cancelled"; id: string; dilemmaId: string }
@@ -130,7 +178,10 @@ export const COUNTER_LAB_EXTRA_STRATEGIES: CounterLabProfile[] = [
 ];
 export const COUNTER_LAB_EXTRA_SCHEMES = DEFENSE_SCHEME_ORDER
   .filter((scheme) => scheme !== "man-to-man")
-  .map((scheme) => ({ id: scheme, label: scheme.replaceAll("-", " ").replace(/\b\w/g, (letter) => letter.toUpperCase()), strategy: "help" as const, scheme }));
+  .map((scheme) => ({ id: scheme, label: DEFENSE_SCHEME_LABELS[scheme], strategy: "help" as const, scheme }));
+const named = (id: string) => [...COUNTER_LAB_DEFAULT_PROFILES, ...COUNTER_LAB_EXTRA_STRATEGIES, ...COUNTER_LAB_EXTRA_SCHEMES].find((profile) => profile.id === id)!;
+/** Six answers that really differ. Man coverages alone only disagree on ball screens. */
+export const COUNTER_LAB_MIXED_PROFILES: CounterLabProfile[] = ["switch", "drop", "trap", "pack-line", "zone-2-3", "zone-1-3-1"].map(named);
 
 export function eligibleCounterLabSchemes(defenderCount: number, offensivePlayerCount: number) {
   if (defenderCount < 5) return [];

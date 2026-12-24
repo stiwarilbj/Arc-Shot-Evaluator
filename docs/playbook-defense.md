@@ -85,7 +85,7 @@ The optional `defenseAI` setting adds sharper individual positioning on top of
 these duties. The first version never changes who owns a duty, a scheme, or a screen
 coverage; versions 2 and 3 add the team play described below.
 Omitting it, or choosing `standard`, keeps the behavior described above. Playbook
-starts at `elite`; Counter Lab omits the setting. `off` (Hold positions) ignores it.
+and Counter Lab start at `elite`. `off` (Hold positions) ignores it.
 
 `defenseAI.ts` plans each defender's spot from court state only:
 

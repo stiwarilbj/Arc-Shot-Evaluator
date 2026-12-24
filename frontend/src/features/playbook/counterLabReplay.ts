@@ -1,8 +1,8 @@
 import { interpolatePosition } from "./coordinatedMovement.ts";
 import type { CounterLabFrame, CounterLabMessage } from "./counterLabTypes.ts";
 export function advanceReplay(position: number, delta: number, speed: number, duration: number) { return Math.min(duration, position + Math.max(0, delta) * speed); }
-export function matchesReplay(message: Extract<CounterLabMessage, { type: "details" }>, expected: { id: string; detailId: string; key: string; repairId: string } | null) {
-  return Boolean(expected && message.id === expected.id && message.detailId === expected.detailId && message.key === expected.key && message.repairId === expected.repairId);
+export function matchesReplay(message: Extract<CounterLabMessage, { type: "details" }>, expected: { id: string; detailId: string; key: string; repairId: string; possession?: number } | null) {
+  return Boolean(expected && message.id === expected.id && message.detailId === expected.detailId && message.key === expected.key && message.repairId === expected.repairId && (message.possession ?? 0) === (expected.possession ?? 0));
 }
 export function replayFrame(trace: CounterLabFrame[] | null, time: number): CounterLabFrame | null {
   if (!trace?.length) return null;
