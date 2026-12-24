@@ -3891,7 +3891,7 @@ function finalizeCompletedMovement(run: SimulationRun, previousTime: number, nex
 /** Pro and Elite offense read the floor instead of quitting a crowded drawing.
  * A screener set just short of the drawn spot still screens, and a cutter who
  * meets a defender stops there, so the next move can run from real positions. */
-function adaptStalledActions(run: SimulationRun, timeMs: number) {
+function adaptStalledActions(run: SimulationRun, timeMs: number, hoop: CourtPoint) {
   const stalls = run.offenseStalls ??= new Map();
   let finished = false;
   for (const action of run.actions) {
@@ -3901,9 +3901,9 @@ function adaptStalledActions(run: SimulationRun, timeMs: number) {
     if (!actor || state.startedAtMs == null || state.phase === "set") continue;
     const settingScreen = user != null && action.arrow.kind !== "slip-screen" && state.phase === "approach";
     const usingScreen = user != null && state.phase === "use";
-    const actorGap = pointDistanceFeet(actor, settingScreen || user == null ? action.arrow.end : screenFinish(action, HOOP_POINT));
+    const actorGap = pointDistanceFeet(actor, settingScreen || user == null ? action.arrow.end : screenFinish(action, hoop));
     const userPath = user ? state.paths.get(user.id) : undefined;
-    const userGap = user == null || settingScreen ? 0 : usingScreen && userPath ? userPath.length - userPath.progress : pointDistanceFeet(user, screenUserFinish(action, HOOP_POINT));
+    const userGap = user == null || settingScreen ? 0 : usingScreen && userPath ? userPath.length - userPath.progress : pointDistanceFeet(user, screenUserFinish(action, hoop));
     const remaining = usingScreen ? userGap : actorGap + userGap;
     // Progress, not speed: players jostling in place are still stuck.
     const key = `${action.arrow.id}:${action.sequence}:${state.phase}`;
@@ -3956,7 +3956,7 @@ function advanceStep(run: SimulationRun, stepMs: number, hoop: CourtPoint) {
     // Motion first, then actual catch/failure, then dependent action starts.
     updateBall(run, endTime, dt);
     transferBallToRecipient(run, endTime, Math.max(endTime - startTime, SIMULATION_FIXED_STEP_MS));
-    if (offenseProfile(run)) adaptStalledActions(run, endTime);
+    if (offenseProfile(run)) adaptStalledActions(run, endTime, hoop);
     finalizeCompletedMovement(run, startTime, endTime);
   } else {
     run.players.forEach((player) => coastMarker(run, "player", player, dt, OFFENSE_ACCELERATION_FT_PER_SECOND));

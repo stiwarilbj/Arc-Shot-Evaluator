@@ -72,6 +72,17 @@ if (!isMainThread) {
   const restored = frameOf(restoreSimulationSession(session));
   assert.deepEqual(restored.players, frameOf(first).players);
   assert.deepEqual(restored.defenders, frameOf(first).defenders);
+  // Rewinding and playing forward again repeats the recorded possession.
+  for (const name of ['Horns', 'Spain pick and roll', 'Triangle']) {
+    const live = createSimulationRun(play(name), settingsFor('elite', 'elite'), undefined, { recordSession: true, seed: 5 });
+    for (let step = 0; step < 150; step++) advanceSimulationState(live, 50);
+    const end = live.elapsedMs, middle = end * 0.45;
+    seekSimulationSession(live, end);
+    const expected = structuredClone(frameOf(live));
+    seekSimulationSession(live, middle);
+    seekSimulationSession(live, end);
+    assert.deepEqual(frameOf(live), expected, `${name}: rewinding keeps the same possession`);
+  }
   const damaged = structuredClone(session);
   damaged.initialSettings.defenseAI = 'genius';
   assert.throws(() => validateReadCoachSessionRecord(damaged), /settings/);
