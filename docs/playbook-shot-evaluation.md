@@ -84,7 +84,8 @@ With `aiVersion: 2` the offense also keeps reading during its own dribble. A dri
 that stops gaining real ground becomes a new direction, a pass, or a shot, and a
 handler cut off twice on one touch must pass or shoot. Elite may take eight actions in
 eight seconds, holds out for a better look while time allows, and waits up to 0.9
-seconds for a covered drawn pass before trying something else. Small seeded
+seconds for a covered drawn pass before trying something else. Moves pinned to that
+pass in Timing wait with it, so they still start together. Small seeded
 differences settle reads that are nearly even, so new possessions vary while a
 recorded one repeats. `getOffenseReads` reports the ranking without changing the run.
 
@@ -94,12 +95,13 @@ first-version recordings still match a stored fingerprint, that steals and pause
 reads behave, and that better levels help their own team across all 24 starters.
 
 Each cell below is 288 simulated possessions: 24 starters, three schemes, and four
-coverages, with every player rated 3 and one fixed seed. It shows average shot
-quality, then the share of shots that cleared the make line. These compare AI levels
-with each other; they do not predict real games.
+coverages, with every player rated 3, one fixed seed, `aiVersion: 2`, and steals on. It
+shows average shot quality, the share of possessions that ended in a make, then the
+share that ended in a steal. These compare AI levels with each other; they do not
+predict real games.
 
 | Offense | Standard defense | Pro defense | Elite defense |
 | --- | --- | --- | --- |
-| Standard | 43.0 · 3% | 41.4 · 0% | 40.5 · 1% |
-| Pro | 68.9 · 77% | 67.2 · 57% | 65.0 · 25% |
-| Elite | 68.9 · 79% | 67.3 · 64% | 65.5 · 28% |
+| Standard | 43.0 · 3% · 0% | 40.9 · 1% · 3% | 40.1 · 1% · 5% |
+| Pro | 68.7 · 77% · 0% | 67.7 · 65% · 1% | 64.4 · 22% · 3% |
+| Elite | 68.9 · 79% · 0% | 68.0 · 69% · 1% | 65.1 · 26% · 4% |

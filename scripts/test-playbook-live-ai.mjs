@@ -134,6 +134,30 @@ if (!isMainThread) {
   for (const bad of [{ aiVersion: 9 }, { steals: 1 }]) assert.throws(() => validateReadCoachSessionRecord({ ...session, initialSettings: { ...session.initialSettings, ...bad } }), /settings/);
   assert.equal(finish(createSimulationRun(play(stolen.name), { ...stolen.settings, steals: false }, undefined, { seed: stolen.seed })).turnover, undefined, 'the setting turns steals off');
 
+  // A covered drawn pass waits for an opening, with or without Timing edits, and
+  // moves pinned to start together still do.
+  const waiting = { ...structuredClone(horns), branches: [], ball: null, arrows: [],
+    players: [at(1, -18, 26), at(2, 18, 26), at(3, -20, 6), at(4, 20, 6), at(5, 0, 38)],
+    defenders: [at(1, -15, 22), at(2, 1, 26.5), at(3, -16, 7), at(4, 16, 7), at(5, 0, 32)] };
+  waiting.ball = { x: waiting.players[0].x, y: waiting.players[0].y };
+  const drawnPass = (timing) => ({ id: 'swing', kind: 'pass', sequence: 1, timing: 1, path: 'straight', actor_id: 1, recipient_id: 2,
+    start: { x: waiting.players[0].x, y: waiting.players[0].y }, end: { x: waiting.players[1].x, y: waiting.players[1].y }, ...timing });
+  const cut = (timing) => ({ id: 'cut', kind: 'movement', sequence: 1, timing: 1, path: 'straight', actor_id: 5,
+    start: { x: waiting.players[4].x, y: waiting.players[4].y }, end: fromCourtFeet({ x: 8, y: 40 }), ...timing });
+  const holdFor = (arrows, level) => {
+    const run = createSimulationRun({ ...waiting, arrows }, settingsFor(level, 'elite', live), undefined, { seed: 4 });
+    while (run.elapsedMs < 400) advanceSimulationState(run, 50);
+    return getAuthoritativeSimulationFrame(run).execution.filter((action) => ['swing', 'cut'].includes(action.actionId));
+  };
+  const timed = { timingPlan: { startAtMs: 0, waits: [] } }, pinned = { timingPlan: { startAtMs: 0, waits: [], syncId: 'pin' } };
+  for (const [label, arrows] of [['untimed', [drawnPass({})]], ['timed', [drawnPass(timed)]], ['pinned', [drawnPass(pinned), cut(pinned)]]]) {
+    const held = holdFor(arrows, 'elite');
+    assert.equal(held.length, arrows.length);
+    for (const action of held) assert.equal(action.startedAtMs, null, `${label}: Elite waits for the lane`);
+    assert.ok(held.some((action) => /passing lane/.test(action.notice ?? '')), `${label}: the wait is explained`);
+    assert.ok(holdFor(arrows, 'standard').every((action) => action.startedAtMs !== null), `${label}: Standard throws right away`);
+  }
+
   // A make right on the line says so.
   const base = finish(createSimulationRun(horns, settingsFor('elite', 'standard', live), undefined, { seed: 7 }));
   const onLine = possessionReport({ ...base, shotResult: 'made', shotRelease: { ...base.shotRelease, quality: 68 } });

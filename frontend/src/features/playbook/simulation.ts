@@ -3388,6 +3388,15 @@ function startReadyActions(run: SimulationRun, atMs: number) {
       for (const action of group) executionFor(action).notice = notice;
       continue;
     }
+    // One covered pass holds everything pinned to it, so the pin still starts together.
+    const covered = group.find((action) => holdsDrawnPass(run, action, atMs));
+    if (covered) {
+      for (const action of group) {
+        action.startTime = atMs + SIMULATION_FIXED_STEP_MS;
+        executionFor(action).notice = executionFor(covered).notice;
+      }
+      continue;
+    }
     // A pin begins atomically at the first step where every member's event,
     // possession, and compiled dependency constraints are satisfied.
     const actualStart = Math.max(atMs, ...group.map((action) => action.startTime));
