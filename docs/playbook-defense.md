@@ -83,7 +83,7 @@ bounded collision correction.
 
 The optional `defenseAI` setting adds sharper individual positioning on top of
 these duties. The first version never changes who owns a duty, a scheme, or a screen
-coverage; version 2 adds the matchup trades described below.
+coverage; versions 2 and 3 add the team play described below.
 Omitting it, or choosing `standard`, keeps the behavior described above. Playbook
 starts at `elite`; Counter Lab omits the setting. `off` (Hold positions) ignores it.
 
@@ -97,7 +97,7 @@ starts at `elite`; Counter Lab omits the setting. `off` (Hold positions) ignores
 - **Rim and help**: meet a driver between the ball and the basket.
 - **Contests**: close to the shooter from up to 8 feet at Pro and 13 at Elite.
 
-With `aiVersion: 2`, Pro and Elite also play as a team:
+From `aiVersion: 2`, Pro and Elite also play as a team:
 
 - **Trades**: in man defenses, two off-ball defenders exchange players when that
   shortens the longer run by at least 5 feet at Pro or 3 at Elite.
@@ -109,6 +109,12 @@ With `aiVersion: 2`, Pro and Elite also play as a team:
   are safe. Elite defenders leave their player only when `passingLanes.ts` says
   they arrive first; the offense uses the same calculation to avoid those passes.
 
+With `aiVersion: 3`, Elite guards the three-point line as a team. When a pass is on its
+way, the closest defender runs at the catch if the receiver's own defender is at least
+2 feet farther. Off the ball, Elite also gives up less help near good shooters, by 2.5
+feet for each point of shooting threat above average. Pro is unchanged: neither change
+made a measurable difference there.
+
 A steal fails the pass, leaves the shot unresolved, and adds `turnover` to the frame
 with the defender, passer, receiver, time, and place.
 
@@ -117,7 +123,9 @@ around rather than through. Speed, acceleration, and clearance limits are unchan
 
 With `defenseScheme: "auto"`, Pro and Elite score the eligible schemes against the
 lineup's average shooting and finishing, and use the possession's seed to choose
-among close calls. Standard still draws at random.
+among close calls. Standard still draws at random. With version 3, `avoidSchemes`
+removes defenses the offense just scored on before that choice, and the frame's
+`defenseSchemeNotice` names the latest one.
 
 ## Evidence and verification
 

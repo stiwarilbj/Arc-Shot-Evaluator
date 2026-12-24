@@ -1,5 +1,6 @@
 import { advanceSimulationState, assertReadCoachSnapshot, createReadCoachChoiceRun, createSimulationRun, editPausedSimulationMarker, getAuthoritativeSimulationFrame, getOffenseReads, getSimulationFrame, rebasePausedSimulation, setSimulationRunSettings, type SimulationRun } from "./simulation.ts";
 import { captureSimulationSession, captureSimulationSessionPrefix, getSimulationSessionInfo, restoreSimulationSession, seekSimulationSession } from "./simulationSession.ts";
+import { drawPossession } from "./possessionDrawing.ts";
 import { parseSimulationCommand, type SimulationResponse } from "./playbookSimulationProtocol.ts";
 
 /** One authoritative run per worker. Each operation is bounded to at most 50 ms
@@ -69,6 +70,16 @@ export function createPlaybookSimulationHost() {
             : run.ballState.kind.startsWith("shot-") ? "Pause before the shot begins to create a read checkpoint" : "A read checkpoint needs a live ball handler");
           const session = command.type === "capture-flipbook" || command.type === "capture-export" ? captureSimulationSession(run) : captureSimulationSessionPrefix(run);
           return { ...envelope, type: command.type === "capture-export" ? "export-capture" : "capture", capture: { session, frame: getAuthoritativeSimulationFrame(run) } };
+        }
+        else if (command.type === "draw-possession") {
+          playing = false;
+          const info = getSimulationSessionInfo(run)!;
+          if (info.positionMs < info.recordedUntilMs - 1e-6 || info.positionMs < run.durationMs - 1e-6) throw new Error("Finish the possession before keeping it");
+          // A paused edit moves people, so the kept moves would no longer start where the play does.
+          if (captureSimulationSession(run).events.some((event) => event.kind === "edit")) throw new Error("The board was edited during this possession · Play it through once to keep it");
+          const arrows = drawPossession(run, captureSimulationSession(run).initialDrawing.players);
+          if (!arrows.length) throw new Error("Nobody made a move to keep in this possession");
+          return { ...envelope, type: "possession-drawing", arrows };
         }
         else if (command.type === "edit") {
           playing = false;

@@ -64,6 +64,7 @@ export function validatePlaybookDocument(value: unknown, shouldValidateTimingEdg
     point(arrow.start); point(arrow.end);
     if (arrow.control != null) point(arrow.control);
     if (arrow.exit_target != null) point(arrow.exit_target);
+    if (arrow.use_side !== undefined) check((arrow.use_side === 1 || arrow.use_side === -1) && ["screen", "slip-screen", "pick-roll", "pick-pop"].includes(arrow.kind), "Only an on-ball screen has a side, 1 or -1");
     for (const field of ["actor_id", "recipient_id", "screener_id", "handler_id", "cutter_id"]) {
       const id = arrow[field];
       check(id == null || integer(id) && playerIds.has(id), "Action participants must be offensive players");
@@ -421,7 +422,7 @@ function validateFlipbookLesson(raw: unknown, play: PlaybookDraft) {
         const routeActionId = object(rawRoute) ? rawRoute.actionId : undefined;
         const generatedAction = typeof routeActionId === "string"
           && (/^auto-(?:offball|handoff|pick-roll|screen)-(?:[1-9]|[12]\d|30)$/.test(routeActionId)
-            || /^adaptive-read-(?:movement|pass)$/.test(routeActionId));
+            || /^adaptive-read-(?:movement|pass|screen)$/.test(routeActionId));
         check(object(rawRoute) && Object.keys(rawRoute).every((key) => ["id", "actionId", "sequence", "kind", "playerId", "scope", "importance", "start", "end", "control", "via", "points"].includes(key))
           && typeof rawRoute.id === "string" && !routeIds.has(rawRoute.id) && integer(rawRoute.playerId) && playerIds.has(rawRoute.playerId)
           && (rawRoute.actionId === null || typeof rawRoute.actionId === "string" && (actionIds.has(rawRoute.actionId) || generatedAction))

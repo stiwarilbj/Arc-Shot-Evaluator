@@ -73,7 +73,7 @@ caches and older simulation sessions.
 ## Offense AI levels
 
 The optional `offenseAI` setting changes how the offense chooses an action, never how
-a release is scored. `offenseAI.ts` imagines each available shot, pass, and drive
+a release's quality is calculated. `offenseAI.ts` imagines each available shot, pass, and drive
 against defenders that keep moving, prices the contact a driver would meet, and
 ranks the resulting looks by expected return around the 68-quality make line. Pro
 compares single actions. Elite also looks one action ahead for its five best ideas,
@@ -87,21 +87,45 @@ eight seconds, holds out for a better look while time allows, and waits up to 0.
 seconds for a covered drawn pass before trying something else. Moves pinned to that
 pass in Timing wait with it, so they still start together. Small seeded
 differences settle reads that are nearly even, so new possessions vary while a
-recorded one repeats. `getOffenseReads` reports the ranking without changing the run.
+recorded one repeats. `getOffenseReads` reports the ranking without those differences
+and without changing the run.
+
+`aiVersion: 3` changes four things:
+
+- **Threes**: a three goes in at 48 quality instead of 68, at every AI level. Range
+  alone kept an average shooter's open three near 58, so it could never go in before.
+  Result frames carry the line used as `makeLine`.
+- **Forecasts**: the offense now expects the closest defender to run at a catch at full
+  speed, and counts the 0.23 seconds a pass needs to get going plus the 0.27 seconds
+  from catch to release. Across the starters against Elite, the space it expects on a
+  three went from about 4 feet too much to within a foot.
+- **Called screens**: with nothing better than 62 quality open at Pro, or 67 at Elite, a
+  teammate within 18 feet comes to screen the ball, once at Pro and up to twice at
+  Elite. A better shooter than finisher pops; anyone else rolls. These appear in
+  recordings as `adaptive-read-screen`.
+- **Variety**: most of the seeded difference now goes into the first read after the
+  drawing, when there is still time to recover from it.
+
+A cutter can also reach back for a pass that trails them, so a thrown pass no longer
+ends a possession on the floor. `drawPossession` turns a finished run into arrows for
+**Keep as a new play**, adding a cut wherever a player drifted more than 4 feet between
+moves. A screen the AI called also saves `use_side`, so its handler goes around the same
+side again and a flipped play uses the other one.
 
 Run `npm run test:playbook-ai` from `frontend/`. It checks that standard matches the
 original behavior, that the smarter levels replay exactly from a recording, that
-first-version recordings still match a stored fingerprint, that steals and paused
-reads behave, and that better levels help their own team across all 24 starters.
+first- and second-version recordings still match stored fingerprints, that steals,
+paused reads, called screens, changed defenses, and kept possessions behave, and that
+better levels help their own team across all 24 starters.
 
 Each cell below is 288 simulated possessions: 24 starters, three schemes, and four
-coverages, with every player rated 3, one fixed seed, `aiVersion: 2`, and steals on. It
+coverages, with every player rated 3, one fixed seed, `aiVersion: 3`, and steals on. It
 shows average shot quality, the share of possessions that ended in a make, then the
 share that ended in a steal. These compare AI levels with each other; they do not
 predict real games.
 
 | Offense | Standard defense | Pro defense | Elite defense |
 | --- | --- | --- | --- |
-| Standard | 43.0 · 3% · 0% | 40.9 · 1% · 3% | 40.1 · 1% · 5% |
-| Pro | 68.7 · 77% · 0% | 67.7 · 65% · 1% | 64.4 · 22% · 3% |
-| Elite | 68.9 · 79% · 0% | 68.0 · 69% · 1% | 65.1 · 26% · 4% |
+| Standard | 43.0 · 3% · 0% | 40.9 · 1% · 3% | 40.2 · 1% · 5% |
+| Pro | 69.0 · 79% · 0% | 67.9 · 69% · 0% | 64.4 · 28% · 4% |
+| Elite | 68.6 · 77% · 0% | 68.1 · 72% · 1% | 63.4 · 34% · 3% |

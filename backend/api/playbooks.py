@@ -69,9 +69,12 @@ SPACING_EVENTS = {"start", "complete", "catch", "screen-set", "screen-use", "rou
 def _valid_ai_levels(settings: dict) -> bool:
     """AI levels are optional; recordings made before they existed omit them."""
     levels = (settings.get("offenseAI", "standard"), settings.get("defenseAI", "standard"))
+    avoided = settings.get("avoidSchemes", [])
     return all(isinstance(level, str) and level in ALLOWED_AI_LEVELS for level in levels) \
-        and _integer(settings.get("aiVersion", 1)) and settings.get("aiVersion", 1) in {1, 2} \
-        and isinstance(settings.get("steals", True), bool)
+        and _integer(settings.get("aiVersion", 1)) and settings.get("aiVersion", 1) in {1, 2, 3} \
+        and isinstance(settings.get("steals", True), bool) \
+        and isinstance(avoided, list) and len(avoided) == len({str(scheme) for scheme in avoided}) \
+        and all(isinstance(scheme, str) and scheme != "auto" and scheme in ALLOWED_DEFENSE_SCHEMES for scheme in avoided)
 
 
 def _validate_timing_path(arrows: list[dict]) -> None:
@@ -546,7 +549,7 @@ def _flipbooks(value: object, playbook_id: str, players: list[dict], branches: l
                 route_id, route_player, action_id = route.get("id"), route.get("playerId"), route.get("actionId")
                 generated_action = isinstance(action_id, str) and (
                     re.fullmatch(r"auto-(?:offball|handoff|pick-roll|screen)-(?:[1-9]|[12]\d|30)", action_id) is not None
-                    or re.fullmatch(r"adaptive-read-(?:movement|pass)", action_id) is not None
+                    or re.fullmatch(r"adaptive-read-(?:movement|pass|screen)", action_id) is not None
                 )
                 if not isinstance(route_id, str) or route_id in route_ids or not _integer(route_player) or route_player not in player_ids \
                         or action_id is not None and (not isinstance(action_id, str) or action_id not in action_ids and not generated_action) \
@@ -1068,6 +1071,10 @@ def _document(payload: object, *, playbook_id: str, created_at: str | None = Non
                 raise HTTPException(400, "Action participants must be offensive players")
         if arrow.get("exit_target") is not None:
             _point(arrow["exit_target"], "Screen exit target")
+        if "use_side" in arrow:
+            if not _integer(arrow["use_side"]) or arrow["use_side"] not in (1, -1) or arrow["kind"] not in {"screen", "slip-screen", "pick-roll", "pick-pop"}:
+                raise HTTPException(400, "Only an on-ball screen has a side, 1 or -1")
+            clean_arrow["use_side"] = int(arrow["use_side"])
         if arrow["kind"] in {"screen", "slip-screen", "pick-roll", "pick-pop"}:
             screener_id, handler_id = arrow.get("screener_id"), arrow.get("handler_id")
             if arrow["kind"] == "pick-pop" and (screener_id is None or handler_id is None):

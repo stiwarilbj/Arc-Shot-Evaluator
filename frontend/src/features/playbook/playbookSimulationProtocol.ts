@@ -4,7 +4,7 @@ import { getSimulationSessionInfo } from "./simulationSession.ts";
 import { SIMULATION_ENGINE_VERSION } from "./simulationVersion.ts";
 import { BALL_PHASES } from "./ballState.ts";
 import { freezeShotRelease, validateShotRelease } from "./shotReleaseContext.ts";
-import type { CourtPoint, PlaybookDraft, ReadCoachCheckpoint, ReadCoachSessionRecord, SimulationSettings } from "./types.ts";
+import type { CourtPoint, PlaybookArrow, PlaybookDraft, ReadCoachCheckpoint, ReadCoachSessionRecord, SimulationSettings } from "./types.ts";
 
 export type SimulationSessionInfo = NonNullable<ReturnType<typeof getSimulationSessionInfo>>;
 export type SimulationView = { frame: SimulationFrame; settings: SimulationSettings; durationMs: number; session: SimulationSessionInfo; playing: boolean;
@@ -22,6 +22,7 @@ export type SimulationCommand = Envelope & (
   | { type: "capture" }
   | { type: "capture-flipbook" }
   | { type: "capture-export" }
+  | { type: "draw-possession" }
   | { type: "open-flipbook"; session: ReadCoachSessionRecord }
   | { type: "read-opening"; checkpoint: ReadCoachCheckpoint }
   | { type: "read-choice"; checkpoint: ReadCoachCheckpoint; choiceId: string }
@@ -31,6 +32,7 @@ export type SimulationResponse = Envelope & (
   | { type: "state"; view: SimulationView }
   | { type: "capture"; capture: SimulationCapture }
   | { type: "export-capture"; capture: SimulationCapture }
+  | { type: "possession-drawing"; arrows: PlaybookArrow[] }
   | { type: "error"; message: string }
 );
 
@@ -67,6 +69,7 @@ export function parseSimulationCommand(value: unknown): SimulationCommand {
     case "capture": break;
     case "capture-flipbook": break;
     case "capture-export": break;
+    case "draw-possession": break;
     case "open-flipbook": validateReadCoachSessionRecord(value.session); break;
     case "read-opening":
       validateReadCoachLesson({ version: 1, checkpoints: [value.checkpoint] });
@@ -93,6 +96,10 @@ export function parseSimulationResponse(value: unknown): SimulationResponse {
     check(record(value.capture) && record(value.capture.frame), "capture payload");
     validateReadCoachSessionRecord(value.capture.session);
     check(Array.isArray(value.capture.frame.players) && Array.isArray(value.capture.frame.defenders), "captured court frame");
+    return value as SimulationResponse;
+  }
+  if (value.type === "possession-drawing") {
+    check(Array.isArray(value.arrows) && value.arrows.length <= 30 && value.arrows.every((arrow) => record(arrow) && text(arrow.id) && text(arrow.kind) && identity(arrow.sequence) && point(arrow.start) && point(arrow.end)), "possession drawing");
     return value as SimulationResponse;
   }
   check(value.type === "state" && record(value.view), "response kind");
@@ -122,6 +129,7 @@ export function parseSimulationResponse(value: unknown): SimulationResponse {
     freezeShotRelease(f.shotRelease);
   } else check(f.shotPhase !== "air" && f.shotPhase !== "result", "missing released evaluation");
   for (const key of ["activeActionLabel", "adaptiveReadLabel", "adaptiveReadReason", "defenseSchemeNotice"]) check(f[key] === null || typeof f[key] === "string", key);
+  check(f.makeLine === undefined || finite(f.makeLine) && f.makeLine > 0 && f.makeLine <= 100, "make line");
   check(f.activeSequence === null || identity(f.activeSequence), "active sequence");
   check(f.activeDefenseScheme === null || typeof f.activeDefenseScheme === "string" && Object.hasOwn(DEFENSE_SCHEME_LABELS, f.activeDefenseScheme), "frame defense");
   check(typeof f.defenseSchemeWasAutomatic === "boolean" && ["idle", "setup", "air", "result"].includes(f.shotPhase as string) && ["pending", "made", "missed"].includes(f.shotResult as string), "shot state");

@@ -395,6 +395,7 @@ def test_new_screen_and_cut_actions_round_trip_in_version_one(tmp_path, monkeypa
         {
             "id": "saved-pick-roll",
             "kind": "pick-roll",
+            "use_side": -1,
             "sequence": 3,
             "start": {"x": 38, "y": 62},
             "end": {"x": 44, "y": 66},
@@ -441,6 +442,7 @@ def test_new_screen_and_cut_actions_round_trip_in_version_one(tmp_path, monkeypa
     assert value["arrows"][1]["handler_id"] == 1
     assert value["arrows"][2]["screener_id"] == 2
     assert value["arrows"][2]["handler_id"] == 1
+    assert [arrow.get("use_side") for arrow in value["arrows"]] == [None, None, -1, None, None, None]
     assert value["arrows"][3]["cutter_id"] == 3
     assert value["arrows"][3]["exit_target"] == {"x": 30.0, "y": 49.0}
     assert value["arrows"][4]["actor_id"] == 3
@@ -450,6 +452,10 @@ def test_new_screen_and_cut_actions_round_trip_in_version_one(tmp_path, monkeypa
     reopened = client.get(f"/api/playbooks/{value['id']}")
     assert reopened.status_code == 200
     assert reopened.json()["arrows"] == value["arrows"]
+    for index, side in ((2, 0), (2, "1"), (2, True), (2, None), (4, 1)):
+        broken = json.loads(json.dumps(payload))
+        broken["arrows"][index]["use_side"] = side
+        assert client.post("/api/playbooks", json=broken).status_code == 400, (index, side)
 
 
 def test_new_action_validation_and_legacy_v1_play_reads(tmp_path, monkeypatch) -> None:
@@ -1278,7 +1284,13 @@ def test_read_coach_lessons_require_capability_and_round_trip(tmp_path, monkeypa
     assert kept.status_code == 200, kept.text
     assert kept.json()["readCoach"] == current
     headers = {"If-Match": _match(kept.json()), "X-ARC-Playbook-Extensions": "read-coach-v1"}
-    for bad in ({"defenseAI": "genius"}, {"aiVersion": 3}, {"aiVersion": "2"}, {"aiVersion": True}, {"steals": "yes"}):
+    current["checkpoints"][0]["session"]["initialSettings"].update({"aiVersion": 3, "avoidSchemes": ["zone-2-3", "man-to-man"]})
+    kept = client.put(f"/api/playbooks/{saved['id']}", json={**updated_payload, "readCoach": current}, headers=headers)
+    assert kept.status_code == 200, kept.text
+    assert kept.json()["readCoach"] == current
+    headers = {"If-Match": _match(kept.json()), "X-ARC-Playbook-Extensions": "read-coach-v1"}
+    for bad in ({"defenseAI": "genius"}, {"aiVersion": 4}, {"aiVersion": "2"}, {"aiVersion": True}, {"steals": "yes"},
+                {"avoidSchemes": "zone-2-3"}, {"avoidSchemes": ["auto"]}, {"avoidSchemes": ["zone-2-3", "zone-2-3"]}, {"avoidSchemes": [{}]}):
         unknown = json.loads(json.dumps(current))
         unknown["checkpoints"][0]["session"]["initialSettings"].update(bad)
         assert client.put(f"/api/playbooks/{saved['id']}", json={**updated_payload, "readCoach": unknown}, headers=headers).status_code == 400, bad

@@ -1,7 +1,7 @@
 import { clamp, clampCourt, courtBoundsFeet, fromCourtFeet, segmentClearanceFeet, toCourtFeet } from "./courtFeet.ts";
 import { laneThreat } from "./passingLanes.ts";
 import { preparedHasBadge as hasBadge, preparedPlayerRating as rating } from "./simulationAttributes.ts";
-import type { AILevel, CourtPoint, PlaybookMarker } from "./types.ts";
+import type { AILevel, AIVersion, CourtPoint, PlaybookMarker } from "./types.ts";
 
 /** Lookahead planner for the ball handler. It imagines each shot, pass, and
  * drive playing out against moving defenders, then ranks the outcomes. It only
@@ -22,12 +22,17 @@ export type OffenseProfile = {
   cutOffMs?: number;
   /** Second generation: most a possession's seed can move a read's value */
   closeCall?: number;
+  /** Third generation: the same for the first read, when there is time to recover */
+  openingCall?: number;
   /** Second generation: shots below this quality wait while there is time */
   settleQuality?: number;
   /** Second generation: how long to hold a drawn pass a defender would steal */
   passPatienceMs?: number;
   /** Second generation: give up on a drawn pass that stays covered */
   leavesCoveredPass?: boolean;
+  /** Third generation: call for a ball screen when nothing better than this
+   * quality is open, up to this many times in a possession */
+  screens?: { below: number; most: number };
 };
 export const OFFENSE_PROFILES: Record<OffenseLevel, OffenseProfile> = {
   pro: { readIntervalMs: 250, maxActions: 4, maxWindowMs: 5000, lookahead: 0, beam: 0, patience: 0.06, offBallReach: 1.15, offBallHoldMs: 650 },
@@ -40,8 +45,21 @@ export const LIVE_OFFENSE_PROFILES: Record<OffenseLevel, OffenseProfile> = {
   elite: { ...OFFENSE_PROFILES.elite, maxActions: 8, maxWindowMs: 8000, cutOffMs: 350, closeCall: 0.04, settleQuality: 64, passPatienceMs: 900, leavesCoveredPass: true },
 };
 
+/** Third generation: values threes by their own make line and runs ball screens. */
+export const COMPLETE_OFFENSE_PROFILES: Record<OffenseLevel, OffenseProfile> = {
+  pro: { ...LIVE_OFFENSE_PROFILES.pro, openingCall: 0.3, screens: { below: 62, most: 1 } },
+  elite: { ...LIVE_OFFENSE_PROFILES.elite, openingCall: 0.3, screens: { below: 67, most: 2 } },
+};
+export const OFFENSE_PROFILES_BY_VERSION: Record<AIVersion, Record<OffenseLevel, OffenseProfile>> = { 1: OFFENSE_PROFILES, 2: LIVE_OFFENSE_PROFILES, 3: COMPLETE_OFFENSE_PROFILES };
+
 /** The engine counts a finished shot as made from this quality upward. */
 export const MAKE_LINE_QUALITY = 68;
+/** Range alone keeps even a wide-open three under the line above, so threes have
+ * had their own since the third generation. */
+export const THREE_MAKE_LINE_QUALITY = 48;
+export function makeLineFor(aiVersion: AIVersion | undefined, points: 2 | 3) {
+  return aiVersion === 3 && points === 3 ? THREE_MAKE_LINE_QUALITY : MAKE_LINE_QUALITY;
+}
 
 export type OffensePlan = {
   kind: "shot" | "pass" | "drive";
@@ -68,26 +86,37 @@ export type OffenseSituation = {
   /** Second generation: quality a finish loses to contact, how far defenders
    * can reach into a passing lane, and a heading that is already cut off */
   live?: { contactCost: number; stealReachFeet: number | null; blockedHeading: CourtPoint | null };
+  /** Third generation: quality a three needs to go in */
+  threeMakeLine?: number;
+  /** Third generation: how fast this defense runs at a catch, in feet per second */
+  closeoutSpeed?: number;
   shot: (players: PlaybookMarker[], defenders: PlaybookMarker[], shooter: PlaybookMarker) => { quality: number; points: 2 | 3 };
 };
 
 /** Shot quality converted to expected return, leaning on the engine's make line
- * so a likely finish beats a farther shot with a similar raw average. */
-export function shotReturn(quality: number, points: 2 | 3) {
-  const make = 1 / (1 + Math.exp((MAKE_LINE_QUALITY - quality) / 4));
+ * so a likely finish beats a farther shot with a similar raw average. The third
+ * generation's forecasts land closer, so it trusts them more near the line. */
+export function shotReturn(quality: number, points: 2 | 3, threeMakeLine?: number) {
+  const make = 1 / (1 + Math.exp(((points === 3 ? threeMakeLine ?? MAKE_LINE_QUALITY : MAKE_LINE_QUALITY) - quality) / (threeMakeLine === undefined ? 4 : 2)));
   // A poor three is not worth half as much again as a poor two, so the extra
-  // point mostly counts once the shot is likely to go in.
-  return (2 + (points - 2) * 0.3) * 0.45 * quality / 100 + points * 0.55 * make;
+  // point mostly counts once the shot is likely to go in. With their own make
+  // line, threes earn it there alone and a forced one is worth very little.
+  return (2 + (threeMakeLine === undefined ? (points - 2) * 0.3 : 0)) * 0.45 * quality / 100 + points * 0.55 * make;
 }
 
 type Feet = { x: number; y: number };
 const PLAN_STEP_SECONDS = 0.1;
 const DEFENDER_REACTION_SECONDS = 0.15;
+/** What a planned pass time leaves out: the ball getting up to speed, then the
+ * gather between a catch and the release that follows it. */
+const PASS_TO_RELEASE_SECONDS = 0.23 + 0.27;
 const gap = (a: Feet, b: Feet) => Math.hypot(a.x - b.x, a.y - b.y);
 function toward(from: Feet, to: Feet, distance: number): Feet {
   const length = gap(from, to);
   return length < 0.001 ? { ...from } : { x: from.x + (to.x - from.x) / length * distance, y: from.y + (to.y - from.y) / length * distance };
 }
+/** A step behind the arc, where a catch counts as a three. */
+const ARC_CATCH_FEET = 24.6;
 const inside = (point: Feet): Feet => ({ x: clamp(point.x, courtBoundsFeet.left + 1, courtBoundsFeet.right - 1), y: clamp(point.y, courtBoundsFeet.top + 1, courtBoundsFeet.bottom - 1) });
 
 /** Quality a contested finish usually loses to a defense that holds its ground. */
@@ -105,7 +134,7 @@ type Outcome = { mover: Feet; defenders: Feet[]; blocked: boolean };
 /** Move one offensive player along a path while defenders react. Contact slows
  * the runner by how firmly this defense holds its ground, so a crowded lane
  * finishes short instead of scoring. */
-function imagine(players: Feet[], defenders: Feet[], marks: Array<number>, moverIndex: number, path: Feet[], seconds: number, hoop: Feet, resistance: number): Outcome {
+function imagine(players: Feet[], defenders: Feet[], marks: Array<number>, moverIndex: number, path: Feet[], seconds: number, hoop: Feet, resistance: number, closeoutSpeed: number | null = null): Outcome {
   const lengths = [0];
   for (let i = 1; i < path.length; i++) lengths.push(lengths[i - 1] + gap(path[i - 1], path[i]));
   const total = lengths.at(-1)!;
@@ -125,6 +154,9 @@ function imagine(players: Feet[], defenders: Feet[], marks: Array<number>, mover
     const distance = gap(point, toward(hoop, mover, 4));
     if (distance < helperGap) { helperGap = distance; helper = index; }
   });
+  // Whoever is nearest runs at a catch, whether or not it is their player.
+  const landing = path.at(-1)!;
+  const closer = closeoutSpeed != null ? moved.reduce((best, point, index) => best < 0 || gap(point, landing) < gap(moved[best], landing) ? index : best, -1) : -1;
   for (let time = 0; time < seconds; time += PLAN_STEP_SECONDS) {
     pace = Math.min(speed, pace + 34 * PLAN_STEP_SECONDS);
     const wanted = at(Math.min(total, travelled + pace * PLAN_STEP_SECONDS));
@@ -136,11 +168,12 @@ function imagine(players: Feet[], defenders: Feet[], marks: Array<number>, mover
     if (time < DEFENDER_REACTION_SECONDS) continue;
     const reach = Math.min(12.5, 28 * (time - DEFENDER_REACTION_SECONDS + PLAN_STEP_SECONDS)) * PLAN_STEP_SECONDS;
     moved.forEach((point, index) => {
-      const target = marks[index] === moverIndex ? toward(mover, hoop, Math.min(2.2, gap(mover, hoop)))
+      const target = index === closer || marks[index] === moverIndex ? toward(mover, hoop, Math.min(2.2, gap(mover, hoop)))
         : index === helper && gap(mover, hoop) < 20 ? toward(hoop, mover, Math.min(4, gap(mover, hoop) * 0.6)) : null;
       if (!target) return;
       const distance = gap(point, target);
-      if (distance > 0.05) moved[index] = toward(point, target, Math.min(distance, reach));
+      const pace = index === closer ? Math.min(closeoutSpeed!, 28 * (time - DEFENDER_REACTION_SECONDS + PLAN_STEP_SECONDS)) * PLAN_STEP_SECONDS : reach;
+      if (distance > 0.05) moved[index] = toward(point, target, Math.min(distance, pace));
     });
   }
   // The engine allows a little extra time to finish a contested route.
@@ -178,11 +211,12 @@ export function planOffense(situation: OffenseSituation, profile: OffenseProfile
     const shot = situation.shot(players, defenders, handler);
     const plans: Array<OffensePlan & { after?: { players: PlaybookMarker[]; defenders: PlaybookMarker[] } }> = [{
       kind: "shot", playerId: handlerId, target: { x: handler.x, y: handler.y }, control: null, durationMs: 0, ...shot,
-      value: shotReturn(shot.quality, shot.points), receiverGap: nearest(from), laneGap: Number.POSITIVE_INFINITY, next: null,
+      value: shotReturn(shot.quality, shot.points, situation.threeMakeLine), receiverGap: nearest(from), laneGap: Number.POSITIVE_INFINITY, next: null,
     }];
 
     const consider = (kind: "pass" | "drive", moverIndex: number, path: Feet[], control: Feet | null, milliseconds: number, laneGap: number, cost: number) => {
-      const result = imagine(playerFeet, defenderFeet, marks, moverIndex, path, milliseconds / 1000, hoop, situation.resistance);
+      const closeout = kind === "pass" && situation.closeoutSpeed !== undefined ? situation.closeoutSpeed : null;
+      const result = imagine(playerFeet, defenderFeet, marks, moverIndex, path, milliseconds / 1000 + (closeout == null ? 0 : PASS_TO_RELEASE_SECONDS), hoop, situation.resistance, closeout);
       if (result.blocked) return;
       const end = clampCourt(fromCourtFeet(path.at(-1)!)), mover = players[moverIndex];
       const after = {
@@ -190,10 +224,13 @@ export function planOffense(situation: OffenseSituation, profile: OffenseProfile
         defenders: defenders.map((defender, index) => ({ ...defender, ...clampCourt(fromCourtFeet(result.defenders[index])) })),
       };
       const outcome = situation.shot(after.players, after.defenders, after.players[moverIndex]);
-      // A shot straight out of a catch or drive gives up a little to motion and closeouts.
-      const quality = clamp(outcome.quality - (kind === "drive" ? situation.live?.contactCost ?? driveContactCost(situation.resistance) : 2), 0, 100);
+      // A shot straight out of a catch or drive gives up a little to motion and
+      // closeouts. The third generation already sees the closeout coming.
+      const calibrated = situation.threeMakeLine !== undefined;
+      const lost = kind === "drive" ? (situation.live?.contactCost ?? driveContactCost(situation.resistance)) - (calibrated ? 3 : 0) : calibrated ? 0 : 2;
+      const quality = clamp(outcome.quality - lost, 0, 100);
       plans.push({ kind, playerId: mover.id, target: end, control: control ? clampCourt(fromCourtFeet(control)) : null, durationMs: milliseconds,
-        quality, points: outcome.points, value: shotReturn(quality, outcome.points) - cost - milliseconds / 1000 * 0.02,
+        quality, points: outcome.points, value: shotReturn(quality, outcome.points, situation.threeMakeLine) - cost - milliseconds / 1000 * 0.02,
         receiverGap: result.defenders.length ? Math.min(...result.defenders.map((defender) => gap(defender, result.mover))) : 19, laneGap, next: null, after });
     };
 
@@ -202,6 +239,8 @@ export function planOffense(situation: OffenseSituation, profile: OffenseProfile
       const here = playerFeet[index], rimDistance = gap(here, hoop);
       const spots: Feet[] = [here];
       if (full && rating(receiver, "finishing") >= 2 && rimDistance > 5 && rimDistance < 22) spots.push(inside(toward(hoop, here, 2.8)));
+      // Standing on the arc is the worst of both, so catch it a step behind.
+      if (situation.threeMakeLine && rating(receiver, "threePoint") >= 3 && rimDistance > 18 && rimDistance < ARC_CATCH_FEET - 0.3) spots.push(inside(toward(hoop, here, ARC_CATCH_FEET)));
       if (full && rating(receiver, "threePoint") >= 4 && rimDistance > 19) {
         const away = defenderFeet.length ? defenderFeet.reduce((best, point) => gap(point, here) < gap(best, here) ? point : best) : hoop;
         const side = Math.sign((here.x - away.x) * (here.y - hoop.y) - (here.y - away.y) * (here.x - hoop.x)) || 1;
@@ -276,6 +315,7 @@ export type OffBallSituation = {
   claimed: CourtPoint[];
   reachFeet: number; style: "spacing" | "cuts" | "read-react"; driving: boolean;
   shot: OffenseSituation["shot"];
+  threeMakeLine?: number;
 };
 /** Pick the off-ball spot that would hurt the defense most if the ball arrived:
  * open catch, clear passing lane, useful spacing, and room for the driver. */
@@ -296,6 +336,7 @@ export function planOffBallSpot(situation: OffBallSituation): { target: CourtPoi
     options.push({ point: { x: anchor.x + radial.x * reach, y: anchor.y + radial.y * reach }, cut: false });
     if (style !== "spacing" && hoopDistance > 5 && rating(player, "finishing") >= 2) options.push({ point: toward(anchor, hoop, Math.min(reach, hoopDistance - 3)), cut: true });
   }
+  if (situation.threeMakeLine && rating(player, "threePoint") >= 3 && Math.abs(hoopDistance - ARC_CATCH_FEET) <= situation.reachFeet) options.push({ point: toward(hoop, anchor, ARC_CATCH_FEET), cut: false });
   let best = { point: anchor, cut: false }, bestScore = -Infinity;
   for (const option of options) {
     const point = inside(option.point), marker = { ...player, ...clampCourt(fromCourtFeet(point)) };
@@ -305,7 +346,7 @@ export function planOffBallSpot(situation: OffBallSituation): { target: CourtPoi
     const shot = situation.shot(players.map((other) => other.id === player.id ? marker : other), defenders, marker);
     const lane = segmentClearanceFeet(situation.ball, marker, defenders);
     const guard = guards.length ? Math.min(...guards.map((defender) => gap(defender, point))) : 12;
-    let score = shotReturn(shot.quality, shot.points) + Math.min(guard, 12) * 0.022 + Math.min(lane, 6) * 0.025
+    let score = shotReturn(shot.quality, shot.points, situation.threeMakeLine) + Math.min(guard, 12) * 0.022 + Math.min(lane, 6) * 0.025
       - Math.max(0, 11 - mateGap) * 0.05 - Math.max(0, 12 - ballGap) * 0.045 - Math.max(0, ballGap - 30) * 0.02 - gap(point, here) * 0.006;
     if (option.cut) {
       // Cut only into open paint, and leave the lane to a driving teammate.

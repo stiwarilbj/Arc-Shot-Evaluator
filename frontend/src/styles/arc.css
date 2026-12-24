@@ -2006,10 +2006,12 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .possession-report header strong { color: var(--miss); font-size: 14px; }
 .possession-report.is-made header strong { color: var(--make); }
 .possession-report header span { color: var(--muted); font-size: 11px; }
-.possession-report dl { display: grid; gap: 4px; margin: 7px 0 0; }
-.possession-report dl div { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 6px; }
+.possession-report dl { display: grid; gap: 3px; margin: 6px 0 0; }
+.possession-report dl div { display: grid; grid-template-columns: 70px minmax(0, 1fr); gap: 6px; }
 .possession-report dt { color: var(--dim); font-size: 11px; }
 .possession-report dd { margin: 0; color: var(--text); font-size: 11px; }
+.simulation-scheme-notice.is-info, .defense-scheme-notice.is-info { color: var(--muted); }
+.possession-keep { width: 100%; min-height: 26px; margin-top: 7px; justify-content: center; font-size: 11px; }
 .offense-reads { flex: 1 1 100%; min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-left: 3px solid var(--orange); border-radius: 6px; background: var(--surface); }
 .offense-reads header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 1px 8px; }
 .offense-reads header strong { color: var(--text); font-size: 12px; }
@@ -2019,6 +2021,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .offense-reads li::before { content: counter(read); color: var(--dim); font-weight: 700; }
 .offense-reads li:first-child, .offense-reads li:first-child::before { color: var(--orange); }
 .offense-reads li strong { margin-left: auto; color: var(--text); font-variant-numeric: tabular-nums; }
+.offense-reads li em { margin-right: 5px; color: var(--dim); font-size: 10px; font-style: normal; font-weight: 700; }
 .offense-read path { fill: none; stroke: var(--muted); stroke-width: 3; stroke-dasharray: 10 6; opacity: .7; }
 .offense-read path.is-pass { stroke-dasharray: 3 7; }
 .offense-read.is-best path { stroke: var(--orange); opacity: 1; }
@@ -2106,6 +2109,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   .simulation-scheme-label { padding-left: 0; border-left: 0; }
   .simulation-scheme-notice, .simulation-read-copy { flex: 0 0 auto; font-size: 11px; }
   .simulation-copy { min-width: 0; color: var(--muted); }
+  .simulation-status:has(+ .possession-report) { flex: 0 0 auto; min-height: 0; }
   .simulation-qualities { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
   .simulation-quality { display: grid; gap: 1px; margin: 0; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); font-size: 10px; }
   .simulation-quality strong { font-size: 15px; }

@@ -31,6 +31,7 @@ import {
   Circle,
   CircleHelp,
   Copy,
+  CopyPlus,
   CornerDownRight,
   Download,
   Eraser,
@@ -75,6 +76,7 @@ import { CourtMarkings } from "./CourtMarkings";
 import { EMPTY_COURT, READY_SETUP, STARTER_PLAY_DETAILS, STARTER_PLAYS } from "./data";
 import type { ArrowKind, AutomaticActionSettings, BaitPayoffArea, BaitPayoffConnection, CourtPoint, DefenseScheme, DefensiveBadge, OffensiveBadge, PlayerSkillRatings, PlaybookArrow, PlaybookBranch, PlaybookDocument, PlaybookDraft, PlaybookMarker, PlaybookTool, PlayFlipbookStory, ReadCoachCheckpoint, RoleCuePhase, SimulationSettings, SpacingGate, SpacingGateEvent, SpacingGateResult, AILevel } from "./types";
 import { clonePlaybook, CURRENT_AI_VERSION, PLAYBOOK_DEFAULT_SETTINGS, pointDistance } from "./types";
+import { MAKE_LINE_QUALITY, THREE_MAKE_LINE_QUALITY } from "./offenseAI.ts";
 import { AIVisionLayer } from "./AIVisionLayer.tsx";
 import { mirrorPlaybook } from "./mirrorPlay.ts";
 import { DefenseTestPanel } from "./DefenseTestPanel";
@@ -123,6 +125,8 @@ const TOOL_LABELS: Record<PlaybookTool, string> = {
 };
 
 const PLAYBACK_RATES = [0.5, 1, 2] as const;
+/** Auto remembers this many defenses you've scored on. */
+const MOST_BEATEN_SCHEMES = 3;
 const OFFENSE_AI_OPTIONS: Array<{ value: AILevel; label: string; description: string }> = [
   { value: "elite", label: "Elite", description: "Looks one action ahead, moves the ball away from help, and drives around defenders" },
   { value: "pro", label: "Pro", description: "Compares every drive, pass, and shot by its projected look" },
@@ -524,6 +528,9 @@ export function PlaybookBoard({ onTestInCounterLab, onDraftChange, requestedPlay
   const readCoachPreviewFrameRef = useRef<number | null>(null);
   const previewCancelRef = useRef<(() => void) | null>(null);
   const lastSimulationViewRef = useRef<SimulationView | null>(null);
+  const beatenSchemesRef = useRef<NonNullable<SimulationSettings["avoidSchemes"]>>([]);
+  const keepPossessionRef = useRef(openKeptPossession);
+  keepPossessionRef.current = openKeptPossession;
   const simulationDrawingRef = useRef<PlaybookDraft | null>(null);
   applyPointerRef.current = applyPointerPosition;
 
@@ -596,6 +603,7 @@ export function PlaybookBoard({ onTestInCounterLab, onDraftChange, requestedPlay
   const stolen = useMemo(() => simulationActive ? turnoverReport(simulationFrame) : null, [simulationActive, simulationFrame]);
   const replayPositionMs = simulationSession?.positionMs ?? 0, recordedUntilMs = simulationSession?.recordedUntilMs ?? 0;
   const simulationComplete = simulationElapsed >= simulationDuration && simulationElapsed > 0;
+  const canKeepPossession = simulationClientRef.current !== null && simulationComplete && replayPositionMs >= recordedUntilMs - 1e-6;
   const simulationPaused = simulationClientRef.current !== null && !simulationPlaying && !simulationComplete;
   const offenseReads = simulationPaused && simulationView?.frame === simulationFrame ? simulationView.reads ?? [] : [];
   const offBallQualityDisplay = draft.players.length === 0
@@ -874,6 +882,7 @@ export function PlaybookBoard({ onTestInCounterLab, onDraftChange, requestedPlay
   }
 
   function restartSimulation() {
+    noteOutcome();
     resetSimulation();
     startSimulation();
   }
@@ -1183,6 +1192,7 @@ export function PlaybookBoard({ onTestInCounterLab, onDraftChange, requestedPlay
     setFuture([]);
     setActiveBranchId(null);
     setRenamingBranchId(null);
+    beatenSchemesRef.current = [];
     setCompareMain(false);
     setRoutePointPick(null);
     setSpacingGateRoutePick(null);
@@ -1385,6 +1395,22 @@ export function PlaybookBoard({ onTestInCounterLab, onDraftChange, requestedPlay
     commit(next, draft);
   }
 
+  /** Auto moves on from a defense you just scored on. */
+  function noteOutcome() {
+    const last = lastSimulationViewRef.current?.frame, scheme = last?.activeDefenseScheme;
+    if (!scheme || !last.defenseSchemeWasAutomatic || last.shotPhase !== "result" && !last.turnover) return;
+    const others = beatenSchemesRef.current.filter((beaten) => beaten !== scheme);
+    // One that got a stop has earned another try.
+    beatenSchemesRef.current = last.shotResult === "made" ? [...others, scheme].slice(-MOST_BEATEN_SCHEMES) : others;
+  }
+
+  /** Copy the finished possession, AI moves included, into a new drawing. */
+  function openKeptPossession(arrows: PlaybookArrow[]) {
+    const { branches: _branches, baitPayoffs: _bait, spacingGates: _gates, roleCues: _cues, readCoach: _reads, flipbooks: _walkthroughs, revision: _revision, ...source } = clonePlaybook(activeDraft);
+    const name = `${source.name.slice(0, 70)} as played`;
+    requestLoad({ ...source, id: `draft-copy-${Date.now()}`, name, arrows, created_at: undefined, updated_at: undefined });
+  }
+
   function startSimulation() {
     if (!draft.players.length) {
       setError("Add at least one offensive player before running a simulation");
@@ -1397,6 +1423,7 @@ export function PlaybookBoard({ onTestInCounterLab, onDraftChange, requestedPlay
       focusBoard();
       return;
     }
+    noteOutcome();
     // Keep the last acknowledged court while a replacement worker starts. A
     // startup failure must not discard the last successful display either.
     simulationClientRef.current?.dispose();
@@ -1418,7 +1445,7 @@ export function PlaybookBoard({ onTestInCounterLab, onDraftChange, requestedPlay
           // A run keeps the defense it started with and leaves out what Standard
           // doesn't use. The board keeps your choices for the next possession.
           const { defenseScheme, steals } = simulationSettingsRef.current;
-          const settings = { ...view.settings, defenseScheme, steals, aiVersion: CURRENT_AI_VERSION } as const;
+          const settings = { ...view.settings, defenseScheme, steals, aiVersion: CURRENT_AI_VERSION, avoidSchemes: undefined } as const;
           simulationSettingsRef.current = settings;
           setSimulationSettings(settings);
         },
@@ -1442,6 +1469,7 @@ export function PlaybookBoard({ onTestInCounterLab, onDraftChange, requestedPlay
           setSimulationFrameState(capture.frame);
           setSimulationElapsed(capture.session.positionMs);
         },
+        onPossessionDrawing: (arrows) => { if (simulationClientRef.current === client) keepPossessionRef.current(arrows); },
         onCommandError: (_type, message) => {
           setSimulationPlaying(false);
           setError(message);
@@ -1457,7 +1485,7 @@ export function PlaybookBoard({ onTestInCounterLab, onDraftChange, requestedPlay
       simulationClientRef.current = client;
       const executable = simulationDrawing(draft, activeBranchId);
       simulationDrawingRef.current = executable;
-      client.start(executable, simulationSettingsRef.current);
+      client.start(executable, { ...simulationSettingsRef.current, avoidSchemes: beatenSchemesRef.current });
       setSimulationPlaying(true);
       setError(null);
     } catch {
@@ -2483,7 +2511,7 @@ export function PlaybookBoard({ onTestInCounterLab, onDraftChange, requestedPlay
             <DefenseTestPanel play={activePath.play} settings={simulationSettings} onPick={(scheme) => changeSimulationSetting("defenseScheme", scheme)} />
             {simulationActive ? <small className="defense-scheme-active">Current: {currentDefenseSchemeLabel}</small> : null}
             {simulationActive && simulationFrame.execution?.some((action) => action.notice) ? <span className="simulation-movement-notice" role="status">{simulationFrame.execution.filter((action) => action.notice).at(-1)?.notice}</span> : null}
-            {simulationActive && simulationFrame.defenseSchemeNotice ? <small className="defense-scheme-notice" role="status">{simulationFrame.defenseSchemeNotice}</small> : null}
+            {simulationActive && simulationFrame.defenseSchemeNotice ? <small className={`defense-scheme-notice ${simulationFrame.defenseSchemeWasAutomatic ? "is-info" : ""}`} role="status">{simulationFrame.defenseSchemeNotice}</small> : null}
           </div> : null}
           <button type="button" className={`preset-button ${autoActionsOpen ? "is-active" : ""}`} aria-expanded={autoActionsOpen} aria-controls="automatic-actions-panel" onClick={() => setAutoActionsOpen((open) => !open)}>
             <BrainCircuit size={17} /><span>Auto actions</span><i className={`toggle-dot ${Object.values(simulationSettings.automaticActions).every(Boolean) ? "is-on" : ""}`} />
@@ -2615,30 +2643,31 @@ export function PlaybookBoard({ onTestInCounterLab, onDraftChange, requestedPlay
             </div>
             <div className="simulation-status">
             {simulationActive && simulationFrame.activeDefenseScheme ? <span className="simulation-scheme-label" role="status"><ShieldCheck size={13} />{currentDefenseSchemeLabel}</span> : null}
-            <span className="simulation-copy">{simulationInterrupted ? "Playback interrupted · press Play to restart" : simulationPaused ? "Paused · edit the board, then resume" : simulationActive ? (simulationFrame.turnover ? `Stolen by defender ${simulationFrame.turnover.defenderId}` : simulationFrame.shotPhase === "setup" ? "Shot setup" : simulationFrame.shotPhase === "air" ? `Shot in air · ${Math.round(simulationFrame.shotProgress * 100)}%` : simulationFrame.shotPhase === "result" ? `${simulationFrame.shotResult === "made" ? "Made shot" : "Missed shot"} · ${simulationFrame.shotQuality}% quality` : simulationFrame.activeActionLabel ? `${simulationFrame.activeActionLabel} in progress` : simulationFrame.adaptiveReadLabel ? `Read: ${simulationFrame.adaptiveReadLabel}` : simulationFrame.activeSequence ? `Move ${simulationFrame.activeSequence} in progress` : "Defensive setup") : "Play to preview the sequence"}</span>
-            {simulationActive && simulationFrame.adaptiveReadReason ? <span className="simulation-read-copy" role="status">{simulationFrame.adaptiveReadReason}</span> : null}
-            {simulationActive && simulationFrame.defenseSchemeNotice ? <span className="simulation-scheme-notice" role="status">{simulationFrame.defenseSchemeNotice}</span> : null}
+            {report ? null : <span className="simulation-copy">{simulationInterrupted ? "Playback interrupted · press Play to restart" : simulationPaused ? "Paused · edit the board, then resume" : simulationActive ? (simulationFrame.turnover ? `Stolen by defender ${simulationFrame.turnover.defenderId}` : simulationFrame.shotPhase === "setup" ? "Shot setup" : simulationFrame.shotPhase === "air" ? `Shot in air · ${Math.round(simulationFrame.shotProgress * 100)}%` : simulationFrame.shotPhase === "result" ? `${simulationFrame.shotResult === "made" ? "Made shot" : "Missed shot"} · ${simulationFrame.shotQuality}% quality` : simulationFrame.activeActionLabel ? `${simulationFrame.activeActionLabel} in progress` : simulationFrame.adaptiveReadLabel ? `Read: ${simulationFrame.adaptiveReadLabel}` : simulationFrame.activeSequence ? `Move ${simulationFrame.activeSequence} in progress` : "Defensive setup") : "Play to preview the sequence"}</span>}
+            {simulationActive && simulationFrame.adaptiveReadReason && !report ? <span className="simulation-read-copy" role="status">{simulationFrame.adaptiveReadReason}</span> : null}
+            {simulationActive && simulationFrame.defenseSchemeNotice ? <span className={`simulation-scheme-notice ${simulationFrame.defenseSchemeWasAutomatic ? "is-info" : ""}`} role="status">{simulationFrame.defenseSchemeNotice}</span> : null}
             </div>
             {report ? <section className={`possession-report is-${report.result}`} aria-label="Possession report">
               <header><strong>{report.result === "made" ? "Made" : "Missed"} · {report.quality}%</strong><span>{report.takeaway}</span></header>
               <dl>
                 <div><dt>Shot</dt><dd>Player {report.shooterId} · {report.shotType} · {report.distanceFeet.toFixed(0)} ft</dd></div>
                 <div><dt>Closest</dt><dd>{report.closestDefenderFeet === null ? "No defender" : `Defender ${report.closestDefenderFeet.toFixed(1)} ft away`}</dd></div>
-                <div><dt>Time</dt><dd>{report.seconds.toFixed(1)}s into the possession</dd></div>
+                <div><dt>Time</dt><dd>{report.seconds.toFixed(1)}s in</dd></div>
                 {report.helped ? <div><dt>Helped most</dt><dd>{report.helped}</dd></div> : null}
                 {report.hurt ? <div><dt>Hurt most</dt><dd>{report.hurt}</dd></div> : null}
               </dl>
+              {canKeepPossession ? <button type="button" className="button button-outline possession-keep" title="Copy every move from this possession, including the AI's, into a new play you can edit" onClick={() => simulationClientRef.current?.drawPossession()}><CopyPlus size={13} />Keep as a new play</button> : null}
             </section> : null}
             {stolen ? <section className="possession-report" aria-label="Possession report">
               <header><strong>Turnover · Stolen pass</strong><span>{stolen.takeaway}</span></header>
               <dl>
                 <div><dt>Pass</dt><dd>{stolen.pass}</dd></div>
-                <div><dt>Time</dt><dd>{stolen.seconds.toFixed(1)}s into the possession</dd></div>
+                <div><dt>Time</dt><dd>{stolen.seconds.toFixed(1)}s in</dd></div>
               </dl>
             </section> : null}
             {offenseReads.length ? <section className="offense-reads" aria-label="Best reads from here">
-              <header><strong>Best reads from here</strong><span>AI's order · shot quality</span></header>
-              <ol>{offenseReads.map((read) => <li key={read.label}><span>{read.label}</span><strong>{read.quality}%</strong></li>)}</ol>
+              <header><strong>Best reads from here</strong><span title={`Twos go in at ${MAKE_LINE_QUALITY}% quality, threes at ${THREE_MAKE_LINE_QUALITY}%`}>Best first · shot quality</span></header>
+              <ol>{offenseReads.map((read) => <li key={read.label}><span>{read.label}</span><strong title={read.points === 3 ? "Three-pointer" : undefined}>{read.points === 3 ? <em>3PT</em> : null}{read.quality}%</strong></li>)}</ol>
             </section> : null}
             <div className="simulation-qualities">
             <span className="simulation-quality" role="status">Off-ball quality <strong>{offBallQualityDisplay}</strong></span>

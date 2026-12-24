@@ -1,6 +1,6 @@
 import { clamp, clampCourt, fromCourtFeet, toCourtFeet } from "./courtFeet.ts";
 import { preparedHasBadge as hasBadge, preparedPlayerRating as rating } from "./simulationAttributes.ts";
-import type { AILevel, CourtPoint, DefenseScheme, DefenseStrategy, PlaybookMarker } from "./types.ts";
+import type { AILevel, AIVersion, CourtPoint, DefenseScheme, DefenseStrategy, PlaybookMarker } from "./types.ts";
 import type { DefensiveRole } from "./defensiveResponsibilities.ts";
 
 /** Sharper individual reactions layered on the coordinated team defense. The
@@ -29,6 +29,13 @@ export type DefenseProfile = {
     /** Seconds of head start wanted before leaving to jump a pass; null never leaves */
     jumpMargin: number | null;
   };
+  /** Third generation: threes can hurt, so shooters are guarded like it */
+  perimeter?: {
+    /** Extra feet of help given up for each point of a shooter's threat above average */
+    stayHome: number;
+    /** Closest free defender takes a catch when its own defender is this many feet farther */
+    rotateFeet: number;
+  };
 };
 /** What a scouting offense expects from each level when it meets a defender. */
 export const DEFENSE_RESISTANCE: Record<AILevel, number> = { standard: 0.1, pro: 0.16, elite: 0.22 };
@@ -42,6 +49,12 @@ export const LIVE_DEFENSE_PROFILES: Record<DefenseLevel, DefenseProfile> = {
   pro: { ...DEFENSE_PROFILES.pro, team: { tradeFeet: 5, tradeEveryMs: 700, lateSwitch: false, stealReachFeet: 0.8, jumpMargin: null } },
   elite: { ...DEFENSE_PROFILES.elite, team: { tradeFeet: 3, tradeEveryMs: 450, lateSwitch: true, stealReachFeet: 0.95, jumpMargin: 0.08 } },
 };
+/** Third generation: Elite closes out on shooters as a team. */
+export const COMPLETE_DEFENSE_PROFILES: Record<DefenseLevel, DefenseProfile> = {
+  pro: LIVE_DEFENSE_PROFILES.pro,
+  elite: { ...LIVE_DEFENSE_PROFILES.elite, perimeter: { stayHome: 2.5, rotateFeet: 2 } },
+};
+export const DEFENSE_PROFILES_BY_VERSION: Record<AIVersion, Record<DefenseLevel, DefenseProfile>> = { 1: DEFENSE_PROFILES, 2: LIVE_DEFENSE_PROFILES, 3: COMPLETE_DEFENSE_PROFILES };
 /** How much each level really slows a driver it meets, and the quality a finish
  * through that contact gives up. */
 export const LIVE_RESISTANCE: Record<AILevel, number> = { standard: 0.1, pro: 0.16, elite: 0.2 };
@@ -154,7 +167,8 @@ export function planDefender(s: DefenderSituation, profile: DefenseProfile): { t
   }
   // Help only as far as a closeout can still beat the ball to this player.
   const ball = toCourtFeet(s.ball), passSeconds = Math.max(0.5, gap(ball, man) * 1.5 / 42);
-  const recoverable = Math.max(0, 11.5 * (passSeconds - 0.15) - 1.2 - Math.max(0, threat - 3) * 1.6);
+  const stayHome = profile.perimeter && manRim >= 21 ? Math.max(0, threat - 2.5) * profile.perimeter.stayHome : 0;
+  const recoverable = Math.max(0, 11.5 * (passSeconds - 0.15) - 1.2 - Math.max(0, threat - 3) * 1.6 - stayHome);
   const share = clamp((HELP_BY_STRATEGY[s.strategy] + (s.packLine ? 0.2 : 0) + (s.driving ? 0.15 : 0)) * profile.help, 0, 1);
   const tight = toward(man, hoop, Math.min(cushionFor(threat), manRim * 0.6));
   const helpDepth = clamp(rim * 0.4, 4, 11), helpSpot = toward(hoop, handler, helpDepth);

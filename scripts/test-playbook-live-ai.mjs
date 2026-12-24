@@ -33,6 +33,7 @@ if (process.env.ARC_PRINT_FINGERPRINTS) {
   console.log(JSON.stringify({ elite: fingerprint('elite', 'elite'), pro: fingerprint('pro', 'pro'), standard: fingerprint(undefined, undefined) }));
   process.exit(0);
 }
+const SECOND_GENERATION = { elite: 'a247539a876e58be', pro: '8358de58cdc24f63', mixed: 'cf6eaceda91bb934' };
 const FIRST_GENERATION = { elite: '1c187a1a46ef1acd', pro: 'ef914e2fe2fbdc24', standard: 'b2bbb9594c773c64' };
 
 if (!isMainThread) {
@@ -71,10 +72,9 @@ if (!isMainThread) {
   assert.deepEqual({ elite: fingerprint('elite', 'elite'), pro: fingerprint('pro', 'pro'), standard: fingerprint(undefined, undefined) }, FIRST_GENERATION, 'saved Pro, Elite, and Standard recordings keep replaying as they were');
   assert.equal(fingerprint('elite', 'elite', { aiVersion: 1, steals: true }), FIRST_GENERATION.elite, 'steals need the second generation');
   assert.equal(fingerprint(undefined, undefined, live), FIRST_GENERATION.standard, 'Standard ignores the new settings');
-  assert.equal(PLAYBOOK_DEFAULT_SETTINGS.aiVersion, 2);
-  assert.equal(PLAYBOOK_DEFAULT_SETTINGS.steals, true);
+  assert.deepEqual({ elite: fingerprint('elite', 'elite', live), pro: fingerprint('pro', 'pro', live), mixed: fingerprint('elite', 'pro', live) }, SECOND_GENERATION, 'second-generation recordings keep replaying as they were');
   assert.equal('aiVersion' in DEFAULT_SIMULATION_SETTINGS, false, 'Counter Lab and older recordings are untouched');
-  for (const bad of [{ aiVersion: 3 }, { aiVersion: '2' }, { steals: 'yes' }]) assert.throws(() => createSimulationRun(horns, settingsFor('elite', 'elite', bad)), /aiVersion|steals/);
+  for (const bad of [{ aiVersion: 4 }, { aiVersion: '2' }, { steals: 'yes' }]) assert.throws(() => createSimulationRun(horns, settingsFor('elite', 'elite', bad)), /aiVersion|steals/);
   // Dropping to Standard and coming back keeps the newer behavior.
   const toggled = createSimulationRun(horns, settingsFor('elite', 'elite', live), undefined, { seed: 3 });
   setSimulationRunSettings(toggled, settingsFor('standard', 'standard', live));
@@ -200,9 +200,9 @@ if (!isMainThread) {
   assert.ok(varied >= 3, `new possessions vary (${varied} of 5 plays did)`);
 
   // The defense test counts every possession once and ranks the best stop first.
-  const rows = ['man-to-man', 'zone-2-3'].map((scheme) => testAgainstDefense(play('Drive and kick'), PLAYBOOK_DEFAULT_SETTINGS, scheme, 2));
+  const rows = ['man-to-man', 'zone-2-3'].map((scheme) => testAgainstDefense(play('Drive and kick'), { ...PLAYBOOK_DEFAULT_SETTINGS, ...live }, scheme, 2));
   for (const row of rows) assert.equal(row.made + row.missed + row.steals, 2);
-  assert.deepEqual(testAgainstDefense(play('Drive and kick'), PLAYBOOK_DEFAULT_SETTINGS, 'zone-2-3', 2), rows[1], 'repeating a test repeats its result');
+  assert.deepEqual(testAgainstDefense(play('Drive and kick'), { ...PLAYBOOK_DEFAULT_SETTINGS, ...live }, 'zone-2-3', 2), rows[1], 'repeating a test repeats its result');
   assert.equal(DEFENSE_TEST_SCHEMES.length, 10);
   assert.deepEqual(rankDefenseTest([{ scheme: 'a', points: 4, quality: 70 }, { scheme: 'b', points: 0, quality: 60 }, { scheme: 'c', points: 0, quality: 55 }]).map((row) => row.scheme), ['c', 'b', 'a']);
   const short = { ...structuredClone(play('Drive and kick')), defenders: structuredClone(play('Drive and kick').defenders).slice(0, 3) };

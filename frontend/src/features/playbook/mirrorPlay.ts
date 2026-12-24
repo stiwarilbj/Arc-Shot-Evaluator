@@ -7,6 +7,7 @@ const flipArrow = (arrow: PlaybookArrow): PlaybookArrow => ({
   // A curve without a saved bend always bows to one side, so save the flipped bend.
   ...(arrow.control || arrow.path === "curve" ? { control: flip(arrowControl(arrow)) } : {}),
   ...(arrow.exit_target ? { exit_target: flip(arrow.exit_target) } : {}),
+  ...(arrow.use_side ? { use_side: arrow.use_side === 1 ? -1 as const : 1 as const } : {}),
 });
 
 /** Run the same play to the other side of the floor. Every authored position and

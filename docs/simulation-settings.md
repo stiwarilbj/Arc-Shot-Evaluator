@@ -32,12 +32,18 @@ Normalized settings leave `standard` out. Scripted offense ignores `offenseAI`, 
 settings accept the same three values in the browser and the Python API.
 
 `aiVersion` picks the generation of Pro and Elite play: omitted or `1` is the first,
-`2` is the current one. Recordings replay by running the engine again, so ones saved
-before version 2 omit the field and still replay step for step under the same engine
-version. `steals` (boolean, version 2 only) lets Pro and Elite defenders intercept
-passes. Normalization drops both when neither team is Pro or Elite. Playbook always
-sends version 2 with steals on by default; any other value is rejected in the
-browser, the worker, and the API.
+`2` is the second, and `3` is the current one. Recordings replay by running the engine
+again, so each keeps the version it was saved with and still replays step for step
+under the same engine version. Version 3 also gives threes their own make line at every
+AI level, so it stays on the record even when both teams are Standard; normalization
+drops version 2 there. `steals` (boolean, version 2 or later) lets Pro and Elite
+defenders intercept passes. Playbook always sends version 3 with steals on by default;
+any other value is rejected in the browser, the worker, and the API.
+
+`avoidSchemes` (version 3, Pro or Elite defense, `auto` scheme) lists up to all ten
+schemes, each once and never `auto`, that Auto should leave for this possession. The
+board fills it with the last three defenses you scored on. It is fixed when a run
+starts, like the scheme itself, and ignored when it would leave nothing to choose.
 Explicit null values are malformed, rather than omitted options. Existing
 unrelated extra properties do not affect validation or movement.
 

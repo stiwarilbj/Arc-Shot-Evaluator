@@ -1,5 +1,5 @@
 import { parseSimulationResponse, type SimulationCommand, type SimulationResponse, type SimulationView, type SimulationRelocation, type SimulationCapture } from "./playbookSimulationProtocol.ts";
-import type { PlaybookDraft, ReadCoachCheckpoint, ReadCoachSessionRecord, SimulationSettings } from "./types.ts";
+import type { PlaybookArrow, PlaybookDraft, ReadCoachCheckpoint, ReadCoachSessionRecord, SimulationSettings } from "./types.ts";
 
 type CommandBody = SimulationCommand extends infer C ? C extends SimulationCommand ? Omit<C, "sessionId" | "revision" | "requestId"> : never : never;
 type WorkerPort = Pick<Worker, "postMessage" | "terminate" | "addEventListener" | "removeEventListener">;
@@ -14,6 +14,7 @@ export function createPlaybookSimulationClient(options: {
   onCapture?: (capture: SimulationCapture) => void;
   onFlipbookCapture?: (capture: SimulationCapture) => void;
   onExportCapture?: (capture: SimulationCapture) => void;
+  onPossessionDrawing?: (arrows: PlaybookArrow[]) => void;
   onCommandError?: (type: SimulationCommand["type"], message: string) => void;
   createWorker?: () => WorkerPort; timeoutMs?: number;
 }) {
@@ -57,7 +58,7 @@ export function createPlaybookSimulationClient(options: {
     // A failed superseded operation still makes future execution unsafe.
     if (response.type === "error") {
       const commandType = completedCommandType;
-      if (current && commandType === "capture") {
+      if (current && (commandType === "capture" || commandType === "draw-possession")) {
         wantedPlaying = false; debt = 0;
         options.onCommandError?.(commandType, response.message);
         pump();
@@ -66,6 +67,7 @@ export function createPlaybookSimulationClient(options: {
       fail(`${response.message} Your drawing and last frame are intact · Press Play to restart`); return;
     }
     if (current) {
+      if (response.type === "possession-drawing") { options.onPossessionDrawing?.(response.arrows); pump(); return; }
       if (response.type === "capture" || response.type === "export-capture") {
         if (response.type === "export-capture") options.onExportCapture?.(response.capture);
         else (completedCommandType === "capture-flipbook" ? options.onFlipbookCapture : options.onCapture)?.(response.capture);
@@ -98,6 +100,7 @@ export function createPlaybookSimulationClient(options: {
     capture() { wantedPlaying = false; debt = 0; control({ type: "capture" }); },
     captureFlipbook() { wantedPlaying = false; debt = 0; control({ type: "capture-flipbook" }); },
     captureExport() { wantedPlaying = false; debt = 0; control({ type: "capture-export" }); },
+    drawPossession() { wantedPlaying = false; debt = 0; control({ type: "draw-possession" }); },
     openFlipbook(session: ReadCoachSessionRecord) { wantedPlaying = false; debt = 0; control({ type: "open-flipbook", session }); },
     startReadOpening(checkpoint: ReadCoachCheckpoint) { wantedPlaying = true; control({ type: "read-opening", checkpoint }); },
     startReadChoice(checkpoint: ReadCoachCheckpoint, choiceId: string) { wantedPlaying = true; control({ type: "read-choice", checkpoint, choiceId }); },
