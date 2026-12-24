@@ -93,7 +93,8 @@ export function UsageGuide() {
               <li>Turn on AI vision to label each defender’s job and see the offense’s next read; after the possession, the report shows what helped and hurt the look, or who stole the pass</li>
               <li>Pause while a player holds the ball to see the best reads from there; drag a marker to see how they change</li>
               <li>Open Defense schemes and choose Test every defense to run the play three times against each one, then pick a row to use that defense</li>
-              <li>Pro and Elite defenders can steal passes; turn that off in Settings</li>
+              <li>Pro and Elite defenders can steal passes; turn that off in Settings · On Auto, they change defenses after you score</li>
+              <li>When a possession ends, choose Keep as a new play to copy every move, including the AI’s, into a play you can edit and save</li>
               <li>Open Settings to tune offensive cuts or spacing, defensive reads, and movement intensity; pause to edit before resuming</li>
               <li>Replay seeks within the part already played and pauses there · Resume follows the recorded defense, settings and paused edits; editing while rewound creates a new future · Arrow keys seek 1/30 second, Page Up/Down one second, and Home/End the recorded start/end · Sessions stay in memory until reload or a new play</li>
               <li>Playback runs in a dedicated browser worker · Leaving Playbook or hiding the browser tab pauses it · If playback is interrupted, your drawing and last valid frame remain available; press Play to start a fresh simulation</li>

@@ -421,7 +421,7 @@ function validateFlipbookLesson(raw: unknown, play: PlaybookDraft) {
         const routeActionId = object(rawRoute) ? rawRoute.actionId : undefined;
         const generatedAction = typeof routeActionId === "string"
           && (/^auto-(?:offball|handoff|pick-roll|screen)-(?:[1-9]|[12]\d|30)$/.test(routeActionId)
-            || /^adaptive-read-(?:movement|pass)$/.test(routeActionId));
+            || /^adaptive-read-(?:movement|pass|screen)$/.test(routeActionId));
         check(object(rawRoute) && Object.keys(rawRoute).every((key) => ["id", "actionId", "sequence", "kind", "playerId", "scope", "importance", "start", "end", "control", "via", "points"].includes(key))
           && typeof rawRoute.id === "string" && !routeIds.has(rawRoute.id) && integer(rawRoute.playerId) && playerIds.has(rawRoute.playerId)
           && (rawRoute.actionId === null || typeof rawRoute.actionId === "string" && (actionIds.has(rawRoute.actionId) || generatedAction))

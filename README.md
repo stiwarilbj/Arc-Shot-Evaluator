@@ -32,7 +32,7 @@ Select the **ARC** logo for demos or choose another tool from the navigation.
 | **Workspace**                                                                        | **What you can do**                                                                                           |
 | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
 | [Shot Analyzer](https://stiwarilbj.github.io/Arc-Shot-Evaluator/#shot-analyzer)      | Analyze videos, compare each shot’s predicted and actual result, review the shooter’s pose and release timing, and export shot data |
-| [Playbook](https://stiwarilbj.github.io/Arc-Shot-Evaluator/#playbook)                | Draw plays and run them against an adjustable offense and defense AI that can steal passes, pause for the best reads, test a play against every defense, see each defender’s job, flip a play to the other side, choreograph timing, rehearse roles, teach reads, check spacing, connect bait to payoff, build walkthroughs, and exchange player responsibilities across endings · The editor fits a desktop or laptop window without page scrolling |
+| [Playbook](https://stiwarilbj.github.io/Arc-Shot-Evaluator/#playbook)                | Draw plays and run them against an adjustable offense and defense AI that can call its own screens, steal passes, and change defenses after you score, keep a finished possession as a new play, pause for the best reads, test a play against every defense, see each defender’s job, flip a play to the other side, choreograph timing, rehearse roles, teach reads, check spacing, connect bait to payoff, build walkthroughs, and exchange player responsibilities across endings · The editor fits a desktop or laptop window without page scrolling |
 | [Counter Lab](https://stiwarilbj.github.io/Arc-Shot-Evaluator/#counter-lab)          | Test defenses, follow recorded openings through a possession, compare repairs, and replay a defender’s dilemma |
 | [Others → Guess the Jumper](https://stiwarilbj.github.io/Arc-Shot-Evaluator/#jumper) | Mask and edit jumpshots, keep a private library, and guess the shooter · Desktop and split-screen layouts fit without page scrolling |
 
@@ -43,7 +43,7 @@ Select the **ARC** logo for demos or choose another tool from the navigation.
 ## More details
 
 - [Feature and setup guide](docs/feature-guide.md)
-- [Playbook AI levels, steals, best reads, defense tests, and the possession report](docs/feature-guide.md#offense-and-defense-ai)
+- [Playbook AI levels, steals, best reads, defense tests, the possession report, and keeping a possession](docs/feature-guide.md#offense-and-defense-ai)
 - [Playbook and Counter Lab replay exports](docs/simulation-export.md)
 - [Accuracy and evidence protocol](docs/accuracy.md)
 - [ARCade Hoops architecture](docs/architecture.md)

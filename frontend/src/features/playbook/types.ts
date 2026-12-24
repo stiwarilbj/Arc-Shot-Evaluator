@@ -31,17 +31,31 @@ export interface SimulationSettings {
   offenseAI?: AILevel;
   defenseAI?: AILevel;
   /** Which generation of Pro and Elite play this is. Omitted on recordings made
-   * with the first one, so they keep replaying exactly as they were saved. */
-  aiVersion?: 1 | 2;
-  /** Second generation only: whether Pro and Elite defenders may steal passes. */
+   * with the first one, so they keep replaying exactly as they were saved. The
+   * third also gives threes their own make line, whatever the AI levels. */
+  aiVersion?: AIVersion;
+  /** From the second generation: whether Pro and Elite defenders may steal passes. */
   steals?: boolean;
+  /** From the third generation: defenses Auto moves away from, because the
+   * offense just scored on them. Fixed for the whole possession. */
+  avoidSchemes?: Array<Exclude<DefenseScheme, "auto">>;
 }
-export const CURRENT_AI_VERSION = 2;
+export type AIVersion = 1 | 2 | 3;
+export const AI_VERSIONS: readonly AIVersion[] = [1, 2, 3];
+export const CURRENT_AI_VERSION = 3;
+
+export const DEFENSE_SCHEME_ORDER: Array<Exclude<DefenseScheme, "auto">> = [
+  "man-to-man", "pack-line", "zone-2-3", "zone-3-2", "zone-1-3-1", "zone-2-1-2", "zone-1-2-2", "matchup-1-1-3", "box-and-one", "triangle-and-two",
+];
+export function validAvoidSchemes(value: unknown) {
+  return value === undefined || Array.isArray(value) && value.every((scheme) => (DEFENSE_SCHEME_ORDER as readonly unknown[]).includes(scheme)) && new Set(value).size === value.length;
+}
 
 /** Optional AI fields shared by saved recordings and live settings. */
 export function validAISettings(settings: Record<string, unknown>) {
   return [settings.offenseAI, settings.defenseAI].every((level) => level === undefined || (AI_LEVELS as readonly unknown[]).includes(level))
-    && [undefined, 1, 2].includes(settings.aiVersion as undefined) && [undefined, true, false].includes(settings.steals as undefined);
+    && (settings.aiVersion === undefined || (AI_VERSIONS as readonly unknown[]).includes(settings.aiVersion)) && [undefined, true, false].includes(settings.steals as undefined)
+    && validAvoidSchemes(settings.avoidSchemes);
 }
 
 export const DEFAULT_SIMULATION_SETTINGS: SimulationSettings = {

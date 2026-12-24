@@ -7,7 +7,7 @@ export type PossessionReport = {
   /** What moved the score most in each direction */
   helped: string | null; hurt: string | null; takeaway: string;
 };
-const SHOT_TYPES = { threePoint: "Three-pointer", midrange: "Midrange", finishing: "Finish" } as const;
+const SHOT_TYPES = { threePoint: "Three", midrange: "Midrange", finishing: "Finish" } as const;
 const PENALTIES: Record<string, string> = {
   "defender-badges": "Defender badges", "shot-rating": "Shooter's rating", "closeout-motion": "Hard closeout",
   "shooter-motion": "Shot on the move", "catch-settling": "Rushed off the catch",
@@ -25,13 +25,15 @@ export function possessionReport(frame: SimulationFrame): PossessionReport | nul
   const hurt = [["Long range", 30 - points("range")], ["Tight coverage", 6 - points("defender-space")], ["Crowded spacing", 12 - points("spacing")],
     ...Object.entries(PENALTIES).map(([key, label]) => [label, -points(key)] as [string, number])] as Array<[string, number]>;
   const top = (factors: Array<[string, number]>) => factors.reduce<[string, number]>((best, item) => item[1] > best[1] ? item : best, ["", 0.5])[0] || null;
-  const skill = release.shooter.skill, made = frame.shotResult === "made", short = MAKE_LINE_QUALITY - release.quality;
+  const skill = release.shooter.skill, made = frame.shotResult === "made";
+  const line = frame.makeLine ?? MAKE_LINE_QUALITY, short = line - release.quality;
+  const lineName = line === MAKE_LINE_QUALITY ? `${line}% make line` : `${line}% line for threes`;
   return {
     result: frame.shotResult, quality: release.quality, shooterId: release.shooter.id, shotType: SHOT_TYPES[skill],
     distanceFeet: release.distanceFeet, closestDefenderFeet: closest, seconds: release.atMs / 1000,
     helped: top(helped), hurt: top(hurt),
-    takeaway: made ? short === 0 ? `Right on the ${MAKE_LINE_QUALITY}% make line` : `Cleared the ${MAKE_LINE_QUALITY}% make line by ${-short}`
-      : `${short} short of the ${MAKE_LINE_QUALITY}% make line`,
+    takeaway: made ? short === 0 ? `Right on the ${lineName}` : `Cleared the ${lineName} by ${-short}`
+      : `${short} short of the ${lineName}`,
   };
 }
 

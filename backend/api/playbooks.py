@@ -69,9 +69,12 @@ SPACING_EVENTS = {"start", "complete", "catch", "screen-set", "screen-use", "rou
 def _valid_ai_levels(settings: dict) -> bool:
     """AI levels are optional; recordings made before they existed omit them."""
     levels = (settings.get("offenseAI", "standard"), settings.get("defenseAI", "standard"))
+    avoided = settings.get("avoidSchemes", [])
     return all(isinstance(level, str) and level in ALLOWED_AI_LEVELS for level in levels) \
-        and _integer(settings.get("aiVersion", 1)) and settings.get("aiVersion", 1) in {1, 2} \
-        and isinstance(settings.get("steals", True), bool)
+        and _integer(settings.get("aiVersion", 1)) and settings.get("aiVersion", 1) in {1, 2, 3} \
+        and isinstance(settings.get("steals", True), bool) \
+        and isinstance(avoided, list) and len(avoided) == len({str(scheme) for scheme in avoided}) \
+        and all(isinstance(scheme, str) and scheme != "auto" and scheme in ALLOWED_DEFENSE_SCHEMES for scheme in avoided)
 
 
 def _validate_timing_path(arrows: list[dict]) -> None:
@@ -546,7 +549,7 @@ def _flipbooks(value: object, playbook_id: str, players: list[dict], branches: l
                 route_id, route_player, action_id = route.get("id"), route.get("playerId"), route.get("actionId")
                 generated_action = isinstance(action_id, str) and (
                     re.fullmatch(r"auto-(?:offball|handoff|pick-roll|screen)-(?:[1-9]|[12]\d|30)", action_id) is not None
-                    or re.fullmatch(r"adaptive-read-(?:movement|pass)", action_id) is not None
+                    or re.fullmatch(r"adaptive-read-(?:movement|pass|screen)", action_id) is not None
                 )
                 if not isinstance(route_id, str) or route_id in route_ids or not _integer(route_player) or route_player not in player_ids \
                         or action_id is not None and (not isinstance(action_id, str) or action_id not in action_ids and not generated_action) \

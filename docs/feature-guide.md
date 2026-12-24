@@ -237,16 +237,19 @@ a change applies right away, even during a possession:
 
 | **Level** | **Offense** | **Defense** |
 | --- | --- | --- |
-| **Elite** (default) | Thinks one action ahead, leaves a drive as soon as it’s cut off, waits for a passing lane to clear, and turns down a poor shot while there’s time | Beats drivers to the spot, hands a lost driver to a teammate in the way, trades players instead of crossing, and jumps passing lanes |
-| **Pro** | Compares every drive, pass, and shot by the look it should create, and changes plans when a drive is cut off | Cuts off drives, helps only as far as it can recover, trades players on long rotations, and steals passes thrown right at it |
+| **Elite** (default) | Thinks one action ahead, calls for a ball screen when nothing is open, leaves a drive as soon as it’s cut off, waits for a passing lane to clear, and turns down a poor shot while there’s time | Beats drivers to the spot, sends the closest free defender at an open shooter, hands a lost driver to a teammate in the way, trades players instead of crossing, and jumps passing lanes |
+| **Pro** | Compares every drive, pass, and shot by the look it should create, changes plans when a drive is cut off, and can call one ball screen | Cuts off drives, helps only as far as it can recover, trades players on long rotations, and steals passes thrown right at it |
 | **Standard** | The original, simpler reads | The original, softer reactions |
 
 With **Auto** defense, Pro and Elite pick a scheme that suits the lineup’s
-shooting and finishing; Standard draws one at random · Pro and Elite offense still
+shooting and finishing; Standard draws one at random · If you score, Pro and Elite
+switch to a different defense for the next possession and say which one you beat ·
+They stay away from the last three you scored on, until one gets a stop, you open
+another play, or you reload · Pro and Elite offense still
 run your drawing first, but attack early when a clearly better look opens, and find
 a new action when the drawn one breaks down · A crowded screen or cut no longer
 cancels the moves drawn after it · New possessions of the same play can take
-different turns when two reads are close · My Role follows the drawing with the
+different turns, mostly on the first read after your drawing ends · My Role follows the drawing with the
 standard offense, and **Hold positions** turns the defense AI off · Counter Lab uses
 the standard AI on both sides, so a play can finish differently there
 
@@ -255,8 +258,8 @@ receiver · They’re occasional, and more likely on a long pass across a waitin
 defender · Turn them off with **Settings → Pro and Elite defenders can steal passes**
 
 **Best reads from here** appears when you pause while a player holds the ball · It
-lists up to three options in the order the offense AI ranks them, each with the shot
-quality it expects · Drag a player or defender while paused to see how the reads
+lists up to three options, best first, each with the shot quality the offense AI
+expects · **3PT** marks a three, which needs less quality to go in · Drag a player or defender while paused to see how the reads
 change · With AI vision on, the same options are numbered on the court
 
 **Test every defense**, under **Defense schemes**, runs the current play three times
@@ -272,8 +275,18 @@ replay exports
 
 When the shot ends, the **possession report** shows whether it went in, who shot it
 and from where, how close the nearest defender was, and what helped and hurt the
-look most · After a steal it shows who took which pass · A shot counts as made at 68% quality or better · That is a simulator
-rule, not a real-game probability
+look most · After a steal it shows who took which pass · A two counts as made at 68%
+quality or better, and a three at 48%, because distance alone lowers its quality ·
+Those are simulator rules, not real-game probabilities · Walkthroughs and read
+checkpoints saved before threes had their own line keep the result they were saved
+with, and Counter Lab still uses 68% for both
+
+**Keep as a new play**, in the possession report, copies what really happened into a
+new, unsaved play: the moves you drew, the ones the AI added, and where each one went ·
+Edit, save, or run it like any other play · Lineup, skills, and starting spots come
+along; endings, lessons, and timing details don’t · The AI still reads the defense
+when you run it, so it can finish differently · A possession you edited while paused
+can’t be kept
 
 ### Spacing gates
 
