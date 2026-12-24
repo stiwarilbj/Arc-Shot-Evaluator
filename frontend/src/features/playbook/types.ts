@@ -14,6 +14,11 @@ export interface AutomaticActionSettings {
   offBallScreen: boolean;
 }
 
+/** Standard keeps the engine's original decisions, so older recordings replay
+ * exactly. Pro and Elite add lookahead offense or sharper team defense. */
+export type AILevel = "standard" | "pro" | "elite";
+export const AI_LEVELS: readonly AILevel[] = ["standard", "pro", "elite"];
+
 export interface SimulationSettings {
   offenseOffBall: OffenseOffBallStyle;
   defenseScheme: DefenseScheme;
@@ -22,6 +27,9 @@ export interface SimulationSettings {
   automaticActions: AutomaticActionSettings;
   /** Keep the authored sequence intact for Counter Lab's controlled trials. */
   offenseMode?: "adaptive" | "scripted";
+  /** Omitted on recordings made before AI levels existed; read as Standard. */
+  offenseAI?: AILevel;
+  defenseAI?: AILevel;
 }
 
 export const DEFAULT_SIMULATION_SETTINGS: SimulationSettings = {
@@ -31,6 +39,9 @@ export const DEFAULT_SIMULATION_SETTINGS: SimulationSettings = {
   offBallIntensity: 70,
   automaticActions: { screen: true, handoff: true, pickRoll: true, offBallScreen: true },
 };
+/** What Playbook starts with. Kept apart from the defaults above
+ * so callers that omit the AI levels keep the original behavior. */
+export const PLAYBOOK_DEFAULT_SETTINGS: SimulationSettings = { ...DEFAULT_SIMULATION_SETTINGS, offenseAI: "elite", defenseAI: "elite" };
 
 export interface CourtPoint {
   x: number;

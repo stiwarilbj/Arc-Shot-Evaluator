@@ -79,6 +79,7 @@ export function UsageGuide() {
               <li>For an off-ball screen choose the screener, cutter, and screen spot; for Backdoor cut select a cutter and draw the route to the basket</li>
               <li>Open Starter plays to search 24 editable sets, including Horns, Flex, Shuffle, Triangle, Zipper, Box, and High-low</li>
               <li>Drag arrows to edit them even while another drawing tool is active; select an arrow to set its order, duration, or curved path</li>
+              <li>Use Flip side to run the whole play on the other side of the floor</li>
               <li>Use Delete, Undo, and Redo to revise the diagram; touch dragging and arrow-key nudging are supported</li>
             </ul>
           </article>
@@ -88,12 +89,14 @@ export function UsageGuide() {
               <li>Choose Play to run the sequence; ARCade Hoops moves defenders, adjusts help and closeouts, then reads the live defense for an open cut, roll, post, drive, or perimeter pass before the shot</li>
               <li>Playback advances on a steady clock and blends positions between updates; passes and handoffs travel from the live ball position into a moving receiver's hands, and resuming after a pause or hidden tab does not jump ahead</li>
               <li>Use Auto actions in the left rail to choose which screens, handoffs, pick and rolls, and off-ball screens the simulator may add when a matchup allows</li>
+              <li>Set Offense AI and Defense AI to Standard, Pro, or Elite beside the court · Playbook starts at Elite; Counter Lab uses the standard AI</li>
+              <li>Turn on AI vision to label each defender’s job and see the offense’s next read; after the shot, the possession report shows what helped and hurt the look</li>
               <li>Open Settings to tune offensive cuts or spacing, defensive reads, and movement intensity; pause to edit before resuming</li>
               <li>Replay seeks within the part already played and pauses there · Resume follows the recorded defense, settings and paused edits; editing while rewound creates a new future · Arrow keys seek 1/30 second, Page Up/Down one second, and Home/End the recorded start/end · Sessions stay in memory until reload or a new play</li>
               <li>Playback runs in a dedicated browser worker · Leaving Playbook or hiding the browser tab pauses it · If playback is interrupted, your drawing and last valid frame remain available; press Play to start a fresh simulation</li>
               <li>Use Player skills to set three-point, midrange, and finishing ratings from 1 to 5, then assign badges such as Playmaker, Deep range, Cutter, and Roll threat; the offense and defense respond to those strengths</li>
               <li>Open Defender skills or select a defender to assign Lockdown, Paint protector, and Helper badges; they guide matchups, zone roles, help, closeouts, and shot contests</li>
-              <li>During playback, the offense favors open shots by expected points, can interrupt the drawn sequence for a clear high-quality look, and continues with up to three quick passes or drives when the defense shifts</li>
+              <li>During playback, the offense favors open shots by expected points, can interrupt the drawn sequence for a clear high-quality look, and continues with more passes or drives when the defense shifts</li>
               <li>Movement follows actual route progress with braking and collision avoidance · Screens set before use; rolls and pops follow the interaction · Handoffs require close players and passes require a catch</li>
               <li>Timing is a minimum · A phase may wait up to 1.2 seconds; blocked or conflicting moves show an explanation instead of forcing players through one another</li>
               <li>Defenders keep stable assignments and scheme shape, hold screen coverage through each action, help only when a safe rotation is available, and recover with speed-limited movement</li>
@@ -115,7 +118,7 @@ export function UsageGuide() {
             </ul>
           </article>
         </div>
-        <div className="guide-shortcuts"><strong>Playbook keys</strong><span>Arrow keys nudge · Shift + arrow moves farther · Delete removes selection · Escape exits the current tool · ⌘/Ctrl + Z undo · ⌘/Ctrl + Shift + Z redo</span></div>
+        <div className="guide-shortcuts"><strong>Playbook keys</strong><span>Space plays or pauses · Arrow keys nudge · Shift + arrow moves farther · Delete removes selection · Escape exits the current tool · ⌘/Ctrl + Z undo · ⌘/Ctrl + Shift + Z redo</span></div>
       </section>
     </div> : null}
   </>;

@@ -130,6 +130,13 @@ pairs the observed pattern with an instruction. It uses no remote language model
 
 ## Playbook
 
+The editor fits a desktop or laptop browser window at 100% zoom without a page
+scroll bar · The drawing tools sit in a column beside the court, playback sits
+under it, and simulation controls sit to the right · **Saved plays** stays open
+in windows at least 1500 pixels wide and opens from the header in narrower ones ·
+Long lists and open panels scroll inside themselves · Windows narrower than 861
+pixels or shorter than 520 pixels, including phones, use a stacked page that scrolls
+
 ### Draw and edit
 
 Start with **Ready setup**, **Empty court**, a saved play, or one of **24 editable
@@ -142,6 +149,10 @@ defenders, and the ball; shape curved routes; choose action order and duration;
 and give simultaneous actions the same sequence number · The action list keeps
 moves accessible even when their arrows are hidden · Undo/redo, touch dragging,
 and keyboard nudging support revisions
+
+**Flip side** moves the whole play to the other side of the floor, including its
+endings, spacing gates, and bait reaction areas · It is one undoable edit · Read
+Coach lessons and walkthroughs keep the side they were recorded on
 
 Customize offensive shooting/finishing ratings and badges, defender skills, and
 simulation settings · Player strengths, defensive strategies, cuts, spacing, and
@@ -214,6 +225,39 @@ planned start · Conflicting ownership and circular dependencies are diagnosed b
 execution; failed prerequisites explain why dependent moves cannot start · Saved
 plays keep the version-1 document format · See [action dependencies](playbook-action-dependencies.md)
 
+**Play**, **Pause**, and **Resume** share one button below the court, and Space does
+the same when no control is selected · The circular arrow starts a new possession ·
+Play at 0.5×, 1×, or 2×; speed never changes the result · Drag **Replay** to seek
+within the part already played
+
+### Offense and defense AI
+
+Set **Offense AI** and **Defense AI** beside the court · Each has three levels, and
+a change applies right away, even during a possession:
+
+| **Level** | **Offense** | **Defense** |
+| --- | --- | --- |
+| **Elite** (default) | Thinks one action ahead, moves the ball away from help, and drives around defenders | Beats drivers to the spot, holds its ground, and contests from farther out |
+| **Pro** | Compares every drive, pass, and shot by the look it should create | Cuts off drives, helps only as far as it can recover, and contests more shots |
+| **Standard** | The original, simpler reads | The original, softer reactions |
+
+With **Auto** defense, Pro and Elite pick a scheme that suits the lineup’s
+shooting and finishing; Standard draws one at random · Pro and Elite offense still
+run your drawing first, but attack early when a clearly better look opens, and find
+a new action when the drawn one breaks down · My Role follows the drawing with the
+standard offense, and **Hold positions** turns the defense AI off · Counter Lab uses
+the standard AI on both sides, so a play can finish differently there
+
+**AI vision** labels each defender’s current job during playback, such as **On
+ball**, **Help**, **Rim**, or **Recover**, with a line to the player they’re
+covering, and shows the offense’s live read · The labels are left out of PNG and
+replay exports
+
+When the shot ends, the **possession report** shows whether it went in, who shot it
+and from where, how close the nearest defender was, and what helped and hurt the
+look most · A shot counts as made at 68% quality or better · That is a simulator
+rule, not a real-game probability
+
 ### Spacing gates
 
 Choose **Spacing gate** in the drawing toolbar, then click near a player and an
@@ -233,7 +277,7 @@ The collapsed **Spacing gates** list summarizes each check · Select an entry to
 highlight its court area and action; once the run records a result, choose it to
 pause at the check or first violation · Gate observations never move players,
 delay actions, or affect possession, defense, shot quality, or tactical results ·
-The **Show spacing gates** control is independent of route-arrow visibility ·
+The **Show gates** control is independent of route-arrow visibility ·
 The same expectations appear for the selected player in **My Role** and can seek
 to their recorded evaluation
 
