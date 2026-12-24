@@ -237,16 +237,33 @@ a change applies right away, even during a possession:
 
 | **Level** | **Offense** | **Defense** |
 | --- | --- | --- |
-| **Elite** (default) | Thinks one action ahead, moves the ball away from help, and drives around defenders | Beats drivers to the spot, holds its ground, and contests from farther out |
-| **Pro** | Compares every drive, pass, and shot by the look it should create | Cuts off drives, helps only as far as it can recover, and contests more shots |
+| **Elite** (default) | Thinks one action ahead, leaves a drive as soon as it’s cut off, waits for a passing lane to clear, and turns down a poor shot while there’s time | Beats drivers to the spot, hands a lost driver to a teammate in the way, trades players instead of crossing, and jumps passing lanes |
+| **Pro** | Compares every drive, pass, and shot by the look it should create, and changes plans when a drive is cut off | Cuts off drives, helps only as far as it can recover, trades players on long rotations, and steals passes thrown right at it |
 | **Standard** | The original, simpler reads | The original, softer reactions |
 
 With **Auto** defense, Pro and Elite pick a scheme that suits the lineup’s
 shooting and finishing; Standard draws one at random · Pro and Elite offense still
 run your drawing first, but attack early when a clearly better look opens, and find
-a new action when the drawn one breaks down · My Role follows the drawing with the
+a new action when the drawn one breaks down · A crowded screen or cut no longer
+cancels the moves drawn after it · New possessions of the same play can take
+different turns when two reads are close · My Role follows the drawing with the
 standard offense, and **Hold positions** turns the defense AI off · Counter Lab uses
 the standard AI on both sides, so a play can finish differently there
+
+**Steals** end the possession when a Pro or Elite defender reaches a pass before the
+receiver · They’re occasional, and more likely on a long pass across a waiting
+defender · Turn them off with **Settings → Pro and Elite defenders can steal passes**
+
+**Best reads from here** appears when you pause while a player holds the ball · It
+lists up to three options in the order the offense AI ranks them, each with the shot
+quality it expects · Drag a player or defender while paused to see how the reads
+change · With AI vision on, the same options are numbered on the court
+
+**Test every defense**, under **Defense schemes**, runs the current play three times
+against each defense in the background and puts the toughest one first · It uses your
+AI levels, coverage, and skills, and leaves the board alone · Choose a row to use that
+defense on the next run · Results aren’t saved · Counter Lab is still the place to
+compare repairs with the standard AI
 
 **AI vision** labels each defender’s current job during playback, such as **On
 ball**, **Help**, **Rim**, or **Recover**, with a line to the player they’re
@@ -255,7 +272,7 @@ replay exports
 
 When the shot ends, the **possession report** shows whether it went in, who shot it
 and from where, how close the nearest defender was, and what helped and hurt the
-look most · A shot counts as made at 68% quality or better · That is a simulator
+look most · After a steal it shows who took which pass · A shot counts as made at 68% quality or better · That is a simulator
 rule, not a real-game probability
 
 ### Spacing gates

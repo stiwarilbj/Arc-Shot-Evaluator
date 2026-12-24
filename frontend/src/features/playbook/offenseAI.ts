@@ -1,4 +1,5 @@
 import { clamp, clampCourt, courtBoundsFeet, fromCourtFeet, segmentClearanceFeet, toCourtFeet } from "./courtFeet.ts";
+import { laneThreat } from "./passingLanes.ts";
 import { preparedHasBadge as hasBadge, preparedPlayerRating as rating } from "./simulationAttributes.ts";
 import type { AILevel, CourtPoint, PlaybookMarker } from "./types.ts";
 
@@ -16,10 +17,27 @@ export type OffenseProfile = {
   /** How much better a new action must look before the offense passes up a shot */
   patience: number;
   offBallReach: number; offBallHoldMs: number;
+  /** Second generation: keep reading during the dribble. A drive that stops
+   * gaining ground for this long must become a new move, a pass, or a shot. */
+  cutOffMs?: number;
+  /** Second generation: most a possession's seed can move a read's value */
+  closeCall?: number;
+  /** Second generation: shots below this quality wait while there is time */
+  settleQuality?: number;
+  /** Second generation: how long to hold a drawn pass a defender would steal */
+  passPatienceMs?: number;
+  /** Second generation: give up on a drawn pass that stays covered */
+  leavesCoveredPass?: boolean;
 };
 export const OFFENSE_PROFILES: Record<OffenseLevel, OffenseProfile> = {
   pro: { readIntervalMs: 250, maxActions: 4, maxWindowMs: 5000, lookahead: 0, beam: 0, patience: 0.06, offBallReach: 1.15, offBallHoldMs: 650 },
   elite: { readIntervalMs: 150, maxActions: 6, maxWindowMs: 7000, lookahead: 1, beam: 5, patience: 0.03, offBallReach: 1.4, offBallHoldMs: 500 },
+};
+
+/** Second generation. The first stays as it was so its recordings still match. */
+export const LIVE_OFFENSE_PROFILES: Record<OffenseLevel, OffenseProfile> = {
+  pro: { ...OFFENSE_PROFILES.pro, cutOffMs: 500, closeCall: 0.06, settleQuality: 54, passPatienceMs: 400 },
+  elite: { ...OFFENSE_PROFILES.elite, maxActions: 8, maxWindowMs: 8000, cutOffMs: 350, closeCall: 0.04, settleQuality: 64, passPatienceMs: 900, leavesCoveredPass: true },
 };
 
 /** The engine counts a finished shot as made from this quality upward. */
@@ -47,6 +65,9 @@ export type OffenseSituation = {
   usedPasses: ReadonlySet<string>;
   /** How firmly this defense holds its ground against a driver (0–1) */
   resistance: number;
+  /** Second generation: quality a finish loses to contact, how far defenders
+   * can reach into a passing lane, and a heading that is already cut off */
+  live?: { contactCost: number; stealReachFeet: number | null; blockedHeading: CourtPoint | null };
   shot: (players: PlaybookMarker[], defenders: PlaybookMarker[], shooter: PlaybookMarker) => { quality: number; points: 2 | 3 };
 };
 
@@ -170,7 +191,7 @@ export function planOffense(situation: OffenseSituation, profile: OffenseProfile
       };
       const outcome = situation.shot(after.players, after.defenders, after.players[moverIndex]);
       // A shot straight out of a catch or drive gives up a little to motion and closeouts.
-      const quality = clamp(outcome.quality - (kind === "drive" ? driveContactCost(situation.resistance) : 2), 0, 100);
+      const quality = clamp(outcome.quality - (kind === "drive" ? situation.live?.contactCost ?? driveContactCost(situation.resistance) : 2), 0, 100);
       plans.push({ kind, playerId: mover.id, target: end, control: control ? clampCourt(fromCourtFeet(control)) : null, durationMs: milliseconds,
         quality, points: outcome.points, value: shotReturn(quality, outcome.points) - cost - milliseconds / 1000 * 0.02,
         receiverGap: result.defenders.length ? Math.min(...result.defenders.map((defender) => gap(defender, result.mover))) : 19, laneGap, next: null, after });
@@ -192,9 +213,13 @@ export function planOffense(situation: OffenseSituation, profile: OffenseProfile
         const milliseconds = plannedPassMs(distance, spotIndex ? travel : 0);
         if (milliseconds > 1500) continue;
         const laneGap = segmentClearanceFeet(handler, target, defenders);
-        if (laneGap < 2) continue;
+        const reach = situation.live?.stealReachFeet ?? null;
+        // Defenders who can steal are judged by whether they beat the ball there.
+        const threat = reach == null ? null : laneThreat(handler, target, milliseconds, defenders, reach);
+        if (reach == null ? laneGap < 2 : (threat?.margin ?? -1) > -0.04) continue;
         const catchBonus = (hasBadge(handler, "playmaker") ? 0.05 : 0) + (hasBadge(receiver, "catch-and-shoot") && rimDistance > 19 ? 0.05 : 0);
-        consider("pass", index, spotIndex ? [here, spot] : [here, here], null, milliseconds, laneGap, clamp((3.5 - laneGap) * 0.08, 0, 0.12) - catchBonus);
+        consider("pass", index, spotIndex ? [here, spot] : [here, here], null, milliseconds, laneGap,
+          (reach == null ? clamp((3.5 - laneGap) * 0.08, 0, 0.12) : clamp(((threat?.margin ?? -1) + 0.3) * 0.5, 0, 0.13)) - catchBonus);
       }
     }
 
@@ -212,9 +237,18 @@ export function planOffense(situation: OffenseSituation, profile: OffenseProfile
       // Stuck far from the rim: probe partway in from either side to bend the defense.
       if (full && hoopDistance > 21) for (const angle of [-0.45, 0, 0.45]) drives.push({
         end: { x: hoop.x + Math.cos(base + angle) * (hoopDistance - 9), y: hoop.y + Math.sin(base + angle) * (hoopDistance - 9) }, bend: 0 });
+      // Cut off: slide sideways to open a new angle instead of pushing ahead.
+      if (full && situation.live?.blockedHeading && hoopDistance > 7) for (const side of [-1, 1]) drives.push({
+        end: { x: from.x + (from.y - hoop.y) / hoopDistance * 8 * side, y: from.y - (from.x - hoop.x) / hoopDistance * 8 * side }, bend: 0 });
       const badge = (hasBadge(handler, "slasher") ? 0.05 : 0) + (hasBadge(handler, "off-dribble-creator") ? 0.03 : 0);
       for (const drive of drives) {
         const end = inside(drive.end), route = curved(from, end, drive.bend);
+        const blocked = full && situation.live?.blockedHeading;
+        if (blocked) {
+          // Cut off this way already, so a new move has to change direction.
+          const step = route.path.find((point) => gap(point, from) > 3) ?? end, length = Math.max(0.01, gap(step, from));
+          if (((step.x - from.x) * blocked.x + (step.y - from.y) * blocked.y) / length > 0.8) continue;
+        }
         const distance = route.path.reduce((sum, point, index) => sum + (index ? gap(route.path[index - 1], point) : 0), 0);
         const others = playerFeet.filter((_, index) => index !== handlerIndex);
         if (others.some((other) => gap(other, end) < 3 || route.path.some((point) => gap(other, point) < 1.8))) continue;

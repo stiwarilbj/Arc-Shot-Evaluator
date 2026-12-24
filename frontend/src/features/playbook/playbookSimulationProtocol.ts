@@ -1,5 +1,5 @@
 import { validatePlaybookDocument, validateReadCoachLesson, validateReadCoachSessionRecord } from "./documentValidation.ts";
-import { validateSettings, DEFENSE_SCHEME_LABELS, type SimulationFrame } from "./simulation.ts";
+import { validateSettings, DEFENSE_SCHEME_LABELS, type OffenseRead, type SimulationFrame } from "./simulation.ts";
 import { getSimulationSessionInfo } from "./simulationSession.ts";
 import { SIMULATION_ENGINE_VERSION } from "./simulationVersion.ts";
 import { BALL_PHASES } from "./ballState.ts";
@@ -7,7 +7,9 @@ import { freezeShotRelease, validateShotRelease } from "./shotReleaseContext.ts"
 import type { CourtPoint, PlaybookDraft, ReadCoachCheckpoint, ReadCoachSessionRecord, SimulationSettings } from "./types.ts";
 
 export type SimulationSessionInfo = NonNullable<ReturnType<typeof getSimulationSessionInfo>>;
-export type SimulationView = { frame: SimulationFrame; settings: SimulationSettings; durationMs: number; session: SimulationSessionInfo; playing: boolean };
+export type SimulationView = { frame: SimulationFrame; settings: SimulationSettings; durationMs: number; session: SimulationSessionInfo; playing: boolean;
+  /** The offense's best options from this moment, sent only while paused */
+  reads?: OffenseRead[] };
 export type SimulationCapture = { frame: SimulationFrame; session: ReadCoachSessionRecord };
 export type SimulationRelocation = { type: "player" | "defender" | "ball"; id: number | string; point: CourtPoint };
 type Envelope = { sessionId: string; revision: number; requestId: number };
@@ -123,6 +125,16 @@ export function parseSimulationResponse(value: unknown): SimulationResponse {
   check(f.activeSequence === null || identity(f.activeSequence), "active sequence");
   check(f.activeDefenseScheme === null || typeof f.activeDefenseScheme === "string" && Object.hasOwn(DEFENSE_SCHEME_LABELS, f.activeDefenseScheme), "frame defense");
   check(typeof f.defenseSchemeWasAutomatic === "boolean" && ["idle", "setup", "air", "result"].includes(f.shotPhase as string) && ["pending", "made", "missed"].includes(f.shotResult as string), "shot state");
+  if (f.turnover !== undefined) {
+    const t = f.turnover;
+    check(record(t) && f.defenders.some((d: { id: number }) => d.id === t.defenderId) && t.passerId !== null && player(t.passerId) && t.receiverId !== null && player(t.receiverId)
+      && clock(t.atMs) && point(t.point), "stolen pass");
+  }
+  if (v.reads !== undefined) {
+    check(Array.isArray(v.reads) && v.reads.length <= 5, "offense reads");
+    for (const r of v.reads) check(record(r) && ["shot", "pass", "drive"].includes(r.kind as string) && r.playerId !== null && player(r.playerId) && text(r.label)
+      && finite(r.quality) && (r.quality as number) >= 0 && (r.quality as number) <= 100 && [2, 3].includes(r.points as number) && point(r.start) && point(r.end), "offense read");
+  }
   if (f.adaptiveReadRoute !== null) check(record(f.adaptiveReadRoute) && point(f.adaptiveReadRoute.start) && point(f.adaptiveReadRoute.end) && ["movement", "pass"].includes(f.adaptiveReadRoute.kind as string), "adaptive route");
   check(Array.isArray(f.routes), "routes");
   for (const r of f.routes) {

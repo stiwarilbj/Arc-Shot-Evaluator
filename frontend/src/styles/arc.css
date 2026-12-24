@@ -2010,6 +2010,32 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .possession-report dl div { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 6px; }
 .possession-report dt { color: var(--dim); font-size: 11px; }
 .possession-report dd { margin: 0; color: var(--text); font-size: 11px; }
+.offense-reads { flex: 1 1 100%; min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-left: 3px solid var(--orange); border-radius: 6px; background: var(--surface); }
+.offense-reads header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 1px 8px; }
+.offense-reads header strong { color: var(--text); font-size: 12px; }
+.offense-reads header span { color: var(--dim); font-size: 10px; }
+.offense-reads ol { display: grid; gap: 4px; margin: 6px 0 0; padding: 0; list-style: none; counter-reset: read; }
+.offense-reads li { display: flex; gap: 6px; color: var(--muted); font-size: 11px; counter-increment: read; }
+.offense-reads li::before { content: counter(read); color: var(--dim); font-weight: 700; }
+.offense-reads li:first-child, .offense-reads li:first-child::before { color: var(--orange); }
+.offense-reads li strong { margin-left: auto; color: var(--text); font-variant-numeric: tabular-nums; }
+.offense-read path { fill: none; stroke: var(--muted); stroke-width: 3; stroke-dasharray: 10 6; opacity: .7; }
+.offense-read path.is-pass { stroke-dasharray: 3 7; }
+.offense-read.is-best path { stroke: var(--orange); opacity: 1; }
+.offense-read rect { fill: var(--surface); stroke: var(--muted); stroke-width: 1.5; }
+.offense-read.is-best rect { fill: var(--orange); stroke: var(--orange); }
+.defense-test { display: grid; gap: 6px; min-width: 0; }
+.defense-test > .button { justify-content: center; gap: 6px; min-height: 28px; padding: 0 8px; font-size: 11px; }
+.defense-test table { width: 100%; border-collapse: collapse; font-size: 11px; font-variant-numeric: tabular-nums; }
+.defense-test caption { padding-bottom: 4px; color: var(--dim); font-size: 10px; text-align: left; }
+.defense-test thead th { padding: 2px 3px; color: var(--dim); font-size: 10px; font-weight: 600; text-align: right; }
+.defense-test thead th:first-child { padding-left: 0; text-align: left; }
+.defense-test tbody th { padding: 0; font-weight: inherit; text-align: left; }
+.defense-test tbody button { width: 100%; padding: 3px 0; border: 0; background: transparent; color: var(--muted); cursor: pointer; font: inherit; text-align: left; }
+.defense-test tbody button:hover, .defense-test .is-current button { color: var(--orange); }
+.defense-test tbody td { padding: 3px; color: var(--text); text-align: right; white-space: nowrap; }
+.defense-test tbody tr { border-top: 1px solid var(--line); }
+.simulation-setting-check input { accent-color: var(--orange); }
 .ai-vision-layer line { stroke: #73bff0; stroke-width: 1.5; stroke-dasharray: 3 5; opacity: .6; vector-effect: non-scaling-stroke; }
 .ai-vision-layer text { fill: #73bff0; font: 750 17px sans-serif; text-anchor: middle; paint-order: stroke; stroke: var(--surface); stroke-width: 4px; }
 .ai-vision-helper line, .ai-vision-rim-protector line, .ai-vision-recovery line { stroke: #f3bd67; }
@@ -2018,6 +2044,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 :root[data-theme="light"] .ai-vision-layer text { fill: #1f6fa8; }
 :root[data-theme="light"] :is(.ai-vision-helper, .ai-vision-rim-protector, .ai-vision-recovery) line { stroke: #9a5b00; }
 :root[data-theme="light"] :is(.ai-vision-helper, .ai-vision-rim-protector, .ai-vision-recovery) text { fill: #9a5b00; }
+:root .ai-vision-layer .offense-read text { fill: var(--text); font-size: 15px; stroke: none; }
+:root .ai-vision-layer .offense-read.is-best text { fill: #1a0d05; }
+:root[data-theme="light"] .ai-vision-layer .offense-read.is-best text { fill: #fff; }
+:root[data-theme="light"] .playbook-editor > .court-frame { background: var(--surface-2); }
+:root[data-theme="light"] .playbook-editor .court-hint { background: var(--surface); color: var(--muted); }
 @media (max-width: 620px) {
   .playbook-transport { flex-wrap: wrap; }
   .simulation-ai-levels { width: 100%; }
@@ -2046,7 +2077,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   .playbook-layout { flex: 1 1 auto; min-height: 0; grid-template-columns: 188px minmax(0, 1fr) 216px; gap: 10px; margin-top: 8px; align-items: stretch; }
 
   .playbook-presets { min-height: 0; padding: 5px; overflow-y: auto; scrollbar-width: thin; }
-  .playbook-presets .preset-button { min-height: 31px; gap: 8px; padding: 0 8px; white-space: nowrap; }
+  .playbook-presets .preset-button { min-height: 31px; gap: 6px; padding: 0 7px; white-space: nowrap; }
   .playbook-presets .preset-button .toggle-dot { flex: none; }
   .playbook-presets .preset-button svg, .playbook-presets .pocket-drawer-toggle svg, .playbook-presets .role-switchboard-panel > summary svg { flex: none; width: 16px; height: 16px; }
   .playbook-presets .pocket-drawer-toggle, .playbook-presets .spacing-gate-library-toggle, .playbook-presets .role-switchboard-panel > summary { min-height: 31px; padding-top: 4px; padding-bottom: 4px; }
@@ -2088,6 +2119,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   .playbook-side .simulation-setting { display: grid; gap: 4px; min-width: 0; }
   .playbook-side .simulation-setting > .arc-select { width: 100%; }
   .playbook-side .simulation-setting-range { flex: 0 0 auto; }
+  .playbook-side .simulation-setting-check { grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 7px; white-space: normal; }
 
   .playbook-editor > .court-frame { grid-column: 2; grid-row: 2; display: grid; place-items: center; min-width: 0; min-height: 0; padding: 0; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius) var(--radius) 0 0; container-type: size; box-shadow: none; }
   .playbook-editor > .court-frame > .court-svg { width: min(100cqw - 10px, (100cqh - 10px) * 1000 / 940); height: auto; }
@@ -2115,6 +2147,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   .playbook-layout { grid-template-columns: 158px minmax(0, 1fr); gap: 7px; }
   .playbook-editor { grid-template-columns: 118px minmax(0, 1fr) 212px; column-gap: 6px; }
   .playbook-presets :is(.preset-button, .pocket-drawer-toggle, .spacing-gate-library-toggle, .role-switchboard-panel > summary) { gap: 6px; padding-left: 6px; padding-right: 6px; font-size: 11px; }
+  .playbook-presets button.preset-button { gap: 3px; padding: 0 5px; font-size: 10.5px; }
+  .playbook-presets button.preset-button svg { width: 14px; height: 14px; }
   .playbook-toolbar .tool-button { gap: 6px; padding: 0 5px; }
   .playbook-header-actions .button { gap: 0; padding: 0 9px; font-size: 11px; }
   .playbook-header-actions .button svg { display: none; }

@@ -9,8 +9,9 @@ import { clearCongestionState } from "./congestionPlanning.ts";
 import { beginSimulationSession, simulationSeed, seededSimulationRandom, assertSimulationSessionHoop, recordSimulationSettings, recordSimulationEdit, recordSimulationAdvance, advanceRecordedSimulation, restoreSimulationSession } from "./simulationSession.ts";
 import type { CourtRoute } from "./arrowVisibility";
 import type { DefenderDilemmaChoice, DefenderDilemmaConfiguration } from "./defenderDilemma.ts";
-import { DEFENSE_PROFILES, DEFENSE_RESISTANCE, planDefender, scoutDefenseScheme } from "./defenseAI.ts";
-import { MAKE_LINE_QUALITY, driveContactCost, OFFENSE_PROFILES, planOffBallSpot, planOffense, type OffensePlan, type OffenseProfile } from "./offenseAI.ts";
+import { type DefenseProfile, DEFENSE_PROFILES, DEFENSE_RESISTANCE, LIVE_CONTACT_COST, LIVE_DEFENSE_PROFILES, LIVE_RESISTANCE, planDefender, planLateSwitch, planMatchupTrade, scoutDefenseScheme } from "./defenseAI.ts";
+import { laneThreat, PASS_CATCH_FEET, PASS_RELEASE_FEET } from "./passingLanes.ts";
+import { MAKE_LINE_QUALITY, driveContactCost, LIVE_OFFENSE_PROFILES, OFFENSE_PROFILES, planOffBallSpot, planOffense, type OffensePlan, type OffenseProfile } from "./offenseAI.ts";
 import { AI_LEVELS } from "./types.ts";
 import type { AILevel, CourtPoint, DefenseScheme, DefensiveBadge, OffensiveBadge, PlayerSkillRatings, PlaybookArrow, PlaybookDraft, PlaybookMarker, ReadCoachChoice, ReadCoachCourtSnapshot, ReadCoachSessionRecord, SimulationSettings, SpacingGate, SpacingGateResult } from "./types.ts";
 import { copySpacingGateResult, newSpacingGateResult, spacingGateMet } from "./spacingGates.ts";
@@ -48,8 +49,12 @@ export type SimulationFrame = {
   shooterId: number | null;
   shotStart: CourtPoint | null;
   shotTarget: CourtPoint | null;
+  /** Present once a defender has stolen a pass and ended the possession */
+  turnover?: PassTurnover;
   defenderDilemma?: DefenderDilemmaFrameState;
 };
+
+export type PassTurnover = { defenderId: number; passerId: number; receiverId: number; atMs: number; point: CourtPoint };
 
 export type DefenderDilemmaFrameState = DefenderDilemmaConfiguration & {
   choice: DefenderDilemmaChoice;
@@ -103,6 +108,16 @@ export type SimulationRun = {
   offBallDecisions?: Map<number, { target: CourtPoint; sinceMs: number; cutting: boolean }>;
   /** Pro and Elite offense: closest each running action got, and when */
   offenseStalls?: Map<string, { remaining: number; sinceMs: number }>;
+  /** Second-generation AI: the improvised dribble's best progress, drawn passes
+   * being held for an opening, the last matchup trade, and a finished steal */
+  dribble?: { key: string; remaining: number; sinceMs: number };
+  /** Who has been cut off on this touch, and how many times in a row */
+  cutOffs?: { playerId: number; count: number };
+  heldPass?: { key: string; sinceMs: number; defenderId: number; covered: boolean };
+  lastTradeMs?: number;
+  /** Seed for close calls between reads, so new possessions don't all look alike */
+  variety?: number;
+  turnover?: PassTurnover;
   routeHistory?: Array<{ atMs: number; players: PlaybookMarker[]; onBallIds: number[] }>;
   spacingGateHistory: Array<{ atMs: number; players: PlaybookMarker[] }>;
   spacingGateResults: SpacingGateResult[];
@@ -197,6 +212,8 @@ const EARLY_SHOT_MIN_EXPECTED_POINTS = 1.6;
 const MAX_ADAPTIVE_ACTIONS = 3;
 const MAX_ADAPTIVE_WINDOW_MS = 4000;
 const MAX_COURT_PLAYERS = 5;
+/** How long a stolen possession keeps showing before it ends */
+const TURNOVER_MS = 1400;
 
 export type ResolvedDefenseScheme = Exclude<DefenseScheme, "auto">;
 
@@ -593,6 +610,8 @@ export function validateSettings(value: unknown): asserts value is SimulationSet
   if (settings.defenseScheme !== undefined && (typeof settings.defenseScheme !== "string" || !DEFENSE_SCHEMES.has(settings.defenseScheme))) throw new TypeError("Invalid simulation setting: defenseScheme");
   if (settings.offenseMode !== undefined && settings.offenseMode !== "adaptive" && settings.offenseMode !== "scripted") throw new TypeError("Invalid simulation setting: offenseMode");
   for (const key of ["offenseAI", "defenseAI"] as const) if (settings[key] !== undefined && !AI_LEVELS.includes(settings[key] as AILevel)) throw new TypeError(`Invalid simulation setting: ${key}`);
+  if (![undefined, 1, 2].includes(settings.aiVersion as undefined)) throw new TypeError("Invalid simulation setting: aiVersion");
+  if (settings.steals !== undefined && typeof settings.steals !== "boolean") throw new TypeError("Invalid simulation setting: steals must be boolean");
   if (typeof settings.offBallIntensity !== "number" || !Number.isFinite(settings.offBallIntensity)) throw new TypeError("Invalid simulation setting: offBallIntensity must be finite");
   const automatic = settings.automaticActions;
   if (!automatic || typeof automatic !== "object" || Array.isArray(automatic)) throw new TypeError("Invalid simulation setting: automaticActions must contain boolean flags");
@@ -606,12 +625,16 @@ function normalizeSettings(settings: SimulationSettings, current?: SimulationSet
   // input. This runs at engine boundaries, never inside a fixed-step loop.
   validateSettings(settings);
   const scripted = settings.offenseMode === "scripted";
+  // The newer Pro and Elite play means nothing when both teams are Standard.
+  const live = settings.aiVersion === 2 && ((settings.offenseAI ?? "standard") !== "standard" || (settings.defenseAI ?? "standard") !== "standard");
+  const steals = live && settings.steals === true;
   if (current && current.offenseMode === (settings.offenseMode ?? "adaptive")
     && current.offenseOffBall === (scripted ? "off" : settings.offenseOffBall)
     && current.defenseStrategy === settings.defenseStrategy
     && current.offBallIntensity === settings.offBallIntensity
     && (current.offenseAI ?? "standard") === (settings.offenseAI ?? "standard")
     && (current.defenseAI ?? "standard") === (settings.defenseAI ?? "standard")
+    && (current.aiVersion === 2) === live && (current.steals ?? false) === steals
     && current.automaticActions.screen === (scripted ? false : settings.automaticActions.screen)
     && current.automaticActions.handoff === (scripted ? false : settings.automaticActions.handoff)
     && current.automaticActions.pickRoll === (scripted ? false : settings.automaticActions.pickRoll)
@@ -626,17 +649,23 @@ function normalizeSettings(settings: SimulationSettings, current?: SimulationSet
     // Standard stays implicit, so its recordings keep their original shape.
     ...(settings.offenseAI && settings.offenseAI !== "standard" ? { offenseAI: settings.offenseAI } : {}),
     ...(settings.defenseAI && settings.defenseAI !== "standard" ? { defenseAI: settings.defenseAI } : {}),
+    ...(live ? { aiVersion: 2 as const, ...(steals ? { steals: true } : {}) } : {}),
   };
 }
 
 function offenseProfile(run: SimulationRun) {
   const level = run.settings.offenseAI ?? "standard";
-  return level === "standard" || run.settings.offenseMode === "scripted" ? null : OFFENSE_PROFILES[level];
+  return level === "standard" || run.settings.offenseMode === "scripted" ? null : (run.settings.aiVersion === 2 ? LIVE_OFFENSE_PROFILES : OFFENSE_PROFILES)[level];
 }
 
 function defenseProfile(run: SimulationRun) {
   const level = run.settings.defenseAI ?? "standard";
-  return level === "standard" || run.settings.defenseStrategy === "off" ? null : DEFENSE_PROFILES[level];
+  return level === "standard" || run.settings.defenseStrategy === "off" ? null : (run.settings.aiVersion === 2 ? LIVE_DEFENSE_PROFILES : DEFENSE_PROFILES)[level];
+}
+
+/** How far this defense can reach into a passing lane, or null without steals. */
+function stealReach(run: SimulationRun) {
+  return run.settings.steals ? defenseProfile(run)?.team?.stealReachFeet ?? null : null;
 }
 
 function defenderGap(player: CourtPoint, defenders: PlaybookMarker[]) {
@@ -992,6 +1021,31 @@ function estimatedShot(run: SimulationRun, player: PlaybookMarker, position: Cou
 }
 
 /** The player each defender is responsible for, for the offense's lookahead. */
+export type OffenseRead = { kind: "shot" | "pass" | "drive"; playerId: number; label: string; quality: number; points: 2 | 3; start: CourtPoint; end: CourtPoint };
+
+/** The offense's best ideas from this exact moment. Reading never changes the run. */
+export function getOffenseReads(run: SimulationRun, limit = 3): OffenseRead[] {
+  const holder = run.ballState.kind === "held" ? markerForId(run.players, run.ballState.holderId) : null;
+  if (!holder || run.shotStart || run.turnover || run.settings.offenseMode === "scripted" || run.elapsedMs >= run.durationMs) return [];
+  const seen = new Set<string>(), reads: OffenseRead[] = [];
+  for (const choice of liveReadChoices(run, HOOP_POINT).choices) {
+    const label = choice.kind === "shot" ? `Player ${holder.id} shoots` : choice.kind === "pass" ? `Pass to player ${choice.player.id}` : `Player ${holder.id} drives ${driveDirection(holder, choice.target)}`;
+    // One line per idea: two paths to the rim are the same drive.
+    if (seen.has(label)) continue;
+    seen.add(label);
+    const points = choice.plan?.points ?? (shotSkillFor({ ...choice.player, ...choice.target }, HOOP_POINT) === "threePoint" ? 3 : 2);
+    reads.push({ kind: choice.kind, playerId: choice.player.id, quality: clamp(Math.round(choice.quality), 0, 100), points,
+      label, start: { x: holder.x, y: holder.y }, end: { x: choice.target.x, y: choice.target.y } });
+    if (reads.length >= limit) break;
+  }
+  return reads;
+}
+function driveDirection(from: CourtPoint, to: CourtPoint) {
+  if (pointDistanceFeet(to, HOOP_POINT) < 6) return "to the rim";
+  const across = toCourtFeet(to).x - toCourtFeet(from).x;
+  return Math.abs(across) < 4 ? "downhill" : across < 0 ? "left" : "right";
+}
+
 function defensiveMarks(run: SimulationRun) {
   const marks = new Map<number, number>();
   for (const defender of run.defenders) {
@@ -1009,12 +1063,29 @@ function plannedShot(run: SimulationRun, hoop: CourtPoint) {
 }
 
 function defensiveResistance(run: SimulationRun) {
-  return run.settings.defenseStrategy === "off" ? 0 : DEFENSE_RESISTANCE[run.settings.defenseAI ?? "standard"];
+  const level = run.settings.defenseAI ?? "standard";
+  return run.settings.defenseStrategy === "off" ? 0 : (run.settings.aiVersion === 2 ? LIVE_RESISTANCE : DEFENSE_RESISTANCE)[level];
 }
-function plannedReadChoices(run: SimulationRun, handler: PlaybookMarker, hoop: CourtPoint, profile: OffenseProfile): LiveReadChoice[] {
+/** Quality an offense expects to lose finishing through this defense. */
+function contactCost(run: SimulationRun) {
+  return run.settings.aiVersion === 2 ? run.settings.defenseStrategy === "off" ? 2 : LIVE_CONTACT_COST[run.settings.defenseAI ?? "standard"]
+    : driveContactCost(defensiveResistance(run));
+}
+function plannedReadChoices(run: SimulationRun, handler: PlaybookMarker, hoop: CourtPoint, profile: OffenseProfile, blockedHeading: CourtPoint | null = null): LiveReadChoice[] {
   const plans = planOffense({ players: run.players, defenders: run.defenders, handlerId: handler.id, hoop,
     marks: defensiveMarks(run), usedPasses: run.adaptivePassPairs,
-    resistance: defensiveResistance(run), shot: plannedShot(run, hoop) }, profile);
+    resistance: defensiveResistance(run), shot: plannedShot(run, hoop),
+    ...(profile.cutOffMs ? { live: { contactCost: contactCost(run), stealReachFeet: stealReach(run), blockedHeading } } : {}) }, profile);
+  if (run.variety !== undefined && profile.closeCall) {
+    // Reads that are nearly even go different ways on different possessions. Each
+    // stays put until the next action, so the offense never dithers.
+    const side = (plan: OffensePlan) => plan.kind === "drive" ? Math.sign(Math.round((plan.target.x - handler.x) / 3)) : plan.playerId;
+    for (const plan of plans) {
+      const key = run.variety ^ Math.imul(run.adaptiveActionsTaken + 1, 0x9e3779b1) ^ Math.imul((plan.kind === "drive" ? 7 : plan.kind === "pass" ? 3 : 1) * 64 + side(plan), 0x85ebca6b);
+      plan.value += (seededSimulationRandom(key >>> 0)() - 0.5) * profile.closeCall * 2;
+    }
+    plans.sort((a, b) => b.value - a.value);
+  }
   return plans.map((plan) => ({
     kind: plan.kind, player: markerForId(run.players, plan.playerId)!, target: plan.target,
     role: plan.kind === "drive" ? "cutter" : plan.kind === "shot" ? "perimeter" : adaptiveTargetRole(run, plan.playerId, hoop),
@@ -1023,11 +1094,11 @@ function plannedReadChoices(run: SimulationRun, handler: PlaybookMarker, hoop: C
   }));
 }
 
-function liveReadChoices(run: SimulationRun, hoop: CourtPoint) {
+function liveReadChoices(run: SimulationRun, hoop: CourtPoint, blockedHeading: CourtPoint | null = null) {
   const handler = markerForId(run.players, run.ballHandlerId);
   if (!handler) return { handler: null, choices: [] as LiveReadChoice[] };
   const profile = offenseProfile(run);
-  if (profile) return { handler, choices: plannedReadChoices(run, handler, hoop, profile) };
+  if (profile) return { handler, choices: plannedReadChoices(run, handler, hoop, profile, blockedHeading) };
   const ball = run.ball ?? handler;
   const handlerShot = estimatedShot(run, handler, handler, hoop);
   const choices: LiveReadChoice[] = [{
@@ -1347,6 +1418,7 @@ function canExtendPossession(run: SimulationRun, choice: LiveReadChoice, profile
  * finish early, or redirect a stalled drive. */
 function startPlannedEarlyRead(run: SimulationRun, hoop: CourtPoint, profile: OffenseProfile) {
   const improvising = run.adaptiveContinuationStartedAtMs != null;
+  if (improvising && profile.cutOffMs) { readLiveDribble(run, hoop, profile); return; }
   const { choices } = liveReadChoices(run, hoop);
   const best = choices[0], shot = choices.find((choice) => choice.kind === "shot");
   if (!best || !shot) return;
@@ -1354,8 +1426,18 @@ function startPlannedEarlyRead(run: SimulationRun, hoop: CourtPoint, profile: Of
     // The drawing gets to run. Automatic actions added after it are optional.
     const drawing = run.actions.some((action) => !action.automatic && actionIsMoving(action));
     const needed = drawing ? EARLY_SHOT_MIN_QUALITY + (best.kind === "shot" ? 0 : 4)
-      : MAKE_LINE_QUALITY - (best.kind === "drive" ? 1 + driveContactCost(defensiveResistance(run)) : 2);
+      : MAKE_LINE_QUALITY - (best.kind === "drive" ? 1 + contactCost(run) : 2);
     if (!canExtendPossession(run, best, profile)) return;
+    if (run.heldPass?.covered) {
+      // The drawn pass never opened. Take the next-best idea, not a turnover.
+      const defenderId = run.heldPass.defenderId;
+      run.heldPass = undefined;
+      stopAuthoredActionsAt(run, run.elapsedMs);
+      run.adaptiveReadResolved = true;
+      startAdaptiveChoice(run, best, hoop, true);
+      run.adaptiveReadReason = `Defender ${defenderId} stayed in the drawn passing lane · ${run.adaptiveReadReason}`;
+      return;
+    }
     // Nothing left to run: act on the best idea instead of holding the ball.
     const settled = run.actions.length > 0 && !run.actions.some(actionIsMoving);
     const worthwhile = settled && best.kind !== "shot" && best.score > shot.score + profile.patience;
@@ -1381,11 +1463,62 @@ function startPlannedEarlyRead(run: SimulationRun, hoop: CourtPoint, profile: Of
   }
 }
 
+/** Keep the ball moving while the only shot is a poor one. The bar drops as the
+ * possession runs down, so a late possession settles for what it can get. */
+function plannedMove(run: SimulationRun, choices: LiveReadChoice[], shot: LiveReadChoice, profile: OffenseProfile) {
+  const move = choices.find((choice) => choice.kind !== "shot" && canExtendPossession(run, choice, profile));
+  if (!move || move.score > shot.score + profile.patience || !profile.settleQuality) return move && move.score > shot.score + profile.patience ? move : null;
+  const spent = run.adaptiveContinuationStartedAtMs == null ? 0 : (run.elapsedMs - run.adaptiveContinuationStartedAtMs) / profile.maxWindowMs;
+  return shot.quality < profile.settleQuality - 18 * spent && move.score > shot.score - 0.12 ? move : null;
+}
+
+/** Second-generation dribble: keep reading while the ball is on the move. The
+ * handler never leans on a defender who has cut the drive off. They pull up,
+ * change direction, or find the teammate that defender left. */
+function readLiveDribble(run: SimulationRun, hoop: CourtPoint, profile: OffenseProfile) {
+  // A drive that is running late is the one most likely to be stuck, so keep
+  // reading past its planned time.
+  const current = run.actions.find((action) => action.adaptiveReadLabel && action.arrow.kind === "movement" && actionIsExecuting(action) && run.elapsedMs >= action.startTime);
+  const handler = markerForId(run.players, run.ballHandlerId);
+  if (!current || !handler || current.actorId !== handler.id) return;
+  const key = `${current.arrow.id}:${current.sequence}`, remaining = pointDistanceFeet(handler, current.arrow.end);
+  if (run.dribble?.key !== key) { run.dribble = { key, remaining, sinceMs: run.elapsedMs }; return; }
+  // Being walked back a step at a time isn't getting past anyone. Close to the
+  // rim a short push through contact is still a good play.
+  if (remaining < run.dribble.remaining - 1.8) { run.dribble.remaining = remaining; run.dribble.sinceMs = run.elapsedMs; }
+  const patience = profile.cutOffMs! * (pointDistanceFeet(handler, hoop) < 7 ? 1.4 : 1);
+  const cutOff = remaining > 0.6 && run.elapsedMs - run.dribble.sinceMs >= patience;
+  const from = toCourtFeet(handler), end = toCourtFeet(current.arrow.end), length = Math.max(0.01, Math.hypot(end.x - from.x, end.y - from.y));
+  const { choices } = liveReadChoices(run, hoop, cutOff ? { x: (end.x - from.x) / length, y: (end.y - from.y) / length } : null);
+  const shot = choices.find((choice) => choice.kind === "shot");
+  if (!shot) return;
+  // Walled off twice on one touch: give it up or shoot, but don't try again.
+  const walledOff = cutOff && run.cutOffs?.playerId === handler.id && run.cutOffs.count >= 1;
+  const move = plannedMove(run, walledOff ? choices.filter((choice) => choice.kind !== "drive") : choices, shot, profile);
+  // A firm contest takes a few points off during the gather, so ask for a cushion.
+  const makesNow = shot.quality >= MAKE_LINE_QUALITY + 1 + (contactCost(run) - 2) * 0.8;
+  const best = choices[0];
+  let next: LiveReadChoice | null = null;
+  if (makesNow && (remaining < 2.5 || shot.score >= best.score - profile.patience)) next = shot;
+  else if (cutOff) next = move ?? shot;
+  else if (move?.kind === "pass") {
+    // Help has committed: move the ball while the dribble still holds them.
+    const keepGoing = choices.find((choice) => choice.kind === "drive")?.score ?? shot.score;
+    if (move.score > Math.max(keepGoing, shot.score) + 0.12) next = move;
+  }
+  if (!next) return;
+  if (cutOff && next.kind === "drive") run.cutOffs = { playerId: handler.id, count: run.cutOffs?.playerId === handler.id ? run.cutOffs.count + 1 : 1 };
+  else run.cutOffs = undefined;
+  stopAuthoredActionsAt(run, run.elapsedMs);
+  startAdaptiveChoice(run, next, hoop, next.kind === "shot");
+  if (cutOff && next.kind !== "shot") run.adaptiveReadReason = `The drive was cut off · ${run.adaptiveReadReason}`;
+}
+
 function resolvePlannedRead(run: SimulationRun, handler: PlaybookMarker, hoop: CourtPoint, profile: OffenseProfile) {
   const { choices } = liveReadChoices(run, hoop);
   const shot = choices.find((choice) => choice.kind === "shot")!;
-  const next = choices.find((choice) => choice.kind !== "shot" && canExtendPossession(run, choice, profile));
-  if (next && next.score > shot.score + profile.patience) { startAdaptiveChoice(run, next, hoop); return; }
+  const next = plannedMove(run, choices, shot, profile);
+  if (next) { startAdaptiveChoice(run, next, hoop); return; }
   run.adaptiveReadLabel = run.adaptiveActionsTaken > 0 ? "Best shot after live reads" : "Take the best available shot";
   run.adaptiveReadRoute = null;
   run.adaptiveReadReason = readReason(shot, handler, hoop);
@@ -1606,6 +1739,7 @@ function frameFor(run: SimulationRun): SimulationFrame {
     shooterId: run.shotShooterId,
     shotStart: run.shotStart ? { ...run.shotStart } : null,
     shotTarget: run.shotStart ? { ...HOOP_POINT } : null,
+    ...(run.turnover ? { turnover: { ...run.turnover, point: { ...run.turnover.point } } } : {}),
   };
 }
 
@@ -1668,6 +1802,7 @@ export function createSimulationRun(source: PlaybookDraft, settings: SimulationS
   const seed = options.recordSession || options.seed !== undefined ? simulationSeed(options.seed) : undefined;
   const run = initializeSimulationRun(structuredClone(source), runSettings, hoop, undefined, seed === undefined ? Math.random : seededSimulationRandom(seed));
   if (options.defenderDilemma) run.defenderDilemma = structuredClone({ ...options.defenderDilemma, choice: options.defenderDilemma.choice });
+  if (seed !== undefined && runSettings.aiVersion === 2) run.variety = seed;
   if (options.recordSession) beginSimulationSession(run, hoop, seed!);
   return run;
 }
@@ -2515,6 +2650,38 @@ function dilemmaDefenderTarget(run: SimulationRun, timeMs: number, hoop: CourtPo
   return clampCourt(pointToward(timing.config.choice === "tag" ? tag : stay, hoop, 3.75));
 }
 
+/** Second-generation man defense keeps the nearest sensible matchup: a beaten
+ * defender hands off the ball, and rotating teammates trade instead of crossing. */
+function tradeMatchups(run: SimulationRun, team: NonNullable<DefenseProfile["team"]>, handler: PlaybookMarker, screens: ReadonlySet<number>, drive: boolean, passing: boolean, timeMs: number, hoop: CourtPoint) {
+  if (timeMs - (run.lastTradeMs ?? -Infinity) < team.tradeEveryMs) return;
+  const primary = run.defenders.find((defender) => run.assignments.get(defender.id) === handler.id);
+  const free = run.defenders.filter((defender) => defender !== primary && !screens.has(defender.id) && run.assignments.has(defender.id));
+  if (team.lateSwitch && drive && !passing && primary && !screens.has(primary.id)) {
+    const relief = planLateSwitch(primary, handler, free, hoop);
+    const other = relief == null ? null : run.assignments.get(relief) ?? null;
+    if (other != null && swapAssignments(run, handler.id, other)) {
+      // The relief defender is on the ball now, so no one else should help onto it.
+      if (run.defense.helper?.defenderId === relief) run.defense.helper = null;
+      run.lastTradeMs = timeMs;
+      return;
+    }
+  }
+  const settled = free.filter((defender) => defender.id !== run.helpDefenderId);
+  const trade = planMatchupTrade(settled, (id) => markerForId(run.players, run.assignments.get(id) ?? null), hoop, team.tradeFeet);
+  if (trade && swapAssignments(run, run.assignments.get(trade.first) ?? null, run.assignments.get(trade.second) ?? null)) run.lastTradeMs = timeMs;
+}
+
+/** The one Elite defender, if any, who can beat a live pass to its path. */
+function laneJump(run: SimulationRun, action: BoundAction, timeMs: number) {
+  const margin = defenseProfile(run)?.team?.jumpMargin, reach = stealReach(run), ball = run.ballState;
+  if (margin == null || reach == null || ball.kind !== "pass-in-flight" || !ball.transfer.release) return null;
+  const receiver = markerForId(run.players, action.recipientId);
+  if (!receiver) return null;
+  const progress = clamp((timeMs - ball.transfer.release.atMs) / Math.max(1, action.durationMs), 0, 1);
+  const threat = laneThreat(ball.transfer.release.position, receiver, action.durationMs, run.defenders, reach, progress);
+  return threat && threat.margin >= margin ? threat : null;
+}
+
 function defensiveTargets(run: SimulationRun, timeMs: number, hoop: CourtPoint) {
   const handler = defensiveFocusPlayer(run, timeMs);
   const activeAction = currentActionAt(run, timeMs);
@@ -2539,6 +2706,8 @@ function defensiveTargets(run: SimulationRun, timeMs: number, hoop: CourtPoint) 
   const drive = sustainedDefensiveDriveThreat(run,
     !transfer && !run.shotStart ? markerForId(run.players, run.ballHandlerId) : null, timeMs, hoop);
   const strategy = run.settings.defenseStrategy;
+  const teamPlay = strategy === "off" ? undefined : defenseProfile(run)?.team;
+  if (teamPlay && isMan && handler && !run.shotStart) tradeMatchups(run, teamPlay, handler, reservedScreenIds, drive, Boolean(transfer), timeMs, hoop);
   const anchors = formation ? zoneAnchors(run.activeDefenseScheme, hoop) : [];
   const zoneShapeTargets = new Map<number, CourtPoint>();
   if (formation && handler) {
@@ -2604,6 +2773,8 @@ function defensiveTargets(run: SimulationRun, timeMs: number, hoop: CourtPoint) 
       && (playerRating(assignment, "threePoint") >= 4 || playerHasBadge(assignment, "deep-range") || playerHasBadge(assignment, "catch-and-shoot"));
     const committed = run.helpDefenderId === defender.id;
     if ((!committed && protectsShooter) || (!formation && assignment?.id === handler?.id) || transfer?.recipientId === assignment?.id) return [];
+    // Help comes from the basket side. A trailing defender can't stop the drive.
+    if (teamPlay && handler && !committed && pointDistanceFeet(defender, hoop) > pointDistanceFeet(handler, hoop) + 1) return [];
     const distance = pointDistanceFeet(defender, helpSpot);
     const range = defenderHasBadge(defender, "helper") ? 21 : defenderHasBadge(defender, "paint-protector") ? 19 : 18;
     if (distance > range && run.helpDefenderId !== defender.id) return [];
@@ -2830,6 +3001,7 @@ function defensiveTargets(run: SimulationRun, timeMs: number, hoop: CourtPoint) 
     const shooter = run.ballState.kind === "shot-setup" ? markerForId(run.players, run.shotShooterId) : null;
     const contest = shooter ? run.defenders.slice().sort((a, b) => pointDistanceFeet(a, shooter) - pointDistanceFeet(b, shooter) || a.id - b.id).map((d) => d.id) : [];
     const passTo = transfer?.arrow.kind === "pass" && transfer.execution?.phase === "transfer" ? transfer : null;
+    const jump = passTo ? laneJump(run, passTo, timeMs) : null;
     run.defenders.forEach((defender, index) => {
       const duty = run.defense.duties.get(defender.id);
       const man = markerForId(run.players, duty?.playerId ?? (formation ? null : run.assignments.get(defender.id) ?? null));
@@ -2839,8 +3011,8 @@ function defensiveTargets(run: SimulationRun, timeMs: number, hoop: CourtPoint) 
         packLine: run.activeDefenseScheme === "pack-line", strategy, driving: drive, teamHelper: helperIndex >= 0,
         shooter, contestOrder: contest.indexOf(defender.id),
         incomingPass: passTo && man?.id === passTo.recipientId ? passTo.arrow.end : null }, profile);
-      targets[index] = plan.target;
-      if (plan.urgent) urgent.add(defender.id);
+      targets[index] = jump?.defenderId === defender.id ? jump.point : plan.target;
+      if (plan.urgent || jump?.defenderId === defender.id) urgent.add(defender.id);
       if (index === handlerDefenderIndex && drive && !passTo && !shooter && defenderIsGoalSide(defender, handler, hoop) > 0.35
         && pointDistanceFeet(defender, handler) < 7) wallDefenderId = defender.id;
     });
@@ -3097,8 +3269,26 @@ function refreshActionSchedule(run: SimulationRun) {
   if (run.adaptiveContinuationStartedAtMs == null) run.plannedActionDurationMs = run.actionDurationMs;
   run.durationMs = run.actionDurationMs + run.shotDurationMs;
 }
+/** Wait a beat for a defender to clear a drawn passing lane before throwing. */
+function holdsDrawnPass(run: SimulationRun, action: BoundAction, atMs: number) {
+  const patience = offenseProfile(run)?.passPatienceMs, reach = stealReach(run);
+  if (!patience || reach == null || action.arrow.kind !== "pass" || action.adaptiveReadLabel || !run.ball) return false;
+  const threat = laneThreat(run.ball, action.arrow.end, action.durationMs, run.defenders, reach);
+  const key = action.plan?.key ?? action.arrow.id;
+  if (!threat || threat.margin < -0.04) { if (run.heldPass?.key === key) run.heldPass = undefined; return false; }
+  if (run.heldPass?.key !== key) run.heldPass = { key, sinceMs: atMs, defenderId: threat.defenderId, covered: false };
+  run.heldPass.defenderId = threat.defenderId;
+  const held = atMs - run.heldPass.sinceMs;
+  if (held >= patience) {
+    // The next read normally replaces this pass. If it can't, the pass goes.
+    if (!offenseProfile(run)?.leavesCoveredPass || held >= patience + 1000) return false;
+    run.heldPass.covered = true;
+  }
+  executionFor(action).notice = `Waiting for defender ${threat.defenderId} to leave the passing lane`;
+  return true;
+}
 function startReadyActions(run: SimulationRun, atMs: number) {
-  if (run.shotStart) return;
+  if (run.shotStart || run.turnover) return;
   refreshActionSchedule(run);
   if (!hasTimingMetadata(run)) {
     let movementStarted = false;
@@ -3130,6 +3320,7 @@ function startReadyActions(run: SimulationRun, atMs: number) {
         blockAction(run, action, "obstructed", `Move ${action.sequence} cannot start: player ${holder} does not hold the ball`, atMs);
         continue;
       }
+      if (holdsDrawnPass(run, action, atMs)) { action.startTime = atMs + SIMULATION_FIXED_STEP_MS; continue; }
       action.startTime = Math.max(action.startTime, atMs);
       executionFor(action).notice = null;
       processActionStart(run, action);
@@ -3469,6 +3660,12 @@ function updateBall(run: SimulationRun, timeMs: number, dt: number) {
     const progress = clamp((timeMs - origin.atMs) / Math.max(1, transfer.startTime + transfer.durationMs - origin.atMs), 0, 1);
     const pathAction = { ...transfer, plannedStart: origin.position, controlOffset: transfer.controlOffset };
     integrateBall(run, routePoint(pathAction, origin.position, easeInOut(progress), receiver ?? transfer.arrow.end), dt);
+    if (receiver && giver) stealPass(run, transfer, giver, receiver, origin.position, timeMs);
+    return;
+  }
+  if (run.turnover) {
+    const thief = markerForId(run.defenders, run.turnover.defenderId);
+    if (ball.kind === "loose" && thief) { ball.position = addFeet(thief, { x: 1.1, y: 1.1 }); ball.velocity = { x: 0, y: 0 }; }
     return;
   }
   if (ball.kind === "held") {
@@ -3492,7 +3689,36 @@ function updateBall(run: SimulationRun, timeMs: number, dt: number) {
   }
 }
 
+/** A Pro or Elite defender who beats the ball to its path ends the possession. */
+function stealPass(run: SimulationRun, action: BoundAction, giver: PlaybookMarker, receiver: PlaybookMarker, release: CourtPoint, atMs: number) {
+  const reach = stealReach(run), ball = run.ballState;
+  if (reach == null || ball.kind !== "pass-in-flight") return;
+  const position = { ...ball.position };
+  if (pointDistanceFeet(position, release) < PASS_RELEASE_FEET || pointDistanceFeet(position, receiver) < PASS_CATCH_FEET) return;
+  const thief = run.defenders.map((defender) => ({ defender, distance: pointDistanceFeet(defender, position) }))
+    .filter(({ distance }) => distance <= reach).sort((a, b) => a.distance - b.distance || a.defender.id - b.defender.id)[0]?.defender;
+  if (!thief) return;
+  blockAction(run, action, "obstructed", `Defender ${thief.id} stole the pass to player ${receiver.id}`, atMs);
+  for (const other of run.actions) if (other !== action && actionIsMoving(other)) {
+    const state = executionFor(other);
+    state.phase = "interrupted"; state.completedAtMs = atMs; state.notice = "The possession ended on a steal";
+  }
+  run.turnover = { defenderId: thief.id, passerId: giver.id, receiverId: receiver.id, atMs, point: position };
+  run.actionDurationMs = atMs;
+  run.durationMs = atMs + TURNOVER_MS;
+  run.adaptiveReadLabel = "Stolen pass";
+  run.adaptiveReadReason = `Defender ${thief.id} got to the passing lane before the ball reached player ${receiver.id}`;
+  run.adaptiveReadRoute = null;
+}
+
 function updateDefense(run: SimulationRun, timeMs: number, dt: number, hoop: CourtPoint) {
+  if (run.turnover) {
+    // The defender with the ball starts up the floor while everyone else eases off.
+    run.defenders = run.defenders.map((defender) => defender.id === run.turnover!.defenderId
+      ? integrateMarker(run, "defender", defender, pointToward(defender, hoop, -16), dt, 12, DEFENDER_ACCELERATION_FT_PER_SECOND)
+      : coastMarker(run, "defender", defender, dt, DEFENDER_ACCELERATION_FT_PER_SECOND));
+    return;
+  }
   const { targets, urgent, wallDefenderId } = defensiveTargets(run, timeMs, hoop);
   run.defenders = run.defenders.map((defender, index) => {
     const target = targets[index] ?? defender;
@@ -3810,7 +4036,7 @@ function nextTimeBoundary(run: SimulationRun, stepEnd: number) {
     const boundary = ball.kind === "shot-setup" ? ball.releaseAtMs : ball.kind === "shot-in-flight" ? ball.resultAtMs : Infinity;
     if (boundary > afterElapsed) nextActionBoundary = Math.min(nextActionBoundary, boundary);
   }
-  const nextEarlyRead = !run.shotStart && run.nextEarlyReadMs > run.elapsedMs + 1e-6
+  const nextEarlyRead = !run.shotStart && !run.turnover && run.nextEarlyReadMs > run.elapsedMs + 1e-6
     ? run.nextEarlyReadMs
     : Number.POSITIVE_INFINITY;
   return Math.min(
@@ -3877,7 +4103,13 @@ function finalizeCompletedMovement(run: SimulationRun, previousTime: number, nex
       && (!isScreenAction(action) || (state.phase === "release" && (!user || pointDistanceFeet(user, screenUserFinish(action, HOOP_POINT)) <= .8)));
     if (complete) { state.phase = "completed"; state.completedAtMs = nextTime; state.progress = 1; }
     else if (extendPhase(run, action, SIMULATION_FIXED_STEP_MS)) continue;
-    else {
+    else if (actor && !action.adaptiveReadLabel && offenseProfile(run)?.cutOffMs && (!isScreenAction(action) || state.usedAtMs != null)) {
+      // The screen was used or the cut was run. Crowded footing at the last spot
+      // shouldn't cancel the moves drawn after it.
+      state.phase = "completed"; state.completedAtMs = nextTime; state.progress = 1;
+      if (isScreenAction(action)) state.releasedAtMs ??= nextTime;
+      state.notice = "Finished early because a defender held the spot";
+    } else {
       state.phase = "obstructed"; state.completedAtMs = nextTime;
       const traffic = [actor, user].some((participant) => participant && [...run.players.filter((player) => player.id !== participant.id), ...run.defenders].some((other) => pointDistanceFeet(participant, other) < 2.5));
       state.notice = state.congestion?.status === "blocked" ? `Move ${action.sequence} could not make progress through the reserved player traffic`
@@ -3963,12 +4195,12 @@ function advanceStep(run: SimulationRun, stepMs: number, hoop: CourtPoint) {
     updateDefense(run, sampleTime, dt, hoop);
     coordinateCourt(run, dt);
     if (!isShotBall(run.ballState)) updateBall(run, endTime, dt);
-    updateShot(run, endTime, hoop);
+    if (!run.turnover) updateShot(run, endTime, hoop);
   }
   run.elapsedMs = endTime;
   startReadyActions(run, endTime);
   recordSpacingGateStep(run, endTime);
-  if (run.settings.offenseMode !== "scripted" && !run.shotStart && run.elapsedMs + 1e-6 >= run.nextEarlyReadMs) {
+  if (run.settings.offenseMode !== "scripted" && !run.shotStart && !run.turnover && run.elapsedMs + 1e-6 >= run.nextEarlyReadMs) {
     if (!run.actions.some((action) => !action.automatic && actionIsExecuting(action) && action.startTime <= run.elapsedMs && action.startTime + action.durationMs > run.elapsedMs && isScreenAction(action) && action.execution?.phase !== "release")) startEarlyRead(run, hoop);
     const profile = offenseProfile(run);
     if (profile) { if (run.nextEarlyReadMs <= run.elapsedMs + 1e-6) run.nextEarlyReadMs = run.elapsedMs + profile.readIntervalMs; }
@@ -3978,7 +4210,7 @@ function advanceStep(run: SimulationRun, stepMs: number, hoop: CourtPoint) {
     && run.adaptiveContinuationStartedAtMs == null;
   const liveActionEnded = run.adaptiveContinuationStartedAtMs != null
     && run.elapsedMs + 1e-6 >= run.actionDurationMs;
-  if (run.settings.offenseMode !== "scripted" && !run.shotStart && (authoredActionsEnded || liveActionEnded)) {
+  if (run.settings.offenseMode !== "scripted" && !run.shotStart && !run.turnover && (authoredActionsEnded || liveActionEnded)) {
     resolveAdaptiveRead(run, hoop);
   }
   recordRouteHistory(run);

@@ -80,9 +80,18 @@ compares single actions. Elite also looks one action ahead for its five best ide
 rereads more often, and may add up to six actions in seven seconds instead of four
 in five. Omitting the setting, or choosing `standard`, keeps the original reads.
 
+With `aiVersion: 2` the offense also keeps reading during its own dribble. A drive
+that stops gaining real ground becomes a new direction, a pass, or a shot, and a
+handler cut off twice on one touch must pass or shoot. Elite may take eight actions in
+eight seconds, holds out for a better look while time allows, and waits up to 0.9
+seconds for a covered drawn pass before trying something else. Small seeded
+differences settle reads that are nearly even, so new possessions vary while a
+recorded one repeats. `getOffenseReads` reports the ranking without changing the run.
+
 Run `npm run test:playbook-ai` from `frontend/`. It checks that standard matches the
-original behavior, that the smarter levels replay exactly from a recording, and that
-they score better on average across all 24 starters.
+original behavior, that the smarter levels replay exactly from a recording, that
+first-version recordings still match a stored fingerprint, that steals and paused
+reads behave, and that better levels help their own team across all 24 starters.
 
 Each cell below is 288 simulated possessions: 24 starters, three schemes, and four
 coverages, with every player rated 3 and one fixed seed. It shows average shot
