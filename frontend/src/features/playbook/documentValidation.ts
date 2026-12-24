@@ -1,4 +1,5 @@
 import type { PlaybookArrow, PlaybookDocument, PlaybookDraft } from "./types.ts";
+import { AI_LEVELS } from "./types.ts";
 import { resolvePlaybookPath } from "./playbookBranches.ts";
 
 // Version-1 persistence contract. Keep in sync with backend/api/playbooks.py;
@@ -482,6 +483,7 @@ export function validateReadCoachSessionRecord(raw: unknown) {
     && ["auto", ...defenseSchemes].includes(String(settings.defenseScheme))
     && ["off", "contain", "help", "switch", "trap-rotate", "fight-over", "go-under", "drop", "hedge", "deny-lanes", "protect-paint"].includes(String(settings.defenseStrategy))
     && typeof settings.offBallIntensity === "number" && Number.isFinite(settings.offBallIntensity)
+    && [settings.offenseAI, settings.defenseAI].every((level) => level === undefined || (AI_LEVELS as readonly unknown[]).includes(level))
     && object(settings.automaticActions) && ["screen", "handoff", "pickRoll", "offBallScreen"].every((key) => typeof (settings.automaticActions as Record<string, unknown>)[key] === "boolean"), "Read checkpoint settings are invalid");
   let expectedTime = 0;
   for (const event of raw.events) {

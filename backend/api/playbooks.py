@@ -54,6 +54,7 @@ ALLOWED_ARROW_PATHS = {"straight", "curve"}
 ALLOWED_DEFENSE_SCHEMES = {"auto", "man-to-man", "pack-line", "zone-2-3", "zone-3-2", "zone-1-3-1", "zone-2-1-2", "zone-1-2-2", "matchup-1-1-3", "box-and-one", "triangle-and-two"}
 ALLOWED_DEFENSE_STRATEGIES = {"off", "contain", "help", "switch", "trap-rotate", "fight-over", "go-under", "drop", "hedge", "deny-lanes", "protect-paint"}
 ALLOWED_OFFBALL_STYLES = {"off", "spacing", "cuts", "read-react"}
+ALLOWED_AI_LEVELS = {"standard", "pro", "elite"}
 ALLOWED_PLAYER_BADGES = {
     "playmaker", "off-dribble-creator", "deep-range", "catch-and-shoot", "slasher",
     "rim-finisher", "cutter", "screen-setter", "roll-threat", "post-scorer",
@@ -63,6 +64,12 @@ TIMING_EVENTS = {"start", "complete", "catch", "screen-set", "screen-use", "rout
 TIMING_PHASES = {"main", "approach", "use", "release"}
 ROLE_CUE_PHASES = {"hold", "perform", "receive", "screen", "screen-use", "roll", "pop", "cut", "pass", "handoff", "move", "wait"}
 SPACING_EVENTS = {"start", "complete", "catch", "screen-set", "screen-use", "route-point"}
+
+
+def _valid_ai_levels(settings: dict) -> bool:
+    """AI levels are optional; recordings made before they existed omit them."""
+    levels = (settings.get("offenseAI", "standard"), settings.get("defenseAI", "standard"))
+    return all(isinstance(level, str) and level in ALLOWED_AI_LEVELS for level in levels)
 
 
 def _validate_timing_path(arrows: list[dict]) -> None:
@@ -436,7 +443,8 @@ def _flipbooks(value: object, playbook_id: str, players: list[dict], branches: l
                 or not math.isfinite(settings["offBallIntensity"]) or not isinstance(settings.get("automaticActions"), dict) \
                 or set(settings["automaticActions"]) != {"screen", "handoff", "pickRoll", "offBallScreen"} \
                 or any(not isinstance(enabled, bool) for enabled in settings["automaticActions"].values()) \
-                or settings.get("offenseMode", "adaptive") not in {"adaptive", "scripted"}:
+                or settings.get("offenseMode", "adaptive") not in {"adaptive", "scripted"} \
+                or not _valid_ai_levels(settings):
             raise HTTPException(400, "Walkthrough simulation settings are invalid")
         _flipbook_point(session.get("hoop"), "Walkthrough hoop")
         expected_time = 0.0
@@ -845,7 +853,8 @@ def _read_coach(value: object, playbook_id: str) -> dict:
         return isinstance(intensity, (int, float)) and not isinstance(intensity, bool) and math.isfinite(intensity) \
             and isinstance(automatic, dict) and set(automatic) == {"screen", "handoff", "pickRoll", "offBallScreen"} \
             and all(isinstance(enabled, bool) for enabled in automatic.values()) \
-            and settings.get("offenseMode", "adaptive") in {"adaptive", "scripted"}
+            and settings.get("offenseMode", "adaptive") in {"adaptive", "scripted"} \
+            and _valid_ai_levels(settings)
 
     for checkpoint in checkpoints:
         if not isinstance(checkpoint, dict) or set(checkpoint) != {"id", "question", "session", "snapshot", "choices", "correctChoiceId", "explanation"}:

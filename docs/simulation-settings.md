@@ -22,6 +22,14 @@ Required values:
 Omitted/undefined `defenseScheme` keeps the `auto` default; otherwise it must be
 `auto` or a scheme from the engine's `DEFENSE_SCHEME_ORDER`. Omitted/undefined
 `offenseMode` keeps `adaptive`; otherwise it must be `adaptive` or `scripted`.
+Omitted/undefined `offenseAI` and `defenseAI` mean `standard`; otherwise each must
+be `standard`, `pro`, or `elite`. Standard is the engine's earlier behavior exactly,
+so recordings without these fields still replay under the same engine version.
+Normalized settings leave `standard` out. Scripted offense ignores `offenseAI`, and
+`defenseStrategy: "off"` ignores `defenseAI`. Playbook starts from
+`PLAYBOOK_DEFAULT_SETTINGS` (both `elite`); Counter Lab, tests, and other callers use
+`DEFAULT_SIMULATION_SETTINGS`, which omits them. Saved Read Coach and walkthrough
+settings accept the same three values in the browser and the Python API.
 Explicit null values are malformed, rather than omitted options. Existing
 unrelated extra properties do not affect validation or movement.
 

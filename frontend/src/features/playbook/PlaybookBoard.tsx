@@ -34,6 +34,8 @@ import {
   CornerDownRight,
   Download,
   Eraser,
+  Eye,
+  FlipHorizontal2,
   FolderOpen,
   Hand,
   Images,
@@ -43,6 +45,7 @@ import {
   Plus,
   Play,
   Redo2,
+  RotateCcw,
   Save,
   Search,
   Send,
@@ -70,9 +73,13 @@ import { OFFENSIVE_BADGE_ORDER, OFFENSIVE_BADGES } from "./badges";
 import { DEFENSIVE_BADGE_ORDER, DEFENSIVE_BADGES } from "./defensiveBadges";
 import { CourtMarkings } from "./CourtMarkings";
 import { EMPTY_COURT, READY_SETUP, STARTER_PLAY_DETAILS, STARTER_PLAYS } from "./data";
-import type { ArrowKind, AutomaticActionSettings, BaitPayoffArea, BaitPayoffConnection, CourtPoint, DefenseScheme, DefensiveBadge, OffensiveBadge, PlayerSkillRatings, PlaybookArrow, PlaybookBranch, PlaybookDocument, PlaybookDraft, PlaybookMarker, PlaybookTool, PlayFlipbookStory, ReadCoachCheckpoint, RoleCuePhase, SimulationSettings, SpacingGate, SpacingGateEvent, SpacingGateResult } from "./types";
-import { clonePlaybook, DEFAULT_SIMULATION_SETTINGS, pointDistance } from "./types";
-import { COURT_VIEWBOX, clientPointToCourt, courtPointToSvg, courtSvgToPoint, NBA_COURT_GEOMETRY } from "./courtGeometry";
+import type { ArrowKind, AutomaticActionSettings, BaitPayoffArea, BaitPayoffConnection, CourtPoint, DefenseScheme, DefensiveBadge, OffensiveBadge, PlayerSkillRatings, PlaybookArrow, PlaybookBranch, PlaybookDocument, PlaybookDraft, PlaybookMarker, PlaybookTool, PlayFlipbookStory, ReadCoachCheckpoint, RoleCuePhase, SimulationSettings, SpacingGate, SpacingGateEvent, SpacingGateResult, AILevel } from "./types";
+import { clonePlaybook, PLAYBOOK_DEFAULT_SETTINGS, pointDistance } from "./types";
+import { AIVisionLayer } from "./AIVisionLayer.tsx";
+import { mirrorPlaybook } from "./mirrorPlay.ts";
+import { possessionReport } from "./possessionReport.ts";
+import { COURT_VIEWBOX, clientPointToCourt, courtPointToSvg, courtSvgToPoint } from "./courtGeometry";
+import { HOOP_POINT } from "./courtFeet";
 import {
   bindAuthoredActions,
   authoredStateBeforeSequence,
@@ -114,7 +121,17 @@ const TOOL_LABELS: Record<PlaybookTool, string> = {
   delete: "Delete selected object",
 };
 
-const HOOP_POINT = courtSvgToPoint(NBA_COURT_GEOMETRY.basket.center);
+const PLAYBACK_RATES = [0.5, 1, 2] as const;
+const OFFENSE_AI_OPTIONS: Array<{ value: AILevel; label: string; description: string }> = [
+  { value: "elite", label: "Elite", description: "Looks one action ahead, moves the ball away from help, and drives around defenders" },
+  { value: "pro", label: "Pro", description: "Compares every drive, pass, and shot by its projected look" },
+  { value: "standard", label: "Standard", description: "The original reads: simpler choices and stops farther from the rim" },
+];
+const DEFENSE_AI_OPTIONS: Array<{ value: AILevel; label: string; description: string }> = [
+  { value: "elite", label: "Elite", description: "Beats drivers to the spot, holds its ground, and contests from farther out" },
+  { value: "pro", label: "Pro", description: "Cuts off drives, helps in time to recover, and contests more shots" },
+  { value: "standard", label: "Standard", description: "The original reactions: slower help and softer contests" },
+];
 const DEFENSE_SCHEME_OPTIONS: Array<{ value: DefenseScheme; label: string; description: string }> = [
   { value: "auto", label: "Auto", description: DEFENSE_SCHEME_DESCRIPTIONS.auto },
   ...Object.entries(DEFENSE_SCHEME_LABELS).map(([value, label]) => ({
@@ -484,9 +501,12 @@ export function PlaybookBoard({ onTestInCounterLab, onDraftChange, requestedPlay
   const [simulationPlaying, setSimulationPlaying] = useState(false);
   const [simulationElapsed, setSimulationElapsed] = useState(0);
   const [simulationFrameState, setSimulationFrameState] = useState<SimulationFrame | null>(null);
-  const [simulationSettings, setSimulationSettings] = useState<SimulationSettings>(() => ({ ...DEFAULT_SIMULATION_SETTINGS }));
+  const [simulationSettings, setSimulationSettings] = useState<SimulationSettings>(() => ({ ...PLAYBOOK_DEFAULT_SETTINGS }));
   const simulationSettingsRef = useRef(simulationSettings);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [aiVision, setAIVision] = useState(false);
+  const [playbackRate, setPlaybackRate] = useState(1);
+  const playbackRateRef = useRef(playbackRate);
   const [arrowFields, setArrowFields] = useState({ id: "", sequence: "", timing: "" });
   const simulationFrameRef = useRef<number | null>(null);
   const simulationClientRef = useRef<PlaybookSimulationClient | null>(null);
@@ -571,6 +591,8 @@ export function PlaybookBoard({ onTestInCounterLab, onDraftChange, requestedPlay
   const simulationActive = simulationFrameState !== null;
   const simulationInterrupted = simulationActive && simulationClientRef.current === null;
   const simulationSession = simulationView?.session ?? null;
+  const report = useMemo(() => simulationActive ? possessionReport(simulationFrame) : null, [simulationActive, simulationFrame]);
+  const replayPositionMs = simulationSession?.positionMs ?? 0, recordedUntilMs = simulationSession?.recordedUntilMs ?? 0;
   const simulationComplete = simulationElapsed >= simulationDuration && simulationElapsed > 0;
   const simulationPaused = simulationClientRef.current !== null && !simulationPlaying && !simulationComplete;
   const offBallQualityDisplay = draft.players.length === 0
@@ -757,7 +779,9 @@ export function PlaybookBoard({ onTestInCounterLab, onDraftChange, requestedPlay
         pauseSimulation();
         return;
       }
-      const delta = Math.max(0, Math.min(50, now - previousTime));
+      // A slow display still counts at most 50 ms of real time; the client splits
+      // faster viewing speeds into steps the worker accepts.
+      const delta = Math.max(0, Math.min(50, now - previousTime)) * playbackRateRef.current;
       previousTime = now;
       // Clock and transport only. All execution and interpolation happen in
       // the worker, with one outstanding request and bounded clock debt.
@@ -844,6 +868,25 @@ export function PlaybookBoard({ onTestInCounterLab, onDraftChange, requestedPlay
   function pauseSimulation() {
     simulationClientRef.current?.playback(false);
     setSimulationPlaying(false);
+  }
+
+  function restartSimulation() {
+    resetSimulation();
+    startSimulation();
+  }
+
+  function changePlaybackRate(rate: number) {
+    playbackRateRef.current = rate;
+    setPlaybackRate(rate);
+  }
+
+  function flipPlay() {
+    interruptPointerInteraction();
+    const before = clonePlaybook(draft);
+    // Every route, area, and marker moves together, so waits, gates, and bait
+    // checks still line up. The guards against editing one connected action on
+    // its own don't apply.
+    if (handoffCanonicalDraft(mirrorPlaybook(draft), false)) recordHistory(before, activeBranchId);
   }
 
   function changeSimulationSetting<Key extends keyof SimulationSettings>(key: Key, value: SimulationSettings[Key]) {
@@ -2128,6 +2171,13 @@ export function PlaybookBoard({ onTestInCounterLab, onDraftChange, requestedPlay
       redo();
       return;
     }
+    if (event.key === " " && !modifier && !target.closest("button, a, summary, [role='button'], [role='listbox'], [role='tab'], [role='dialog']")) {
+      event.preventDefault();
+      if (event.repeat) return;
+      if (simulationPlaying) pauseSimulation();
+      else if (activeDraft.players.length) startSimulation();
+      return;
+    }
     if (event.key === "Escape") {
       setSelected(null);
       setDrawStart(null);
@@ -2202,7 +2252,7 @@ export function PlaybookBoard({ onTestInCounterLab, onDraftChange, requestedPlay
       clone.setAttribute("height", "1152");
       clone.style.setProperty("--orange", "#ee733f");
       clone.style.setProperty("--muted", "#b3b9b5");
-      clone.querySelectorAll(".selection-handle, .drawing-preview, .adaptive-read-route, .marker-hit-target, .spacing-gate-result-label, .spacing-gate-center-handle, .spacing-gate-resize-handle").forEach((node) => node.remove());
+      clone.querySelectorAll(".selection-handle, .drawing-preview, .adaptive-read-route, .ai-vision-layer, .marker-hit-target, .spacing-gate-result-label, .spacing-gate-center-handle, .spacing-gate-resize-handle").forEach((node) => node.remove());
       const style = document.createElementNS("http://www.w3.org/2000/svg", "style");
       style.textContent = `.shared-court-route{fill:none;stroke:#ee733f;stroke-width:2;stroke-dasharray:6 4}.shared-court-route.route-adjustment{stroke:#b3b9b5;stroke-width:1.5;stroke-dasharray:2 4}.shared-court-route.route-shot{stroke-dasharray:3 5}.court-floor{fill:#151819}.court-line{fill:none;stroke:#d7d2c7;stroke-width:3}.court-dash{fill:none;stroke:#8f9692;stroke-width:2;stroke-dasharray:9 10}.movement-arrow,.screen-arrow,.off-ball-screen-arrow,.pick-roll-arrow,.pick-pop-arrow,.pin-down-arrow,.backdoor-cut-arrow,.screen-cutter-arrow,.pass-arrow{fill:none;stroke-width:3}.movement-arrow{stroke:#f3f1ec}.pass-arrow{stroke:#ee733f;stroke-dasharray:9 8}.screen-arrow{stroke:#73bff0;stroke-dasharray:3 7}.off-ball-screen-arrow,.pin-down-arrow{stroke:#b4a1e8;stroke-dasharray:5 5}.screen-cutter-arrow{stroke:#f3f1ec;stroke-dasharray:6 5;opacity:.82}.pick-roll-arrow{stroke:#ee733f;stroke-width:4}.pick-pop-arrow{stroke:#f3bd67;stroke-width:4}.backdoor-cut-arrow{stroke:#7fd2a1;stroke-dasharray:7 5;stroke-width:3.5}.arrow-sequence-badge{pointer-events:none}.arrow-sequence-badge circle{fill:#202426;stroke:#ee733f;stroke-width:2;vector-effect:non-scaling-stroke}.arrow-sequence-badge text{fill:#f3f1ec;font:700 13px ui-monospace,SFMono-Regular,Menlo,monospace;text-anchor:middle;dominant-baseline:central}.offense-marker{fill:#ee733f;stroke:#fff2ea;stroke-width:2}.defense-marker{fill:none;stroke:#73bff0;stroke-width:3}.ball-marker{fill:#d96b38;stroke:#fff2ea;stroke-width:2}.simulation-defender-number{fill:#73bff0;stroke:none;font:700 18px sans-serif;text-anchor:middle;dominant-baseline:central}.marker-number{fill:#fff8f0;font:700 18px sans-serif;text-anchor:middle;dominant-baseline:central}.marker-caption{fill:#b3b9b5;stroke:none;font:600 12px ui-monospace,SFMono-Regular,Menlo,monospace;text-anchor:middle}.basket-mark{fill:none;stroke:#ee733f;stroke-width:4}#movement-arrow path{fill:#f3f1ec}#pass-arrow path{fill:#ee733f}`;
       style.textContent += `.spacing-gate-area{fill:#ee733f24;stroke:#ee733f;stroke-width:2.2;stroke-dasharray:8 5;vector-effect:non-scaling-stroke}.spacing-gate-met .spacing-gate-area{stroke:#74d39b}.spacing-gate-missed .spacing-gate-area{fill:#ff776c2e;stroke:#ff776c}.spacing-gate-not-evaluated .spacing-gate-area{stroke:#a8b0ad;stroke-dasharray:3 5}.spacing-gate-label rect{fill:#151819;stroke:#7b8581;stroke-width:1}.spacing-gate-label text{fill:#f3f1ec;font:700 10px ui-monospace,monospace;text-anchor:middle;dominant-baseline:central}.spacing-gate-instruction{fill:#f3f1ec;stroke:#151819;stroke-width:3px;paint-order:stroke;font:700 10px sans-serif;text-anchor:middle;dominant-baseline:central}`;
@@ -2274,7 +2324,7 @@ export function PlaybookBoard({ onTestInCounterLab, onDraftChange, requestedPlay
   }
 
   return (
-    <div ref={rootRef} className="playbook-page" tabIndex={-1} onKeyDown={onKeyDown} onBlur={(event) => {
+    <div ref={rootRef} className="playbook-page playbook-workbench" tabIndex={-1} onKeyDown={onKeyDown} onBlur={(event) => {
       if (!event.currentTarget.contains(event.relatedTarget as Node | null)) interruptPointerInteraction();
     }} onPointerDownCapture={(event) => {
       const target = event.target as HTMLElement;
@@ -2320,8 +2370,8 @@ export function PlaybookBoard({ onTestInCounterLab, onDraftChange, requestedPlay
               {!activeBranchId ? <button type="button" className="branch-create-action" disabled={(draft.branches?.length ?? 0) >= MAX_PLAYBOOK_BRANCHES} title={(draft.branches?.length ?? 0) >= MAX_PLAYBOOK_BRANCHES ? "A play can have at most eight endings" : `Create a branch before Move ${arrowSequence(arrow, index)}`} onClick={() => createBranch(arrow.id)}>Create a branch here</button> : null}
             </div>;
           })}</div>{activePath.branch && !activePath.branch.continuation.length ? <p>No ending actions yet</p> : !activeDraft.arrows.length ? <p>No actions drawn yet</p> : <p>Select an action to edit it, even when its arrow is hidden</p>}</details>
-          <button type="button" className={`preset-button spacing-gate-visibility ${showSpacingGates ? "is-active" : ""}`} aria-pressed={showSpacingGates} onClick={() => setShowSpacingGates((current) => !current)}>
-            <Target size={17} /><span>Show spacing gates</span><i className={`toggle-dot ${showSpacingGates ? "is-on" : ""}`} />
+          <button type="button" className={`preset-button spacing-gate-visibility ${showSpacingGates ? "is-active" : ""}`} aria-pressed={showSpacingGates} title="Show spacing gates on the court" onClick={() => setShowSpacingGates((current) => !current)}>
+            <Target size={17} /><span>Show gates</span><i className={`toggle-dot ${showSpacingGates ? "is-on" : ""}`} />
           </button>
           <section className="spacing-gate-library" aria-label="Spacing gates">
             <button type="button" className="spacing-gate-library-toggle" aria-expanded={spacingGateListOpen} onClick={() => setSpacingGateListOpen((open) => !open)}><span>Spacing gates</span><span>{activeDraft.spacingGates?.gates.length ?? 0}</span><span aria-hidden="true">{spacingGateListOpen ? "−" : "+"}</span></button>
@@ -2422,7 +2472,7 @@ export function PlaybookBoard({ onTestInCounterLab, onDraftChange, requestedPlay
           </button>
           {defenseSchemesOpen ? <div id="defense-schemes-panel" className="defense-schemes-panel" role="group" aria-label="Defensive scheme for the next possession">
             <label><span>Scheme</span><ArcSelect ariaLabel="Defensive scheme" className="arc-select--compact arc-select--full defense-scheme-select" value={simulationSettings.defenseScheme} options={DEFENSE_SCHEME_OPTIONS} onValueChange={(value) => changeSimulationSetting("defenseScheme", value as DefenseScheme)} /></label>
-            <small>{simulationSettings.defenseScheme === "auto" ? "Auto draws an eligible scheme at random when a run starts" : `${DEFENSE_SCHEME_LABELS[simulationSettings.defenseScheme]} is set for the next run`}</small>
+            <small>{simulationSettings.defenseScheme === "auto" ? (simulationSettings.defenseAI ?? "standard") === "standard" ? "Auto draws an eligible scheme at random when a run starts" : "Auto scouts your lineup and picks a scheme that fits when a run starts" : `${DEFENSE_SCHEME_LABELS[simulationSettings.defenseScheme]} is set for the next run`}</small>
             {simulationActive ? <small className="defense-scheme-active">Current: {currentDefenseSchemeLabel}</small> : null}
             {simulationActive && simulationFrame.execution?.some((action) => action.notice) ? <span className="simulation-movement-notice" role="status">{simulationFrame.execution.filter((action) => action.notice).at(-1)?.notice}</span> : null}
             {simulationActive && simulationFrame.defenseSchemeNotice ? <small className="defense-scheme-notice" role="status">{simulationFrame.defenseSchemeNotice}</small> : null}
@@ -2540,33 +2590,47 @@ export function PlaybookBoard({ onTestInCounterLab, onDraftChange, requestedPlay
             <ToolButton active={tool === "spacing-gate"} icon={<Target size={15} />} label="Spacing gate" title={TOOL_LABELS["spacing-gate"]} onClick={() => chooseTool("spacing-gate")} />
             <span className="toolbar-spacer" />
             <ToolButton icon={<BrainCircuit size={15} />} label="AI defense" title="Apply ARCade Hoops defensive AI" onClick={applyAIDefense} />
-            <ToolButton icon={simulationPlaying ? <Pause size={15} /> : <Play size={15} />} label={simulationPlaying ? "Pause" : simulationPaused ? "Resume" : "Play"} title={!draft.players.length ? "Add at least one offensive player before simulating" : simulationPlaying ? "Pause play simulation" : simulationPaused ? "Resume play simulation" : "Play simulation with defensive AI"} disabled={!draft.players.length && !simulationActive} onClick={() => {
-              if (simulationPlaying) pauseSimulation();
-              else startSimulation();
-            }} />
             <ToolButton active={tool === "delete"} icon={<Eraser size={15} />} label="Delete" title={TOOL_LABELS.delete} onClick={() => chooseTool("delete")} />
+            <ToolButton disabled={!activeDraft.players.length && !activeDraft.arrows.length} icon={<FlipHorizontal2 size={15} />} label="Flip side" title="Flip the whole play to the other side of the floor" onClick={flipPlay} />
             <ToolButton disabled={!history.length} icon={<Undo2 size={15} />} label="Undo" title="Undo last edit" onClick={undo} />
             <ToolButton disabled={!future.length} icon={<Redo2 size={15} />} label="Redo" title="Redo last edit" onClick={redo} />
           </div>
+          <div className="playbook-side">
           <div className="playbook-simulation-bar" role="region" aria-label="Play simulation controls">
-            <ArrowVisibilityControl />
-            <span className="simulation-ai-label"><ShieldCheck size={14} /> ARCade Hoops defensive AI</span>
+            <div className="simulation-ai-levels" role="group" aria-label="AI skill levels">
+              <div className="simulation-setting"><span>Offense AI</span><ArcSelect ariaLabel="Offense AI level" className="arc-select--compact" value={simulationSettings.offenseAI ?? "standard"} options={OFFENSE_AI_OPTIONS} onValueChange={(value) => changeSimulationSetting("offenseAI", value as AILevel)} /></div>
+              <div className="simulation-setting"><span>Defense AI</span><ArcSelect ariaLabel="Defense AI level" className="arc-select--compact" value={simulationSettings.defenseAI ?? "standard"} options={DEFENSE_AI_OPTIONS} onValueChange={(value) => changeSimulationSetting("defenseAI", value as AILevel)} /></div>
+            </div>
+            <div className="simulation-view-options">
+              <ArrowVisibilityControl />
+              <button type="button" className={`simulation-settings-toggle ${aiVision ? "is-open" : ""}`} aria-pressed={aiVision} title="Label each defender's job and show the offense's next read during playback" onClick={() => setAIVision((current) => !current)}><Eye size={14} />AI vision</button>
+            </div>
+            <div className="simulation-status">
             {simulationActive && simulationFrame.activeDefenseScheme ? <span className="simulation-scheme-label" role="status"><ShieldCheck size={13} />{currentDefenseSchemeLabel}</span> : null}
             <span className="simulation-copy">{simulationInterrupted ? "Playback interrupted · press Play to restart" : simulationPaused ? "Paused · edit the board, then resume" : simulationActive ? (simulationFrame.shotPhase === "setup" ? "Shot setup" : simulationFrame.shotPhase === "air" ? `Shot in air · ${Math.round(simulationFrame.shotProgress * 100)}%` : simulationFrame.shotPhase === "result" ? `${simulationFrame.shotResult === "made" ? "Made shot" : "Missed shot"} · ${simulationFrame.shotQuality}% quality` : simulationFrame.activeActionLabel ? `${simulationFrame.activeActionLabel} in progress` : simulationFrame.adaptiveReadLabel ? `Read: ${simulationFrame.adaptiveReadLabel}` : simulationFrame.activeSequence ? `Move ${simulationFrame.activeSequence} in progress` : "Defensive setup") : "Play to preview the sequence"}</span>
             {simulationActive && simulationFrame.adaptiveReadReason ? <span className="simulation-read-copy" role="status">{simulationFrame.adaptiveReadReason}</span> : null}
             {simulationActive && simulationFrame.defenseSchemeNotice ? <span className="simulation-scheme-notice" role="status">{simulationFrame.defenseSchemeNotice}</span> : null}
+            </div>
+            {report ? <section className={`possession-report is-${report.result}`} aria-label="Possession report">
+              <header><strong>{report.result === "made" ? "Made" : "Missed"} · {report.quality}%</strong><span>{report.takeaway}</span></header>
+              <dl>
+                <div><dt>Shot</dt><dd>Player {report.shooterId} · {report.shotType} · {report.distanceFeet.toFixed(0)} ft</dd></div>
+                <div><dt>Closest</dt><dd>{report.closestDefenderFeet === null ? "No defender" : `Defender ${report.closestDefenderFeet.toFixed(1)} ft away`}</dd></div>
+                <div><dt>Time</dt><dd>{report.seconds.toFixed(1)}s into the possession</dd></div>
+                {report.helped ? <div><dt>Helped most</dt><dd>{report.helped}</dd></div> : null}
+                {report.hurt ? <div><dt>Hurt most</dt><dd>{report.hurt}</dd></div> : null}
+              </dl>
+            </section> : null}
+            <div className="simulation-qualities">
             <span className="simulation-quality" role="status">Off-ball quality <strong>{offBallQualityDisplay}</strong></span>
             <span className="simulation-quality" role="status">Defensive quality <strong>{simulationActive ? `${simulationFrame.defensiveQuality}%` : "—"}</strong></span>
+            </div>
+            <div className="simulation-actions">
             <button type="button" className="button button-outline read-coach-capture-button" disabled={!simulationClientRef.current} title={!simulationClientRef.current ? "Start a simulation, then pause while the ball is held" : "Capture the acknowledged fixed-step court state"} onClick={() => captureReadCheckpoint()}><CircleHelp size={14} />Create a read checkpoint</button>
             <button type="button" className="button button-outline read-coach-capture-button" onClick={openReplayExport}><Download size={14} />Export replay</button>
-            <button type="button" className="button button-outline read-coach-capture-button" disabled={!simulationActive} title={!simulationActive ? "Start playback to export its current court frame" : "Export the currently displayed court"} onClick={() => { if (!simulationActive) return; pauseSimulation(); openReplayExport(); }}><Images size={14} />Export current frame</button>
+            <button type="button" className="button button-outline read-coach-capture-button" disabled={!simulationActive} title={!simulationActive ? "Start playback to export its current court frame" : "Export the currently displayed court"} onClick={() => { if (!simulationActive) return; pauseSimulation(); openReplayExport(); }}><Images size={14} />Export frame</button>
             <button type="button" className={`simulation-settings-toggle ${settingsOpen ? "is-open" : ""}`} aria-expanded={settingsOpen} aria-controls="simulation-settings" onClick={() => setSettingsOpen((current) => !current)}><Settings2 size={14} />Settings</button>
-            {simulationSession ? <label className="simulation-replay-control"><span>Replay</span><input aria-label="Playbook replay time" type="range" min={0} max={simulationSession.recordedUntilMs || 1} step="any" disabled={simulationSession.recordedUntilMs === 0 || simulationInterrupted} value={simulationSession.positionMs} aria-valuetext={`${(simulationSession.positionMs / 1000).toFixed(2)} seconds of ${(simulationSession.recordedUntilMs / 1000).toFixed(2)} recorded`} onChange={(event) => seekSimulation(Number(event.currentTarget.value))} onKeyDown={(event) => {
-              const offsets: Record<string, number> = { ArrowLeft: -1000 / 30, ArrowDown: -1000 / 30, ArrowRight: 1000 / 30, ArrowUp: 1000 / 30, PageDown: -1000, PageUp: 1000 };
-              if (!(event.key in offsets) && event.key !== "Home" && event.key !== "End") return;
-              event.preventDefault(); event.stopPropagation();
-              seekSimulation(event.key === "Home" ? 0 : event.key === "End" ? simulationSession.recordedUntilMs : Math.max(0, Math.min(simulationSession.recordedUntilMs, simulationSession.positionMs + offsets[event.key])));
-            }} /><output>{(simulationSession.positionMs / 1000).toFixed(2)} / {(simulationSession.recordedUntilMs / 1000).toFixed(2)}s</output></label> : null}
+            </div>
             {selectedArrow ? <>
               {timingActive ? <div className="sequence-editor sequence-timing-link"><span>Move number</span><output>{selectedArrowSequence ?? "?"}</output><button type="button" onClick={() => { setTimingOpen(true); requestAnimationFrame(() => document.getElementById("timing-mixer")?.scrollIntoView({ block: "nearest", behavior: "smooth" })); }}>Open Timing block</button></div>
                 : <label className="sequence-editor"><span>Move order</span><input aria-label="Move order" type="number" min={1} max={30} value={arrowFields.id === selectedArrow.id ? arrowFields.sequence : String(selectedArrowSequence ?? 1)} onChange={(event) => { const value = event.currentTarget.value; setArrowFields((current) => ({ ...current, id: selectedArrow.id, sequence: value })); }} onBlur={() => { const value = Number(arrowFields.sequence); if (arrowFields.id === selectedArrow.id && Number.isFinite(value) && arrowFields.sequence.trim()) changeArrowSequence(selectedArrow.id, value); }} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} /><small>Same number runs together</small></label>}
@@ -2598,12 +2662,13 @@ export function PlaybookBoard({ onTestInCounterLab, onDraftChange, requestedPlay
             <label className="simulation-setting simulation-setting-range"><span>Off-ball intensity <output>{simulationSettings.offBallIntensity}%</output></span><input aria-label="Off-ball intensity" type="range" min={0} max={100} step={1} value={simulationSettings.offBallIntensity} onChange={(event) => changeSimulationSetting("offBallIntensity", Number(event.currentTarget.value))} /></label>
             <span className="simulation-settings-note">The scheme sets the defensive shape · Coverage and emphasis change screen, help, pressure, and recovery behavior</span>
           </div> : null}
+          </div>
           <div className="court-frame">
               <svg ref={svgRef} className={`court-svg ${routePointPick ? "is-route-point-pick" : ""} ${spacingGateRoutePick ? "is-spacing-gate-route-pick" : ""} ${baitAreaPickingId ? "is-bait-area-pick" : ""} ${roleSwitchPickTarget ? "is-role-switch-picking" : ""}`} viewBox={`0 0 ${COURT_VIEWBOX.width} ${COURT_VIEWBOX.height}`} preserveAspectRatio="xMidYMid meet" role="img" aria-label="Editable NBA half-court play diagram" onDragOver={onPocketDragOver} onDrop={onPocketDrop} onPointerDownCapture={(event) => { if (placeBaitPayoffAreaPoint(event)) return; if (spacingGateRoutePick) onSpacingGateRoutePointPointerDown(event); else onTimingRoutePointPointerDown(event); }} onPointerDown={onBackgroundPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerInterrupted} onLostPointerCapture={onPointerInterrupted}>
               <defs>
                 <pattern id="court-boards" width="80" height="80" patternUnits="userSpaceOnUse"><rect width="80" height="80" fill="var(--surface)" /><path d="M0 0h80M0 40h80" stroke="rgba(255,255,255,.022)" strokeWidth="1" /><path d="M40 0v80" stroke="rgba(255,255,255,.014)" strokeWidth="1" /></pattern>
-                <marker id="movement-arrow" markerWidth="12" markerHeight="12" refX="9" refY="5" orient="auto"><path d="M0 0 10 5 0 10z" fill="var(--text)" /></marker>
-                <marker id="pass-arrow" markerWidth="12" markerHeight="12" refX="9" refY="5" orient="auto"><path d="M0 0 10 5 0 10z" fill="var(--orange)" /></marker>
+                <marker id="movement-arrow" viewBox="0 0 10 10" markerUnits="userSpaceOnUse" markerWidth="26" markerHeight="26" refX="9" refY="5" orient="auto"><path d="M0 0 10 5 0 10z" fill="var(--text)" /></marker>
+                <marker id="pass-arrow" viewBox="0 0 10 10" markerUnits="userSpaceOnUse" markerWidth="26" markerHeight="26" refX="9" refY="5" orient="auto"><path d="M0 0 10 5 0 10z" fill="var(--orange)" /></marker>
               </defs>
               <rect x="0" y="0" width={COURT_VIEWBOX.width} height={COURT_VIEWBOX.height} rx="8" className="court-floor" fill="url(#court-boards)" />
               <CourtMarkings />
@@ -2668,8 +2733,23 @@ export function PlaybookBoard({ onTestInCounterLab, onDraftChange, requestedPlay
                   <circle cx={point.x} cy={point.y} r="24" className="marker-hit-target" /><circle cx={point.x} cy={point.y} r={radius} className="ball-marker" /><path d={`M${point.x - radius + 3} ${point.y}h${radius * 2 - 6}M${point.x} ${point.y - radius + 3}v${radius * 2 - 6}`} className="ball-seam" />
                 </g>;
               })()}
+              {aiVision && simulationActive ? <AIVisionLayer frame={simulationFrame} /> : null}
             </svg>
             <div className="court-hint">{baitAreaPickingId ? "Click the court to place the reaction area center · Escape cancels" : spacingGateRoutePick ? "Click the highlighted route to place the spacing checkpoint · Escape cancels" : routePointPick ? `Click Player ${routePointPick.playerId}'s highlighted route to place the wait point` : tool === "spacing-gate" ? "Click near a player to place a spacing gate · Escape cancels" : tool === "select" ? "Select a marker to move it" : tool === "delete" ? "Select an object to delete" : tool === "player" ? "Click the court to place a player" : tool === "ball" ? "Click the court to place the ball" : tool === "pick-pop" ? pickPopSelection.screenerId == null ? "Select the screener" : pickPopSelection.handlerId == null ? "Select the ball handler" : pickPopSelection.screenPoint == null ? "Click the screen location" : "Click the pop destination" : tool === "pin-down" ? offBallScreenSelection.screenerId == null ? "Select the screener" : offBallScreenSelection.cutterId == null ? "Select the cutter" : offBallScreenSelection.screenPoint == null ? "Click the screen location" : "Click the cutter destination" : tool === "off-ball-screen" ? offBallScreenSelection.screenerId == null ? "Select the screener" : offBallScreenSelection.cutterId == null ? "Select the cutter" : "Click a spot to set the screen" : tool === "backdoor-cut" ? backdoorCutterId == null ? "Select the cutter" : "Click the basket route destination" : "Drag across the court to draw"}</div>
+          </div>
+          <div className="playbook-transport" role="group" aria-label="Playback">
+            <button type="button" className="button button-primary transport-play" disabled={!draft.players.length && !simulationActive} title={!draft.players.length ? "Add at least one offensive player before simulating" : simulationPlaying ? "Pause play simulation (Space)" : simulationPaused ? "Resume play simulation (Space)" : "Play simulation with defensive AI (Space)"} onClick={() => {
+              if (simulationPlaying) pauseSimulation();
+              else startSimulation();
+            }}>{simulationPlaying ? <Pause size={15} /> : <Play size={15} />}{simulationPlaying ? "Pause" : simulationPaused ? "Resume" : "Play"}</button>
+            <button type="button" className="icon-button" aria-label="Start a new possession" title="Start a new possession" disabled={!simulationActive || !draft.players.length} onClick={restartSimulation}><RotateCcw size={15} /></button>
+            <div className="transport-speed" role="group" aria-label="Playback speed">{PLAYBACK_RATES.map((rate) => <button type="button" key={rate} aria-pressed={playbackRate === rate} className={playbackRate === rate ? "is-active" : ""} onClick={() => changePlaybackRate(rate)}>{rate}×</button>)}</div>
+            <label className="simulation-replay-control"><span>Replay</span><input aria-label="Playbook replay time" type="range" min={0} max={recordedUntilMs || 1} step="any" disabled={recordedUntilMs === 0 || simulationInterrupted} value={replayPositionMs} aria-valuetext={`${(replayPositionMs / 1000).toFixed(2)} seconds of ${(recordedUntilMs / 1000).toFixed(2)} recorded`} onChange={(event) => seekSimulation(Number(event.currentTarget.value))} onKeyDown={(event) => {
+              const offsets: Record<string, number> = { ArrowLeft: -1000 / 30, ArrowDown: -1000 / 30, ArrowRight: 1000 / 30, ArrowUp: 1000 / 30, PageDown: -1000, PageUp: 1000 };
+              if (!(event.key in offsets) && event.key !== "Home" && event.key !== "End") return;
+              event.preventDefault(); event.stopPropagation();
+              seekSimulation(event.key === "Home" ? 0 : event.key === "End" ? recordedUntilMs : Math.max(0, Math.min(recordedUntilMs, replayPositionMs + offsets[event.key])));
+            }} /><output>{(replayPositionMs / 1000).toFixed(2)} / {(recordedUntilMs / 1000).toFixed(2)}s</output></label>
           </div>
           <TimingMixerPanel id="timing-mixer" actions={activeDraft.arrows} players={activeDraft.players} bindings={timingBindings} routes={authoredRoutes} sharedActionIds={activePath.sharedIds} diagnostics={simulationFrame.execution} selectedActionId={selectedArrow?.id ?? null} routePickPending={routePointPick !== null} open={timingOpen} onOpenChange={setTimingOpen} onSelect={(id) => { if (simulationPlaying) pauseSimulation(); setTool("select"); setSelected({ type: "arrow", id }); }} onChangeStart={changeTimingStart} onChangeDuration={changeTimingDuration} onToggleSync={toggleTimingSync} onAddWait={addTimingWait} onRemoveWait={removeTimingWait} onStartRoutePick={beginRoutePointWait} onPreviewAction={setTimingPreviewActionId} />
           <div className="playbook-statusbar"><span><Hand size={14} /> {selected ? `${selected.type === "ball" ? "Ball" : selected.type === "arrow" ? `Move ${selectedArrowSequence ?? ""}` : `${selected.type === "defender" ? "Defender" : "Player"} ${selected.id}`} selected` : "Nothing selected"}</span><span>Arrows stay draggable · Arrow keys nudge · Shift for larger steps · Cmd/Ctrl Z to undo</span></div>

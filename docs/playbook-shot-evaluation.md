@@ -69,3 +69,28 @@ and one adaptive possession changed its release time. The existing switch/slip
 repair fixture still passes its simulation-evidence checks.
 Engine-version changes invalidate in-memory trial
 caches and older simulation sessions.
+
+## Offense AI levels
+
+The optional `offenseAI` setting changes how the offense chooses an action, never how
+a release is scored. `offenseAI.ts` imagines each available shot, pass, and drive
+against defenders that keep moving, prices the contact a driver would meet, and
+ranks the resulting looks by expected return around the 68-quality make line. Pro
+compares single actions. Elite also looks one action ahead for its five best ideas,
+rereads more often, and may add up to six actions in seven seconds instead of four
+in five. Omitting the setting, or choosing `standard`, keeps the original reads.
+
+Run `npm run test:playbook-ai` from `frontend/`. It checks that standard matches the
+original behavior, that the smarter levels replay exactly from a recording, and that
+they score better on average across all 24 starters.
+
+Each cell below is 288 simulated possessions: 24 starters, three schemes, and four
+coverages, with every player rated 3 and one fixed seed. It shows average shot
+quality, then the share of shots that cleared the make line. These compare AI levels
+with each other; they do not predict real games.
+
+| Offense | Standard defense | Pro defense | Elite defense |
+| --- | --- | --- | --- |
+| Standard | 43.0 · 3% | 41.4 · 0% | 40.5 · 1% |
+| Pro | 68.9 · 77% | 67.2 · 57% | 65.0 · 25% |
+| Elite | 68.9 · 79% | 67.3 · 64% | 65.5 · 28% |

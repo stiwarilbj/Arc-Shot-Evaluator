@@ -1265,6 +1265,17 @@ def test_read_coach_lessons_require_capability_and_round_trip(tmp_path, monkeypa
     assert rejected.status_code == 400
     assert client.get(f"/api/playbooks/{saved['id']}").json()["readCoach"] == lesson
 
+    smarter = json.loads(json.dumps(lesson))
+    smarter["checkpoints"][0]["session"]["initialSettings"] = {**settings, "offenseAI": "elite", "defenseAI": "pro"}
+    headers = {"If-Match": _match(updated.json()), "X-ARC-Playbook-Extensions": "read-coach-v1"}
+    kept = client.put(f"/api/playbooks/{saved['id']}", json={**updated_payload, "readCoach": smarter}, headers=headers)
+    assert kept.status_code == 200, kept.text
+    assert kept.json()["readCoach"] == smarter
+    unknown = json.loads(json.dumps(smarter))
+    unknown["checkpoints"][0]["session"]["initialSettings"]["defenseAI"] = "genius"
+    headers = {"If-Match": _match(kept.json()), "X-ARC-Playbook-Extensions": "read-coach-v1"}
+    assert client.put(f"/api/playbooks/{saved['id']}", json={**updated_payload, "readCoach": unknown}, headers=headers).status_code == 400
+
 
 def test_role_rehearsal_cues_require_capability_and_round_trip(tmp_path, monkeypatch):
     monkeypatch.setattr(playbooks_module, "PLAYBOOKS_DIR", tmp_path)

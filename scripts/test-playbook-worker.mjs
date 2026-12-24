@@ -121,6 +121,19 @@ const flushMicrotasks = () => new Promise(resolve => queueMicrotask(resolve));
   client.dispose(); worker.emit(stale); assert.strictEqual(views.at(-1), accepted); assert.equal(worker.dead, true); assert.deepEqual(failures, []);
 }
 
+{
+  // Double speed at 30 Hz asks for 67 ms a frame; the client must split it
+  // into steps the worker accepts instead of dropping the part past 50 ms.
+  const { worker, client } = clientHarness(); worker.respond();
+  let elapsed = 0;
+  for (let n = 0; n < 30; n++) {
+    client.advance(2000 / 30);
+    while (worker.pending.length) { const step = worker.pending[0].deltaMs; assert.ok(step <= 50); elapsed += step; worker.respond(); }
+  }
+  assert.ok(Math.abs(elapsed - 2000) < 1e-6, 'double speed keeps its pace on a 30 Hz display');
+  client.dispose();
+}
+
 for (const hz of [30, 60, 120]) {
   const { worker, client, views } = clientHarness(); worker.respond();
   const direct = createSimulationRun(drawing, settings, undefined, { recordSession: true, seed: 1 });

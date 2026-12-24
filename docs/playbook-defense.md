@@ -2,7 +2,7 @@
 
 Playbook and Counter Lab use one team responsibility planner before calculating
 individual movement targets. It runs in the shared browser engine on both build
-targets. There is no new service, setting, or saved-document migration.
+targets. There is no new service or saved-document migration.
 
 ## Ownership and priorities
 
@@ -78,6 +78,30 @@ original man matchups when leaving Switch is retained. The scheme itself remains
 fixed for the possession. Partial rosters prioritize the ball threat and report
 missing rotation support. Hold positions disables voluntary duties and preserves
 bounded collision correction.
+
+## Defense AI levels
+
+The optional `defenseAI` setting adds sharper individual positioning on top of
+these duties. It never changes who owns a duty, a scheme, or a screen coverage.
+Omitting it, or choosing `standard`, keeps the behavior described above. Playbook
+starts at `elite`; Counter Lab omits the setting. `off` (Hold positions) ignores it.
+
+`defenseAI.ts` plans each defender's spot from court state only:
+
+- **On ball**: cut off a drive where the defender can arrive first. A defender
+  already in front slides with the dribble and gives ground slowly (1.5 feet at
+  Pro, 0.6 at Elite) instead of turning to chase.
+- **Off ball**: shade toward the paint only as far as a closeout can still beat a
+  pass, using pass distance, the receiver's shooting, and the chosen coverage.
+- **Rim and help**: meet a driver between the ball and the basket.
+- **Contests**: close to the shooter from up to 8 feet at Pro and 13 at Elite.
+
+A set defender also holds position more firmly when bodies meet, so a driver goes
+around rather than through. Speed, acceleration, and clearance limits are unchanged.
+
+With `defenseScheme: "auto"`, Pro and Elite score the eligible schemes against the
+lineup's average shooting and finishing, and use the possession's seed to choose
+among close calls. Standard still draws at random.
 
 ## Evidence and verification
 
