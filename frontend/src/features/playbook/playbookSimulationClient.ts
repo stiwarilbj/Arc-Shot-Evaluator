@@ -101,7 +101,7 @@ export function createPlaybookSimulationClient(options: {
     openFlipbook(session: ReadCoachSessionRecord) { wantedPlaying = false; debt = 0; control({ type: "open-flipbook", session }); },
     startReadOpening(checkpoint: ReadCoachCheckpoint) { wantedPlaying = true; control({ type: "read-opening", checkpoint }); },
     startReadChoice(checkpoint: ReadCoachCheckpoint, choiceId: string) { wantedPlaying = true; control({ type: "read-choice", checkpoint, choiceId }); },
-    advance(deltaMs: number) { if (!disposed && wantedPlaying && Number.isFinite(deltaMs) && deltaMs > 0) { debt = Math.min(MAX_PENDING_ADVANCE_MS, debt + Math.min(50, deltaMs)); pump(); } },
+    advance(deltaMs: number) { if (!disposed && wantedPlaying && Number.isFinite(deltaMs) && deltaMs > 0) { debt = Math.min(MAX_PENDING_ADVANCE_MS, debt + deltaMs); pump(); } },
     dispose,
   };
 }

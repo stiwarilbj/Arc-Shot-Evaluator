@@ -1,9 +1,11 @@
+import { arrowControl } from "./playbookPaths.ts";
 import { clonePlaybook, type CourtPoint, type PlaybookArrow, type PlaybookDraft } from "./types.ts";
 
 const flip = <T extends CourtPoint>(point: T): T => ({ ...point, x: 100 - point.x });
 const flipArrow = (arrow: PlaybookArrow): PlaybookArrow => ({
   ...arrow, start: flip(arrow.start), end: flip(arrow.end),
-  ...(arrow.control ? { control: flip(arrow.control) } : {}),
+  // A curve without a saved bend always bows to one side, so save the flipped bend.
+  ...(arrow.control || arrow.path === "curve" ? { control: flip(arrowControl(arrow)) } : {}),
   ...(arrow.exit_target ? { exit_target: flip(arrow.exit_target) } : {}),
 });
 

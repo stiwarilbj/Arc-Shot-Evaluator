@@ -882,8 +882,11 @@ export function PlaybookBoard({ onTestInCounterLab, onDraftChange, requestedPlay
 
   function flipPlay() {
     interruptPointerInteraction();
-    resetSimulation();
-    commitCanonical(mirrorPlaybook(draft), draft, activeBranchId);
+    const before = clonePlaybook(draft);
+    // Every route, area, and marker moves together, so waits, gates, and bait
+    // checks still line up. The guards against editing one connected action on
+    // its own don't apply.
+    if (handoffCanonicalDraft(mirrorPlaybook(draft), false)) recordHistory(before, activeBranchId);
   }
 
   function changeSimulationSetting<Key extends keyof SimulationSettings>(key: Key, value: SimulationSettings[Key]) {

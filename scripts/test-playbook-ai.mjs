@@ -30,7 +30,8 @@ if (!isMainThread) {
   parentPort.postMessage(qualities.reduce((sum, value) => sum + value, 0) / qualities.length);
 } else {
   const { captureSimulationSession, restoreSimulationSession, seekSimulationSession } = await import('../frontend/src/features/playbook/simulationSession.ts');
-  const { validateReadCoachSessionRecord } = await import('../frontend/src/features/playbook/documentValidation.ts');
+  const { validatePlaybookDocument, validateReadCoachSessionRecord } = await import('../frontend/src/features/playbook/documentValidation.ts');
+  const { arrowControl } = await import('../frontend/src/features/playbook/playbookPaths.ts');
   const { mirrorPlaybook } = await import('../frontend/src/features/playbook/mirrorPlay.ts');
   const { possessionReport } = await import('../frontend/src/features/playbook/possessionReport.ts');
 
@@ -108,6 +109,21 @@ if (!isMainThread) {
   assert.deepEqual(extras, original, 'flipping never edits the source play');
   assert.deepEqual(flippedExtras.branches[0].continuation[0], { ...arrow, start: { x: 90, y: 20 }, end: { x: 70, y: 40 }, control: { x: 85, y: 25 }, exit_target: { x: 95, y: 5 } });
   assert.deepEqual(flippedExtras.spacingGates.gates[0].area, { center: { x: 80, y: 30 }, radiusFeet: 4 });
+  // Waits, route-point gates, and unsaved curve bends survive the flip.
+  const routePoint = { routePhase: 'main', routeSegment: 2, progress: 0.5 };
+  const connected = { ...structuredClone(horns), branches: [], arrows: [
+    { id: 'curl', kind: 'movement', sequence: 1, timing: 1.2, path: 'curve', actor_id: 2, start: { x: horns.players[1].x, y: horns.players[1].y }, end: { x: 40, y: 60 }, timingPlan: { startAtMs: 0, waits: [] } },
+    { id: 'after', kind: 'movement', sequence: 2, timing: 1.2, path: 'straight', actor_id: 3, start: { x: horns.players[2].x, y: horns.players[2].y }, end: { x: 70, y: 60 },
+      timingPlan: { startAtMs: 0, waits: [{ id: 'wait', actionId: 'curl', event: 'route-point', playerId: 2, ...routePoint }] } },
+  ], spacingGates: { version: 1, gates: [{ id: 'gate', playerId: 3, area: { shape: 'circle', center: { x: 30, y: 50 }, radiusFeet: 5 }, rule: 'inside', scope: 'shared',
+    trigger: { actionId: 'curl', event: 'route-point', routePlayerId: 2, ...routePoint }, beforeSeconds: 0, afterSeconds: 0 }] } };
+  validatePlaybookDocument(connected);
+  const flippedConnected = mirrorPlaybook(connected);
+  validatePlaybookDocument(flippedConnected);
+  assert.deepEqual(flippedConnected.arrows[1].timingPlan, connected.arrows[1].timingPlan);
+  assert.deepEqual(flippedConnected.spacingGates.gates[0].trigger, connected.spacingGates.gates[0].trigger);
+  const bend = arrowControl(connected.arrows[0]), flippedBend = arrowControl(flippedConnected.arrows[0]);
+  assert.ok(Math.abs(flippedBend.x - (100 - bend.x)) < 1e-9 && flippedBend.y === bend.y, 'a default curve bends toward the mirrored side');
   assert.ok(finish(createSimulationRun(mirrorPlaybook(horns), settingsFor('elite', 'elite'), undefined, { seed: 7 })).shotRelease, 'a flipped play still runs');
 
   // The possession report repeats the engine's own release record.

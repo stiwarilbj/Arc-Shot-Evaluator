@@ -151,7 +151,7 @@ moves accessible even when their arrows are hidden · Undo/redo, touch dragging,
 and keyboard nudging support revisions
 
 **Flip side** moves the whole play to the other side of the floor, including its
-endings, spacing gates, and bait reaction areas · It is one undoable edit · Read
+endings, timing waits, spacing gates, and bait reaction areas · It is one undoable edit · Read
 Coach lessons and walkthroughs keep the side they were recorded on
 
 Customize offensive shooting/finishing ratings and badges, defender skills, and
