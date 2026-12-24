@@ -1,4 +1,4 @@
-import { advanceSimulationState, assertReadCoachSnapshot, createReadCoachChoiceRun, createSimulationRun, editPausedSimulationMarker, getAuthoritativeSimulationFrame, getSimulationFrame, rebasePausedSimulation, setSimulationRunSettings, type SimulationRun } from "./simulation.ts";
+import { advanceSimulationState, assertReadCoachSnapshot, createReadCoachChoiceRun, createSimulationRun, editPausedSimulationMarker, getAuthoritativeSimulationFrame, getOffenseReads, getSimulationFrame, rebasePausedSimulation, setSimulationRunSettings, type SimulationRun } from "./simulation.ts";
 import { captureSimulationSession, captureSimulationSessionPrefix, getSimulationSessionInfo, restoreSimulationSession, seekSimulationSession } from "./simulationSession.ts";
 import { parseSimulationCommand, type SimulationResponse } from "./playbookSimulationProtocol.ts";
 
@@ -78,7 +78,8 @@ export function createPlaybookSimulationHost() {
         }
       }
       if (run.elapsedMs >= run.durationMs) playing = false;
-      return { ...envelope, type: "state", view: { frame: getSimulationFrame(run), settings: run.settings, durationMs: run.durationMs, session: getSimulationSessionInfo(run)!, playing } };
+      const reads = playing || run.shotStart ? undefined : getOffenseReads(run);
+      return { ...envelope, type: "state", view: { frame: getSimulationFrame(run), settings: run.settings, durationMs: run.durationMs, session: getSimulationSessionInfo(run)!, playing, ...(reads?.length ? { reads } : {}) } };
     } catch (error) {
       if (accepted) playing = false;
       return { ...envelope, type: "error", message: error instanceof Error ? error.message.slice(0, 512) : "Playback was interrupted · Restart to try again" };

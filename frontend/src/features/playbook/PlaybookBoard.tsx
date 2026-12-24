@@ -74,10 +74,11 @@ import { DEFENSIVE_BADGE_ORDER, DEFENSIVE_BADGES } from "./defensiveBadges";
 import { CourtMarkings } from "./CourtMarkings";
 import { EMPTY_COURT, READY_SETUP, STARTER_PLAY_DETAILS, STARTER_PLAYS } from "./data";
 import type { ArrowKind, AutomaticActionSettings, BaitPayoffArea, BaitPayoffConnection, CourtPoint, DefenseScheme, DefensiveBadge, OffensiveBadge, PlayerSkillRatings, PlaybookArrow, PlaybookBranch, PlaybookDocument, PlaybookDraft, PlaybookMarker, PlaybookTool, PlayFlipbookStory, ReadCoachCheckpoint, RoleCuePhase, SimulationSettings, SpacingGate, SpacingGateEvent, SpacingGateResult, AILevel } from "./types";
-import { clonePlaybook, PLAYBOOK_DEFAULT_SETTINGS, pointDistance } from "./types";
+import { clonePlaybook, CURRENT_AI_VERSION, PLAYBOOK_DEFAULT_SETTINGS, pointDistance } from "./types";
 import { AIVisionLayer } from "./AIVisionLayer.tsx";
 import { mirrorPlaybook } from "./mirrorPlay.ts";
-import { possessionReport } from "./possessionReport.ts";
+import { DefenseTestPanel } from "./DefenseTestPanel";
+import { possessionReport, turnoverReport } from "./possessionReport.ts";
 import { COURT_VIEWBOX, clientPointToCourt, courtPointToSvg, courtSvgToPoint } from "./courtGeometry";
 import { HOOP_POINT } from "./courtFeet";
 import {
@@ -592,9 +593,11 @@ export function PlaybookBoard({ onTestInCounterLab, onDraftChange, requestedPlay
   const simulationInterrupted = simulationActive && simulationClientRef.current === null;
   const simulationSession = simulationView?.session ?? null;
   const report = useMemo(() => simulationActive ? possessionReport(simulationFrame) : null, [simulationActive, simulationFrame]);
+  const stolen = useMemo(() => simulationActive ? turnoverReport(simulationFrame) : null, [simulationActive, simulationFrame]);
   const replayPositionMs = simulationSession?.positionMs ?? 0, recordedUntilMs = simulationSession?.recordedUntilMs ?? 0;
   const simulationComplete = simulationElapsed >= simulationDuration && simulationElapsed > 0;
   const simulationPaused = simulationClientRef.current !== null && !simulationPlaying && !simulationComplete;
+  const offenseReads = simulationPaused && simulationView?.frame === simulationFrame ? simulationView.reads ?? [] : [];
   const offBallQualityDisplay = draft.players.length === 0
     ? "—"
     : simulationActive
@@ -1412,8 +1415,12 @@ export function PlaybookBoard({ onTestInCounterLab, onDraftChange, requestedPlay
           setSimulationFrameState(view.frame);
           setSimulationElapsed(view.session.positionMs);
           setSimulationPlaying(view.playing);
-          simulationSettingsRef.current = view.settings;
-          setSimulationSettings(view.settings);
+          // A run keeps the defense it started with and leaves out what Standard
+          // doesn't use. The board keeps your choices for the next possession.
+          const { defenseScheme, steals } = simulationSettingsRef.current;
+          const settings = { ...view.settings, defenseScheme, steals, aiVersion: CURRENT_AI_VERSION } as const;
+          simulationSettingsRef.current = settings;
+          setSimulationSettings(settings);
         },
         onCapture: (capture) => {
           if (simulationClientRef.current !== client) return;
@@ -2473,6 +2480,7 @@ export function PlaybookBoard({ onTestInCounterLab, onDraftChange, requestedPlay
           {defenseSchemesOpen ? <div id="defense-schemes-panel" className="defense-schemes-panel" role="group" aria-label="Defensive scheme for the next possession">
             <label><span>Scheme</span><ArcSelect ariaLabel="Defensive scheme" className="arc-select--compact arc-select--full defense-scheme-select" value={simulationSettings.defenseScheme} options={DEFENSE_SCHEME_OPTIONS} onValueChange={(value) => changeSimulationSetting("defenseScheme", value as DefenseScheme)} /></label>
             <small>{simulationSettings.defenseScheme === "auto" ? (simulationSettings.defenseAI ?? "standard") === "standard" ? "Auto draws an eligible scheme at random when a run starts" : "Auto scouts your lineup and picks a scheme that fits when a run starts" : `${DEFENSE_SCHEME_LABELS[simulationSettings.defenseScheme]} is set for the next run`}</small>
+            <DefenseTestPanel play={activePath.play} settings={simulationSettings} onPick={(scheme) => changeSimulationSetting("defenseScheme", scheme)} />
             {simulationActive ? <small className="defense-scheme-active">Current: {currentDefenseSchemeLabel}</small> : null}
             {simulationActive && simulationFrame.execution?.some((action) => action.notice) ? <span className="simulation-movement-notice" role="status">{simulationFrame.execution.filter((action) => action.notice).at(-1)?.notice}</span> : null}
             {simulationActive && simulationFrame.defenseSchemeNotice ? <small className="defense-scheme-notice" role="status">{simulationFrame.defenseSchemeNotice}</small> : null}
@@ -2607,7 +2615,7 @@ export function PlaybookBoard({ onTestInCounterLab, onDraftChange, requestedPlay
             </div>
             <div className="simulation-status">
             {simulationActive && simulationFrame.activeDefenseScheme ? <span className="simulation-scheme-label" role="status"><ShieldCheck size={13} />{currentDefenseSchemeLabel}</span> : null}
-            <span className="simulation-copy">{simulationInterrupted ? "Playback interrupted · press Play to restart" : simulationPaused ? "Paused · edit the board, then resume" : simulationActive ? (simulationFrame.shotPhase === "setup" ? "Shot setup" : simulationFrame.shotPhase === "air" ? `Shot in air · ${Math.round(simulationFrame.shotProgress * 100)}%` : simulationFrame.shotPhase === "result" ? `${simulationFrame.shotResult === "made" ? "Made shot" : "Missed shot"} · ${simulationFrame.shotQuality}% quality` : simulationFrame.activeActionLabel ? `${simulationFrame.activeActionLabel} in progress` : simulationFrame.adaptiveReadLabel ? `Read: ${simulationFrame.adaptiveReadLabel}` : simulationFrame.activeSequence ? `Move ${simulationFrame.activeSequence} in progress` : "Defensive setup") : "Play to preview the sequence"}</span>
+            <span className="simulation-copy">{simulationInterrupted ? "Playback interrupted · press Play to restart" : simulationPaused ? "Paused · edit the board, then resume" : simulationActive ? (simulationFrame.turnover ? `Stolen by defender ${simulationFrame.turnover.defenderId}` : simulationFrame.shotPhase === "setup" ? "Shot setup" : simulationFrame.shotPhase === "air" ? `Shot in air · ${Math.round(simulationFrame.shotProgress * 100)}%` : simulationFrame.shotPhase === "result" ? `${simulationFrame.shotResult === "made" ? "Made shot" : "Missed shot"} · ${simulationFrame.shotQuality}% quality` : simulationFrame.activeActionLabel ? `${simulationFrame.activeActionLabel} in progress` : simulationFrame.adaptiveReadLabel ? `Read: ${simulationFrame.adaptiveReadLabel}` : simulationFrame.activeSequence ? `Move ${simulationFrame.activeSequence} in progress` : "Defensive setup") : "Play to preview the sequence"}</span>
             {simulationActive && simulationFrame.adaptiveReadReason ? <span className="simulation-read-copy" role="status">{simulationFrame.adaptiveReadReason}</span> : null}
             {simulationActive && simulationFrame.defenseSchemeNotice ? <span className="simulation-scheme-notice" role="status">{simulationFrame.defenseSchemeNotice}</span> : null}
             </div>
@@ -2620,6 +2628,17 @@ export function PlaybookBoard({ onTestInCounterLab, onDraftChange, requestedPlay
                 {report.helped ? <div><dt>Helped most</dt><dd>{report.helped}</dd></div> : null}
                 {report.hurt ? <div><dt>Hurt most</dt><dd>{report.hurt}</dd></div> : null}
               </dl>
+            </section> : null}
+            {stolen ? <section className="possession-report" aria-label="Possession report">
+              <header><strong>Turnover · Stolen pass</strong><span>{stolen.takeaway}</span></header>
+              <dl>
+                <div><dt>Pass</dt><dd>{stolen.pass}</dd></div>
+                <div><dt>Time</dt><dd>{stolen.seconds.toFixed(1)}s into the possession</dd></div>
+              </dl>
+            </section> : null}
+            {offenseReads.length ? <section className="offense-reads" aria-label="Best reads from here">
+              <header><strong>Best reads from here</strong><span>AI's order · shot quality</span></header>
+              <ol>{offenseReads.map((read) => <li key={read.label}><span>{read.label}</span><strong>{read.quality}%</strong></li>)}</ol>
             </section> : null}
             <div className="simulation-qualities">
             <span className="simulation-quality" role="status">Off-ball quality <strong>{offBallQualityDisplay}</strong></span>
@@ -2660,6 +2679,7 @@ export function PlaybookBoard({ onTestInCounterLab, onDraftChange, requestedPlay
               { value: "off", label: "Hold positions", description: "Stay in place; overlapping players still separate" },
             ]} onValueChange={(value) => changeSimulationSetting("defenseStrategy", value as SimulationSettings["defenseStrategy"])} /></div>
             <label className="simulation-setting simulation-setting-range"><span>Off-ball intensity <output>{simulationSettings.offBallIntensity}%</output></span><input aria-label="Off-ball intensity" type="range" min={0} max={100} step={1} value={simulationSettings.offBallIntensity} onChange={(event) => changeSimulationSetting("offBallIntensity", Number(event.currentTarget.value))} /></label>
+            <label className="simulation-setting simulation-setting-check"><input type="checkbox" checked={simulationSettings.steals ?? false} disabled={(simulationSettings.defenseAI ?? "standard") === "standard"} onChange={(event) => changeSimulationSetting("steals", event.currentTarget.checked)} /><span>Pro and Elite defenders can steal passes</span></label>
             <span className="simulation-settings-note">The scheme sets the defensive shape · Coverage and emphasis change screen, help, pressure, and recovery behavior</span>
           </div> : null}
           </div>
@@ -2733,7 +2753,7 @@ export function PlaybookBoard({ onTestInCounterLab, onDraftChange, requestedPlay
                   <circle cx={point.x} cy={point.y} r="24" className="marker-hit-target" /><circle cx={point.x} cy={point.y} r={radius} className="ball-marker" /><path d={`M${point.x - radius + 3} ${point.y}h${radius * 2 - 6}M${point.x} ${point.y - radius + 3}v${radius * 2 - 6}`} className="ball-seam" />
                 </g>;
               })()}
-              {aiVision && simulationActive ? <AIVisionLayer frame={simulationFrame} /> : null}
+              {aiVision && simulationActive ? <AIVisionLayer frame={simulationFrame} reads={offenseReads} /> : null}
             </svg>
             <div className="court-hint">{baitAreaPickingId ? "Click the court to place the reaction area center · Escape cancels" : spacingGateRoutePick ? "Click the highlighted route to place the spacing checkpoint · Escape cancels" : routePointPick ? `Click Player ${routePointPick.playerId}'s highlighted route to place the wait point` : tool === "spacing-gate" ? "Click near a player to place a spacing gate · Escape cancels" : tool === "select" ? "Select a marker to move it" : tool === "delete" ? "Select an object to delete" : tool === "player" ? "Click the court to place a player" : tool === "ball" ? "Click the court to place the ball" : tool === "pick-pop" ? pickPopSelection.screenerId == null ? "Select the screener" : pickPopSelection.handlerId == null ? "Select the ball handler" : pickPopSelection.screenPoint == null ? "Click the screen location" : "Click the pop destination" : tool === "pin-down" ? offBallScreenSelection.screenerId == null ? "Select the screener" : offBallScreenSelection.cutterId == null ? "Select the cutter" : offBallScreenSelection.screenPoint == null ? "Click the screen location" : "Click the cutter destination" : tool === "off-ball-screen" ? offBallScreenSelection.screenerId == null ? "Select the screener" : offBallScreenSelection.cutterId == null ? "Select the cutter" : "Click a spot to set the screen" : tool === "backdoor-cut" ? backdoorCutterId == null ? "Select the cutter" : "Click the basket route destination" : "Drag across the court to draw"}</div>
           </div>

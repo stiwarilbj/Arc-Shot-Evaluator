@@ -19,6 +19,16 @@ export type DefenseProfile = {
   retreat: number;
   /** Body strength of a set defender; drivers use 3, a passive defender 2 */
   holdPriority: number;
+  /** Second generation: how teammates cover for each other and play the pass */
+  team?: {
+    /** Feet saved before two defenders trade players, and time between trades */
+    tradeFeet: number; tradeEveryMs: number;
+    /** Let a nearby helper take the ball when its defender is beaten */
+    lateSwitch: boolean;
+    stealReachFeet: number;
+    /** Seconds of head start wanted before leaving to jump a pass; null never leaves */
+    jumpMargin: number | null;
+  };
 };
 /** What a scouting offense expects from each level when it meets a defender. */
 export const DEFENSE_RESISTANCE: Record<AILevel, number> = { standard: 0.1, pro: 0.16, elite: 0.22 };
@@ -26,6 +36,16 @@ export const DEFENSE_PROFILES: Record<DefenseLevel, DefenseProfile> = {
   pro: { commitment: 0.6, cutOffSpeed: 11, help: 0.6, contestDistance: 8, holdPriority: 4, retreat: 1.5 },
   elite: { commitment: 1, cutOffSpeed: 13, help: 0.85, contestDistance: 13, holdPriority: 7, retreat: 0.6 },
 };
+
+/** Second generation. The first stays as it was so its recordings still match. */
+export const LIVE_DEFENSE_PROFILES: Record<DefenseLevel, DefenseProfile> = {
+  pro: { ...DEFENSE_PROFILES.pro, team: { tradeFeet: 5, tradeEveryMs: 700, lateSwitch: false, stealReachFeet: 0.8, jumpMargin: null } },
+  elite: { ...DEFENSE_PROFILES.elite, team: { tradeFeet: 3, tradeEveryMs: 450, lateSwitch: true, stealReachFeet: 0.95, jumpMargin: 0.08 } },
+};
+/** How much each level really slows a driver it meets, and the quality a finish
+ * through that contact gives up. */
+export const LIVE_RESISTANCE: Record<AILevel, number> = { standard: 0.1, pro: 0.16, elite: 0.2 };
+export const LIVE_CONTACT_COST: Record<AILevel, number> = { standard: 3, pro: 4, elite: 5.5 };
 
 type Feet = { x: number; y: number };
 const gap = (a: Feet, b: Feet) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -168,4 +188,36 @@ export function scoutDefenseScheme(eligible: ReadonlyArray<Exclude<DefenseScheme
   const order = eligible.slice().sort((a, b) => scores[b] - scores[a] || eligible.indexOf(a) - eligible.indexOf(b));
   const close = order.filter((scheme) => scores[scheme] >= scores[order[0]] - 0.35);
   return close[Math.floor(clamp(roll, 0, 0.999999999) * close.length)] ?? "man-to-man";
+}
+
+export type MatchupTrade = { first: number; second: number };
+/** Two free defenders trade players when that clearly shortens the longer run,
+ * so a rotation never sends teammates past each other across the paint. */
+export function planMatchupTrade(free: PlaybookMarker[], manFor: (defenderId: number) => PlaybookMarker | null, hoop: CourtPoint, tradeFeet: number): MatchupTrade | null {
+  const rim = toCourtFeet(hoop);
+  const run = (defender: PlaybookMarker, man: PlaybookMarker) => {
+    const spot = toCourtFeet(man);
+    return gap(toCourtFeet(defender), toward(spot, rim, Math.min(4, gap(spot, rim) * 0.4)));
+  };
+  let best: (MatchupTrade & { saved: number }) | null = null;
+  for (let i = 0; i < free.length; i++) for (let j = i + 1; j < free.length; j++) {
+    const mine = manFor(free[i].id), theirs = manFor(free[j].id);
+    if (!mine || !theirs || mine.id === theirs.id) continue;
+    const now = [run(free[i], mine), run(free[j], theirs)], traded = [run(free[i], theirs), run(free[j], mine)];
+    const saved = Math.max(...now) - Math.max(...traded);
+    if (saved < tradeFeet || now[0] + now[1] - traded[0] - traded[1] < tradeFeet) continue;
+    if (!best || saved > best.saved + 1e-9) best = { first: free[i].id, second: free[j].id, saved };
+  }
+  return best && { first: best.first, second: best.second };
+}
+
+/** A beaten defender hands the ball to a teammate already in the driver's path. */
+export function planLateSwitch(primary: PlaybookMarker, handler: PlaybookMarker, free: PlaybookMarker[], hoop: CourtPoint): number | null {
+  const ball = toCourtFeet(handler), rim = toCourtFeet(hoop), beaten = toCourtFeet(primary), length = Math.max(0.01, gap(ball, rim));
+  const ahead = (point: Feet) => ((point.x - ball.x) * (rim.x - ball.x) + (point.y - ball.y) * (rim.y - ball.y)) / length;
+  if (length < 5 || gap(beaten, ball) < 3.5 || ahead(beaten) > 0.5) return null;
+  const options = free.map((defender) => ({ id: defender.id, point: toCourtFeet(defender) }))
+    .filter(({ point }) => gap(point, ball) < 7 && ahead(point) > gap(point, ball) * 0.6)
+    .sort((a, b) => gap(a.point, ball) - gap(b.point, ball) || a.id - b.id);
+  return options[0]?.id ?? null;
 }

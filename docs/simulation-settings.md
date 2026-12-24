@@ -30,6 +30,14 @@ Normalized settings leave `standard` out. Scripted offense ignores `offenseAI`, 
 `PLAYBOOK_DEFAULT_SETTINGS` (both `elite`); Counter Lab, tests, and other callers use
 `DEFAULT_SIMULATION_SETTINGS`, which omits them. Saved Read Coach and walkthrough
 settings accept the same three values in the browser and the Python API.
+
+`aiVersion` picks the generation of Pro and Elite play: omitted or `1` is the first,
+`2` is the current one. Recordings replay by running the engine again, so ones saved
+before version 2 omit the field and still replay step for step under the same engine
+version. `steals` (boolean, version 2 only) lets Pro and Elite defenders intercept
+passes. Normalization drops both when neither team is Pro or Elite. Playbook always
+sends version 2 with steals on by default; any other value is rejected in the
+browser, the worker, and the API.
 Explicit null values are malformed, rather than omitted options. Existing
 unrelated extra properties do not affect validation or movement.
 

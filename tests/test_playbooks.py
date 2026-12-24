@@ -1271,10 +1271,17 @@ def test_read_coach_lessons_require_capability_and_round_trip(tmp_path, monkeypa
     kept = client.put(f"/api/playbooks/{saved['id']}", json={**updated_payload, "readCoach": smarter}, headers=headers)
     assert kept.status_code == 200, kept.text
     assert kept.json()["readCoach"] == smarter
-    unknown = json.loads(json.dumps(smarter))
-    unknown["checkpoints"][0]["session"]["initialSettings"]["defenseAI"] = "genius"
+    current = json.loads(json.dumps(smarter))
+    current["checkpoints"][0]["session"]["initialSettings"].update({"aiVersion": 2, "steals": True})
     headers = {"If-Match": _match(kept.json()), "X-ARC-Playbook-Extensions": "read-coach-v1"}
-    assert client.put(f"/api/playbooks/{saved['id']}", json={**updated_payload, "readCoach": unknown}, headers=headers).status_code == 400
+    kept = client.put(f"/api/playbooks/{saved['id']}", json={**updated_payload, "readCoach": current}, headers=headers)
+    assert kept.status_code == 200, kept.text
+    assert kept.json()["readCoach"] == current
+    headers = {"If-Match": _match(kept.json()), "X-ARC-Playbook-Extensions": "read-coach-v1"}
+    for bad in ({"defenseAI": "genius"}, {"aiVersion": 3}, {"aiVersion": "2"}, {"aiVersion": True}, {"steals": "yes"}):
+        unknown = json.loads(json.dumps(current))
+        unknown["checkpoints"][0]["session"]["initialSettings"].update(bad)
+        assert client.put(f"/api/playbooks/{saved['id']}", json={**updated_payload, "readCoach": unknown}, headers=headers).status_code == 400, bad
 
 
 def test_role_rehearsal_cues_require_capability_and_round_trip(tmp_path, monkeypatch):

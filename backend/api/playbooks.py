@@ -69,7 +69,9 @@ SPACING_EVENTS = {"start", "complete", "catch", "screen-set", "screen-use", "rou
 def _valid_ai_levels(settings: dict) -> bool:
     """AI levels are optional; recordings made before they existed omit them."""
     levels = (settings.get("offenseAI", "standard"), settings.get("defenseAI", "standard"))
-    return all(isinstance(level, str) and level in ALLOWED_AI_LEVELS for level in levels)
+    return all(isinstance(level, str) and level in ALLOWED_AI_LEVELS for level in levels) \
+        and _integer(settings.get("aiVersion", 1)) and settings.get("aiVersion", 1) in {1, 2} \
+        and isinstance(settings.get("steals", True), bool)
 
 
 def _validate_timing_path(arrows: list[dict]) -> None:

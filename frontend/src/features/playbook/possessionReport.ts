@@ -30,7 +30,15 @@ export function possessionReport(frame: SimulationFrame): PossessionReport | nul
     result: frame.shotResult, quality: release.quality, shooterId: release.shooter.id, shotType: SHOT_TYPES[skill],
     distanceFeet: release.distanceFeet, closestDefenderFeet: closest, seconds: release.atMs / 1000,
     helped: top(helped), hurt: top(hurt),
-    takeaway: made ? `Cleared the ${MAKE_LINE_QUALITY}% make line by ${release.quality - MAKE_LINE_QUALITY}`
+    takeaway: made ? short === 0 ? `Right on the ${MAKE_LINE_QUALITY}% make line` : `Cleared the ${MAKE_LINE_QUALITY}% make line by ${-short}`
       : `${short} short of the ${MAKE_LINE_QUALITY}% make line`,
   };
+}
+
+/** Summarize a possession that ended on a stolen pass. */
+export function turnoverReport(frame: SimulationFrame) {
+  const steal = frame.turnover;
+  if (!steal) return null;
+  return { defenderId: steal.defenderId, seconds: steal.atMs / 1000, pass: `Player ${steal.passerId} to player ${steal.receiverId}`,
+    takeaway: `Defender ${steal.defenderId} beat the ball to the passing lane` };
 }

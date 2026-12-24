@@ -82,7 +82,8 @@ bounded collision correction.
 ## Defense AI levels
 
 The optional `defenseAI` setting adds sharper individual positioning on top of
-these duties. It never changes who owns a duty, a scheme, or a screen coverage.
+these duties. The first version never changes who owns a duty, a scheme, or a screen
+coverage; version 2 adds the matchup trades described below.
 Omitting it, or choosing `standard`, keeps the behavior described above. Playbook
 starts at `elite`; Counter Lab omits the setting. `off` (Hold positions) ignores it.
 
@@ -95,6 +96,21 @@ starts at `elite`; Counter Lab omits the setting. `off` (Hold positions) ignores
   pass, using pass distance, the receiver's shooting, and the chosen coverage.
 - **Rim and help**: meet a driver between the ball and the basket.
 - **Contests**: close to the shooter from up to 8 feet at Pro and 13 at Elite.
+
+With `aiVersion: 2`, Pro and Elite also play as a team:
+
+- **Trades**: in man defenses, two off-ball defenders exchange players when that
+  shortens the longer run by at least 5 feet at Pro or 3 at Elite.
+- **Late switch** (Elite): a beaten on-ball defender hands the driver to a nearby
+  teammate who is already ahead of the ball.
+- **Goal-side help**: a new helper must be about as close to the basket as the ball.
+- **Steals**: with `steals` on, a defender who gets within 0.8 feet of the ball at Pro,
+  or 0.95 at Elite, ends the possession. The first 7 feet and last 4.5 feet of a pass
+  are safe. Elite defenders leave their player only when `passingLanes.ts` says
+  they arrive first; the offense uses the same calculation to avoid those passes.
+
+A steal fails the pass, leaves the shot unresolved, and adds `turnover` to the frame
+with the defender, passer, receiver, time, and place.
 
 A set defender also holds position more firmly when bodies meet, so a driver goes
 around rather than through. Speed, acceleration, and clearance limits are unchanged.

@@ -30,6 +30,18 @@ export interface SimulationSettings {
   /** Omitted on recordings made before AI levels existed; read as Standard. */
   offenseAI?: AILevel;
   defenseAI?: AILevel;
+  /** Which generation of Pro and Elite play this is. Omitted on recordings made
+   * with the first one, so they keep replaying exactly as they were saved. */
+  aiVersion?: 1 | 2;
+  /** Second generation only: whether Pro and Elite defenders may steal passes. */
+  steals?: boolean;
+}
+export const CURRENT_AI_VERSION = 2;
+
+/** Optional AI fields shared by saved recordings and live settings. */
+export function validAISettings(settings: Record<string, unknown>) {
+  return [settings.offenseAI, settings.defenseAI].every((level) => level === undefined || (AI_LEVELS as readonly unknown[]).includes(level))
+    && [undefined, 1, 2].includes(settings.aiVersion as undefined) && [undefined, true, false].includes(settings.steals as undefined);
 }
 
 export const DEFAULT_SIMULATION_SETTINGS: SimulationSettings = {
@@ -41,7 +53,7 @@ export const DEFAULT_SIMULATION_SETTINGS: SimulationSettings = {
 };
 /** What Playbook starts with. Kept apart from the defaults above
  * so callers that omit the AI levels keep the original behavior. */
-export const PLAYBOOK_DEFAULT_SETTINGS: SimulationSettings = { ...DEFAULT_SIMULATION_SETTINGS, offenseAI: "elite", defenseAI: "elite" };
+export const PLAYBOOK_DEFAULT_SETTINGS: SimulationSettings = { ...DEFAULT_SIMULATION_SETTINGS, offenseAI: "elite", defenseAI: "elite", aiVersion: CURRENT_AI_VERSION, steals: true };
 
 export interface CourtPoint {
   x: number;
