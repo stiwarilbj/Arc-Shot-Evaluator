@@ -1001,7 +1001,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .counter-table-wrap th, .counter-table-wrap td { padding: 10px; text-align: left; border-bottom: 1px solid var(--line); }
 .counter-lab-page :is(button, summary, select, input, [tabindex]):focus-visible { outline: var(--focus-outline); outline-offset: 3px; }
 @media (min-width: 900px) {
-  .counter-lab-page { width: min(1240px, calc(100% - 40px)); padding: 16px 0 24px; }
+  .counter-lab-page { width: min(1560px, calc(100% - 40px)); padding: 16px 0 24px; }
   .counter-lab-header h1 { font-size: 28px; }
   .counter-lab-header p { margin: 4px 0; }
   .counter-steps { margin: 14px 0; padding: 8px 0; }
@@ -1025,14 +1025,14 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 /* Keep play selection available while inspecting and switching matchups. */
 .counter-workbench { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 18px; align-items: start; }
 .counter-main { min-width: 0; }
-.counter-sidebar { position: sticky; top: 14px; min-width: 0; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); max-height: max(280px, calc(100dvh - 280px)); overflow-y: auto; scrollbar-width: thin; }
+.counter-sidebar { position: sticky; top: 14px; min-width: 0; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); max-height: max(280px, calc(100dvh - 200px)); overflow-y: auto; scrollbar-width: thin; }
 .counter-sidebar .counter-import-panel { margin: 0; padding: 0; border: 0; background: transparent; }
 .counter-sidebar .counter-import-heading h2 { font-size: 19px; margin: 0 0 10px; }
 .counter-play-search { display: grid; gap: 6px; margin-bottom: 12px; font-size: 12px; color: var(--muted); }
 .counter-play-search input { width: 100%; min-width: 0; min-height: 44px; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--surface-2); color: var(--text); font: inherit; font-size: 13px; }
 .counter-sidebar .counter-import-choice { width: 100%; padding: 9px 10px; }
 .counter-sidebar .counter-import-panel h3 { font-size: 14px; margin: 12px 0 6px; }
-.counter-sidebar .counter-starters, .counter-sidebar .counter-import-list { display: grid; grid-template-columns: 1fr; gap: 4px; max-height: 180px; overflow-y: auto; padding: 2px; scrollbar-width: thin; }
+.counter-sidebar .counter-starters, .counter-sidebar .counter-import-list { display: grid; grid-template-columns: 1fr; gap: 4px; max-height: max(180px, calc(100dvh - 480px)); overflow-y: auto; padding: 2px; scrollbar-width: thin; }
 .counter-sidebar .counter-chip { text-align: left; min-height: 44px; padding: 8px 10px; font-size: 13px; }
 .counter-sidebar [aria-pressed="true"] { border-color: var(--orange); background: color-mix(in srgb, var(--orange) 10%, var(--surface-2)); }
 .counter-sidebar .counter-settings { margin-top: 14px; }
@@ -1041,8 +1041,56 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .counter-sidebar .counter-options label { font-size: 13px; }
 .counter-main .counter-setup { grid-template-columns: minmax(0, 1fr) 240px; }
 .counter-main .counter-inspect-layout { grid-template-columns: minmax(0, 1fr) 230px; gap: 12px; }
-.counter-main .counter-matchups { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.counter-main .counter-matchups { grid-template-columns: repeat(auto-fit, minmax(min(132px, 45%), 1fr)); }
 .counter-main .counter-results-heading { align-items: flex-start; flex-wrap: wrap; }
+/* Counter Lab: several possessions per defense */
+.counter-lab-page .counter-lab-header { margin-bottom: 14px; }
+.counter-lab-header .counter-steps { margin: 0; padding: 0; border: 0; gap: 14px; flex-wrap: wrap; }
+.counter-choices { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
+.counter-choices label { display: grid; gap: 4px; min-width: 0; color: var(--muted); font-size: 12px; font-weight: 650; }
+.counter-choices select { width: 100%; min-width: 0; min-height: 44px; padding: 7px 9px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--surface-2); color: var(--text); font-size: 13px; }
+.counter-headline { min-width: 0; }
+.counter-headline h2 { margin: 0; font-size: 19px; }
+.counter-headline span { color: var(--muted); font-size: 13px; }
+.counter-main .counter-matchup { padding: 10px 12px; gap: 5px; }
+.counter-main .counter-matchup b { font-size: 24px; }
+.counter-main .counter-matchup b small { font-size: 12px; }
+.counter-matchup .counter-look { position: relative; display: block; height: 6px; margin: 2px 0; border-radius: 3px; background: color-mix(in srgb, var(--text) 12%, transparent); }
+.counter-look i { display: block; height: 100%; max-width: 100%; border-radius: 3px; background: var(--orange); }
+.counter-look i[data-good] { background: #4aa873; }
+.counter-look em { position: absolute; top: -3px; width: 2px; height: 12px; background: var(--text); opacity: .6; }
+.counter-possessions { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
+.counter-possessions button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 46px; min-height: 34px; padding: 3px 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface-2); color: var(--muted); font-size: 12px !important; font-variant-numeric: tabular-nums; cursor: pointer; }
+.counter-possessions button:hover { border-color: var(--orange); }
+.counter-possessions [aria-pressed="true"] { border-color: var(--orange); color: var(--text); background: color-mix(in srgb, var(--orange) 12%, var(--surface-2)); }
+.counter-possessions i { display: grid; place-items: center; width: 17px; height: 17px; border-radius: 50%; background: color-mix(in srgb, var(--text) 14%, transparent); color: var(--text); }
+.counter-possessions i[data-result="made"] { background: #4aa873; color: #08170e; }
+.counter-possessions i[data-result="stolen"] { background: #e57751; color: #1d0c05; }
+.counter-ending { color: var(--text) !important; font-weight: 700; }
+.counter-ending[data-result="made"] { color: #19844f !important; }
+:root[data-theme="dark"] .counter-ending[data-result="made"] { color: #85d2a1 !important; }
+.counter-repair-card em { display: inline-block; margin-left: 8px; padding: 1px 7px; border-radius: 999px; background: color-mix(in srgb, #73bff0 22%, transparent); color: var(--text); font-size: 11px; font-style: normal; font-weight: 650; }
+@media (min-width: 900px) {
+  .counter-main .counter-results { padding: 12px 16px 16px; }
+  .counter-main .counter-results-heading { flex-wrap: nowrap; }
+  .counter-main .counter-mode-tabs { flex: none; padding: 3px; }
+  .counter-main .counter-mode-tabs button { min-height: 36px; padding: 5px 11px; font-size: 13px; }
+  .counter-main .counter-matchups { margin-top: 10px; }
+  .counter-main .counter-inspect-layout { margin-top: 10px; }
+  .counter-main .counter-matchup { padding: 7px 11px 8px; gap: 3px; }
+  .counter-main .counter-court { padding: 7px 10px; }
+  .counter-main .counter-court figcaption { margin-bottom: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .counter-main .counter-court-legend { padding-top: 4px; }
+  .counter-main .counter-timeline { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0 12px; margin-top: 8px; padding: 5px 10px; }
+  .counter-main .counter-timeline-actions { flex-wrap: nowrap; }
+  .counter-main .counter-timeline-actions button, .counter-main .counter-timeline select { min-height: 36px; padding: 5px 9px; font-size: 13px; }
+  .counter-main .counter-scrub-wrap { margin: 0; padding: 4px 0; }
+  .counter-main .counter-scrub-marker { top: 1px; }
+  .counter-main .counter-scrub-foot { grid-column: 1 / -1; }
+  .counter-main .counter-scrub-foot span::first-letter { text-transform: uppercase; }
+  .counter-main .counter-scrub-foot .counter-text-button { min-height: 26px; padding: 0; font-size: 12px; }
+}
+.counter-playback > .counter-advantage-relay { margin: 12px 0 0; }
 @media (max-width: 1100px) and (min-width: 900px) {
   .counter-workbench { grid-template-columns: 250px minmax(0, 1fr); gap: 12px; }
   .counter-main .counter-setup { grid-template-columns: minmax(0, 1fr) 180px; gap: 12px; }

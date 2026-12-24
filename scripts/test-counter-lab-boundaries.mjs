@@ -8,6 +8,7 @@ let scenario = {};
 const simulation = mock.module(new URL('../frontend/src/features/playbook/simulation.ts', import.meta.url).href, { namedExports: {
   SIMULATION_STEP_MS: 100,
   DEFENSE_SCHEME_ORDER: ['man-to-man'],
+  DEFENSE_SCHEME_LABELS: {},
   bindAuthoredActions: () => [],
   pointDistanceFeet: () => 0,
   prepareSimulationRun: () => { throw new Error('Unexpected prepared simulation'); },

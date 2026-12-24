@@ -1,8 +1,8 @@
 import { caughtAt, failedTransfer } from "./ballState.ts";
 import type { PlaybookDraft, SimulationSettings } from "./types.ts";
-import { DEFAULT_SIMULATION_SETTINGS, validatePlaybookParticipants } from "./types.ts";
+import { validatePlaybookParticipants } from "./types.ts";
 import { advanceSimulationState, createSimulationRun, observeCounterLabRun, pointDistanceFeet, prepareSimulationRun, SIMULATION_STEP_MS } from "./simulation.ts";
-import { createCounterLabRepairs, type CounterLabFrame, type CounterLabMode, type CounterLabProfile, type CounterLabRepair, type CounterLabResult, type CounterLabSummary, type CounterLabProgress, type PassDiagnostic, type RepairEvidence } from "./counterLabTypes.ts";
+import { counterLabSettings, createCounterLabRepairs, describeEnding, openingLook, type CounterLabAI, type CounterLabFrame, type CounterLabMode, type CounterLabProfile, type CounterLabRepair, type CounterLabResult, type CounterLabSummary, type CounterLabProgress, type PassDiagnostic, type RepairEvidence } from "./counterLabTypes.ts";
 import { DILEMMA_CHOICES, type DefenderDilemmaChoice, type DefenderDilemmaConfiguration, type DefenderDilemmaChoiceSummary, type DefenderDilemmaProgress } from "./defenderDilemma.ts";
 import { counterLabTrialKey, createCompletedTrialCache, type PackedCounterLabTrial } from "./counterLabTrialCache.ts";
 import type { ReplayArchive } from "./counterLabReplayArchive.ts";
@@ -22,7 +22,7 @@ export function diagnoseOpenings(trace: CounterLabFrame[]) {
     // A released pass has no controller and therefore no actionable shot read.
     // Transit alone is not evidence that an opening has been lost.
     if (frame.ballPhase === "pass-in-flight") { pending = null; continue; }
-    const best = Math.max(0, ...frame.opportunities.map((option) => option.quality));
+    const best = Math.max(0, ...frame.opportunities.map(openingLook));
     if (best >= ADVANTAGE_OPENING_QUALITY) { peak = Math.max(peak, best); pending = null; }
     else if (peak >= ADVANTAGE_OPENING_QUALITY && best <= peak - ADVANTAGE_QUALITY_DROP) {
       pending ??= frame.elapsedMs;
@@ -38,7 +38,7 @@ export function verifiedRecovery(trace: CounterLabFrame[], breakdownAt: number |
   for (const frame of trace) {
     if (frame.elapsedMs <= breakdownAt || !successfulReadTimes.some((time) => time > breakdownAt && time <= frame.elapsedMs)) continue;
     if (frame.shotPhase === "air" || frame.shotPhase === "result") return shotQuality >= 55 ? frame.elapsedMs : null;
-    if (frame.opportunities.some((option) => option.quality >= 55)) {
+    if (frame.opportunities.some((option) => openingLook(option) >= 55)) {
       start ??= frame.elapsedMs;
       if (frame.elapsedMs - start >= 300 - 1e-6) return start;
     } else start = null;
@@ -47,7 +47,8 @@ export function verifiedRecovery(trace: CounterLabFrame[], breakdownAt: number |
 }
 
 export function repairEvidence(original: CounterLabSummary, repaired: CounterLabSummary): RepairEvidence {
-  const gain = repaired.finalShotQuality - original.finalShotQuality;
+  const look = (result: CounterLabSummary) => result.ending?.look ?? result.finalShotQuality;
+  const gain = look(repaired) - look(original);
   const delayMs = original.firstLostOpeningMs != null && repaired.firstLostOpeningMs != null
     ? repaired.firstLostOpeningMs - original.firstLostOpeningMs : 0;
   const opening = original.firstLostOpeningMs == null ? "unchanged"
@@ -73,36 +74,36 @@ export function validateCounterLabInput(draft: PlaybookDraft, profiles: CounterL
   if (!profiles.length || !modes.length || modes.some((mode) => mode !== "scripted" && mode !== "adaptive")) throw new Error("Choose at least one defense and offense behavior");
 }
 
-export function runCounterLabTrial(draft: PlaybookDraft, profile: CounterLabProfile, mode: CounterLabMode, shouldCancel: () => boolean = () => false): CounterLabResult {
+export function runCounterLabTrial(draft: PlaybookDraft, profile: CounterLabProfile, mode: CounterLabMode, shouldCancel: () => boolean = () => false, ai?: CounterLabAI): CounterLabResult {
   validateCounterLabInput(draft, [profile], [mode]);
-  return completedCounterLabTrial(draft, profile, mode, shouldCancel, (settings) => createSimulationRun(draft, settings));
-}
-
-// Reserve half the budget for chosen plays so repair sweeps cannot evict every
-// baseline before the user repeats an analysis. Both partitions remain bounded.
-const reuseCompletedTrial = createCompletedTrialCache(8 * 1024 * 1024, 24);
-const reuseCompletedRepair = createCompletedTrialCache(8 * 1024 * 1024, 128);
-function completedCounterLabTrial(draft: PlaybookDraft, profile: CounterLabProfile, mode: CounterLabMode, shouldCancel: () => boolean, createRun: ReturnType<typeof prepareSimulationRun>, isRepair = false): CounterLabResult {
-  const settings = trialSettings(profile, mode);
+  const settings = counterLabSettings(profile, mode, ai);
   if (shouldCancel()) throw new DOMException("Analysis cancelled", "AbortError");
-  return (isRepair ? reuseCompletedRepair : reuseCompletedTrial)(counterLabTrialKey("advantage-relay-v1", draft, profile, mode, settings), () => {
-    const trial = simulateCounterLabTrial(profile, mode, settings, shouldCancel, createRun);
+  return reuseCompletedTrial(trialKey(draft, profile, mode, settings), () => {
+    const trial = simulateCounterLabTrial(profile, mode, settings, shouldCancel, (chosen) => createSimulationRun(draft, chosen));
     let step = trial.next();
     while (!step.done) step = trial.next();
     return step.value;
   });
 }
 
-function trialSettings(profile: CounterLabProfile, mode: CounterLabMode): SimulationSettings {
-  return { ...DEFAULT_SIMULATION_SETTINGS, defenseScheme: profile.scheme, defenseStrategy: profile.strategy, offenseMode: mode,
-    automaticActions: mode === "scripted" ? { screen: false, handoff: false, pickRoll: false, offBallScreen: false } : { screen: true, handoff: true, pickRoll: true, offBallScreen: true } };
+/** One possession with every sample kept for replay. The caller chooses how the
+ * court is set, so a jittered opening is part of the cache identity. */
+export async function recordCounterLabTrial(opening: PlaybookDraft, profile: CounterLabProfile, mode: CounterLabMode, ai: CounterLabAI | undefined, seed: number, shouldCancel: () => boolean, isRepair = false): Promise<PackedCounterLabTrial> {
+  return completedCounterLabTrialAsync(opening, profile, mode, shouldCancel, (settings) => createSimulationRun(opening, settings, undefined, { seed }), isRepair, ai, seed);
 }
 
+// Reserve half the budget for chosen plays so repair sweeps cannot evict every
+// baseline before the user repeats an analysis. Both partitions remain bounded.
+const reuseCompletedTrial = createCompletedTrialCache(8 * 1024 * 1024, 24);
+const reuseCompletedRepair = createCompletedTrialCache(8 * 1024 * 1024, 128);
+const trialKey = (draft: PlaybookDraft, profile: CounterLabProfile, mode: CounterLabMode, settings: SimulationSettings, seed?: number) =>
+  counterLabTrialKey("counter-lab-v2", draft, profile, mode, settings, seed);
+
 const yieldToWorker = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
-async function completedCounterLabTrialAsync(draft: PlaybookDraft, profile: CounterLabProfile, mode: CounterLabMode, shouldCancel: () => boolean, createRun: ReturnType<typeof prepareSimulationRun>, isRepair: boolean): Promise<PackedCounterLabTrial> {
-  const settings = trialSettings(profile, mode);
+async function completedCounterLabTrialAsync(draft: PlaybookDraft, profile: CounterLabProfile, mode: CounterLabMode, shouldCancel: () => boolean, createRun: ReturnType<typeof prepareSimulationRun>, isRepair: boolean, ai?: CounterLabAI, seed?: number): Promise<PackedCounterLabTrial> {
+  const settings = counterLabSettings(profile, mode, ai);
   if (shouldCancel()) throw new DOMException("Analysis cancelled", "AbortError");
-  const result = await (isRepair ? reuseCompletedRepair : reuseCompletedTrial).packedAsync(counterLabTrialKey("advantage-relay-v1", draft, profile, mode, settings), async () => {
+  const result = await (isRepair ? reuseCompletedRepair : reuseCompletedTrial).packedAsync(trialKey(draft, profile, mode, settings, seed), async () => {
     const trial = simulateCounterLabTrial(profile, mode, settings, shouldCancel, createRun);
     let step = trial.next();
     while (!step.done) {
@@ -141,10 +142,12 @@ function* simulateCounterLabTrial(profile: CounterLabProfile, mode: CounterLabMo
           unsafeAtMs: previous?.unsafeAtMs ?? null, receiverGap: previous?.receiverGap ?? 0, laneGap: previous?.laneGap ?? 0,
         });
       }
-      if (action.adaptiveReadLabel && !failedTransfer(action.transfer) && !successfulReads.has(action.arrow.id)) {
+      // Improvised moves of one kind share an arrow ID, so count each by its place in the possession.
+      const readKey = `${action.arrow.id}:${action.sequence}`;
+      if (action.adaptiveReadLabel && !failedTransfer(action.transfer) && !successfulReads.has(readKey)) {
         const actor = run.players.find((player) => player.id === action.actorId);
         const success = caughtAt(action.transfer) != null || (action.arrow.kind === "movement" && action.execution?.phase === "completed" && actor && pointDistanceFeet(actor, action.arrow.end) <= .6);
-        if (success) successfulReads.set(action.arrow.id, caughtAt(action.transfer) ?? run.elapsedMs);
+        if (success) successfulReads.set(readKey, caughtAt(action.transfer) ?? run.elapsedMs);
       }
     }
   }
@@ -186,7 +189,9 @@ function* simulateCounterLabTrial(profile: CounterLabProfile, mode: CounterLabMo
   if (shouldCancel()) throw new DOMException("Analysis cancelled", "AbortError");
   if (run.elapsedMs < run.durationMs) throw new Error("This possession exceeded the simulation limit · Shorten the play and try again");
   if (trace.at(-1)?.elapsedMs !== run.elapsedMs) append();
-  const { createdAdvantage, firstLostOpeningMs } = diagnoseOpenings(diagnosticTrace);
+  const steal = run.turnover ? { defenderId: run.turnover.defenderId, passerId: run.turnover.passerId, receiverId: run.turnover.receiverId, atMs: run.turnover.atMs } : null;
+  // Nobody on offense has an opening after a steal, but the steal is the reason.
+  const { createdAdvantage, firstLostOpeningMs } = diagnoseOpenings(steal ? diagnosticTrace.filter((frame) => frame.elapsedMs < steal.atMs - 1e-6) : diagnosticTrace);
   const passDiagnostics = [...passes.values()].sort((a, b) => a.atMs - b.atMs);
   const failed = passDiagnostics.find((pass) => pass.status === "failed" && pass.playerId != null);
   const firstBlockedPass = failed ? { ...failed, playerId: failed.playerId! } : null;
@@ -194,17 +199,21 @@ function* simulateCounterLabTrial(profile: CounterLabProfile, mode: CounterLabMo
   const lossFrame = firstLostOpeningMs == null ? null : trace.find((frame) => frame.elapsedMs >= firstLostOpeningMs)!;
   const events: NonNullable<CounterLabResult["firstBreakdown"]>[] = [];
   if (lossFrame) events.push({ kind: "opening-lost", atMs: firstLostOpeningMs!, sequence: lossFrame.sequence, actionId: null, playerId: lossFrame.ballHandlerId });
-  if (firstBlockedPass) events.push({ kind: "failed-pass", atMs: firstBlockedPass.atMs, sequence: firstBlockedPass.sequence, actionId: firstBlockedPass.actionId, playerId: firstBlockedPass.playerId });
+  const stolenPass = steal && passDiagnostics.find((pass) => pass.status === "failed" && Math.abs(pass.atMs - steal.atMs) < 1);
+  if (steal) events.push({ kind: "stolen-pass", atMs: steal.atMs, sequence: stolenPass?.sequence ?? null, actionId: stolenPass?.actionId ?? null, playerId: steal.receiverId });
+  if (firstBlockedPass && firstBlockedPass.actionId !== stolenPass?.actionId) events.push({ kind: "failed-pass", atMs: firstBlockedPass.atMs, sequence: firstBlockedPass.sequence, actionId: firstBlockedPass.actionId, playerId: firstBlockedPass.playerId });
   const actionDiagnostics = run.frame.execution ?? [];
   for (const action of actionDiagnostics) if (action.phase === "obstructed" || action.phase === "conflict") {
-    if (passDiagnostics.some((pass) => pass.actionId === action.actionId)) continue;
+    if (passDiagnostics.some((pass) => pass.actionId === action.actionId) || steal && Math.abs((action.completedAtMs ?? 0) - steal.atMs) < 1) continue;
     events.push({ kind: action.phase === "conflict" ? "action-conflict" : "obstructed-action", atMs: action.completedAtMs ?? action.startedAtMs ?? 0, sequence: action.sequence, actionId: action.actionId, playerId: action.actorId });
   }
   const firstBreakdown = events.sort((a, b) => a.atMs - b.atMs)[0] ?? null;
   const releasedAtMs = trace.find((frame) => frame.shotPhase === "air" || frame.shotPhase === "result")?.elapsedMs ?? null;
-  const recoveredAtMs = verifiedRecovery(diagnosticTrace, firstBreakdown?.atMs ?? null, [...successfulReads.values()], run.frame.shotQuality);
+  const ending = describeEnding(run.frame, 0);
+  const recoveredAtMs = verifiedRecovery(diagnosticTrace, firstBreakdown?.atMs ?? null, [...successfulReads.values()], ending.look);
 
-  const outcome = mode === "scripted" ? "Drawn actions only · Improvisation is off"
+  const outcome = steal ? `Defender ${steal.defenderId} stole the pass from Player ${steal.passerId} to Player ${steal.receiverId} at ${(steal.atMs / 1000).toFixed(1)}s`
+    : mode === "scripted" ? "Drawn actions only · Improvisation is off"
     : recoveredAtMs != null ? `Recovered after improvisation at ${(recoveredAtMs / 1000).toFixed(1)}s`
     : run.adaptiveActionsTaken ? `${run.adaptiveActionsTaken} adaptive attempt${run.adaptiveActionsTaken === 1 ? "" : "s"}; ${firstBreakdown ? "no verified recovery" : "no breakdown required recovery"}`
     : "No adaptive actions were attempted";
@@ -212,7 +221,7 @@ function* simulateCounterLabTrial(profile: CounterLabProfile, mode: CounterLabMo
   const advantageRelay = buildAdvantageRelay(diagnosticTrace, trace);
   return { key: `${profile.id}:${mode}`, profile, mode, shotRelease: run.frame.shotRelease, advantageRelay, score: Math.round(run.frame.shotQuality), finalShotQuality: run.frame.shotQuality, createdAdvantage, outcome,
     firstLostOpeningMs, firstBlockedPass, firstUnsafePass, passDiagnostics, firstBreakdown, releasedAtMs, adaptiveAttempts: run.adaptiveActionsTaken, adaptiveSuccesses: successfulReads.size, recoveredAtMs,
-    actionDiagnostics, actions, notice: lossFrame?.action ? `The opening closed during ${lossFrame.action}` : null, trace };
+    actionDiagnostics, actions, ending, steal, notice: lossFrame?.action ? `The opening closed during ${lossFrame.action}` : null, trace };
 }
 
 export type CounterLabDilemmaAnalysis = { summaries: DefenderDilemmaChoiceSummary[]; archives: Map<DefenderDilemmaChoice, ReplayArchive> };
@@ -223,6 +232,7 @@ export async function analyzeCounterLabDilemma(
   configuration: DefenderDilemmaConfiguration, seed: number,
   onProgress: (progress: DefenderDilemmaProgress) => void,
   shouldCancel: () => boolean = () => false,
+  ai?: CounterLabAI,
 ): Promise<CounterLabDilemmaAnalysis> {
   draft = structuredClone(draft);
   validateCounterLabInput(draft, [profile], [mode]);
@@ -232,7 +242,7 @@ export async function analyzeCounterLabDilemma(
       || configuration.stayWithPlayerId === configuration.tagPlayerId) throw new Error("Choose two different offensive players");
   if (!draft.defenders.some((defender) => defender.id === configuration.defenderId)) throw new Error("Choose a defender in this play");
   if (!draft.arrows.some((arrow) => arrow.id === configuration.actionId)) throw new Error("Choose a trigger action in this play");
-  const settings = trialSettings(profile, mode);
+  const settings = counterLabSettings(profile, mode, ai);
   const summaries: DefenderDilemmaChoiceSummary[] = [];
   const archives = new Map<DefenderDilemmaChoice, ReplayArchive>();
   for (const [choiceIndex, choice] of DILEMMA_CHOICES.entries()) {
@@ -280,8 +290,10 @@ export async function analyzeCounterLabDilemma(
   return { summaries, archives };
 }
 
+/** Records one variant's matchups in any order; the answers come back in the order asked. */
+export type RecordMatchups = (play: PlaybookDraft, matchups: Array<{ profile: CounterLabProfile; mode: CounterLabMode }>, recorded: (index: number) => void) => Promise<PackedCounterLabTrial[]>;
 export async function analyzeCounterLab(draft: PlaybookDraft, profiles: CounterLabProfile[], modes: CounterLabMode[], onProgress: (progress: CounterLabProgress) => void,
-  shouldCancel: () => boolean = () => false, onBaseline?: (results: CounterLabSummary[], archives: Map<string, ReplayArchive>) => void): Promise<CounterLabAnalysis> {
+  shouldCancel: () => boolean = () => false, onBaseline?: (results: CounterLabSummary[], archives: Map<string, ReplayArchive>) => void, ai?: CounterLabAI, record?: RecordMatchups): Promise<CounterLabAnalysis> {
   // Own the request across async progress callbacks; caller edits require a new analysis.
   draft = structuredClone(draft);
   profiles = structuredClone(profiles);
@@ -294,22 +306,31 @@ export async function analyzeCounterLab(draft: PlaybookDraft, profiles: CounterL
   const originals: CounterLabSummary[] = [];
   const candidates: CounterLabRepair[] = [];
   const total = (repairs.length + 1) * profiles.length * modes.length;
+  const matchups = profiles.flatMap((profile) => modes.map((mode) => ({ profile, mode })));
   let completed = 0;
   for (const variant of [{ id: "original", name: "Original play", play: draft, reason: "" }, ...repairs]) {
     const results: CounterLabSummary[] = [];
     const archives = new Map<string, ReplayArchive>();
-    let createRun: ReturnType<typeof prepareSimulationRun> | undefined;
-    for (const profile of profiles) for (const mode of modes) {
-      if (shouldCancel()) throw new DOMException("Analysis cancelled", "AbortError");
-      if (!createRun) {
-        // The original passed request validation; each private repair needs one check.
-        if (variant.id !== "original") validateCounterLabInput(variant.play, profiles, modes);
-        createRun = prepareSimulationRun(variant.play);
-      }
-      const { replay, summary: result } = await completedCounterLabTrialAsync(variant.play, profile, mode, shouldCancel, createRun, variant.id !== "original");
+    const isRepair = variant.id !== "original";
+    const report = (index: number) => {
+      const { profile, mode } = matchups[index];
+      onProgress({ completed: ++completed, total, label: `${profile.label} · ${mode === "scripted" ? "Drawn play" : "Adaptive offense"}`, stage: isRepair ? "repairs" : "defenses" });
+    };
+    if (shouldCancel()) throw new DOMException("Analysis cancelled", "AbortError");
+    // The original passed request validation; each private repair needs one check.
+    if (isRepair) validateCounterLabInput(variant.play, profiles, modes);
+    if (record) for (const [index, { replay, summary }] of (await record(variant.play, matchups, report)).entries()) {
+      const result = { ...summary, profile: matchups[index].profile };
       results.push(result); archives.set(`${variant.id}:${result.key}`, replay);
-      onProgress({ completed: ++completed, total, label: `${profile.label} · ${mode === "scripted" ? "Drawn play" : "Adaptive offense"}`, stage: variant.id === "original" ? "defenses" : "repairs" });
-      await yieldToWorker();
+    } else {
+      const createRun = prepareSimulationRun(variant.play);
+      for (const [index, { profile, mode }] of matchups.entries()) {
+        if (shouldCancel()) throw new DOMException("Analysis cancelled", "AbortError");
+        const { replay, summary: result } = await completedCounterLabTrialAsync(variant.play, profile, mode, shouldCancel, createRun, isRepair, ai);
+        results.push(result); archives.set(`${variant.id}:${result.key}`, replay);
+        report(index);
+        await yieldToWorker();
+      }
     }
     if (variant.id === "original") {
       originals.push(...results); archives.forEach((archive, key) => detailArchives.set(key, archive));

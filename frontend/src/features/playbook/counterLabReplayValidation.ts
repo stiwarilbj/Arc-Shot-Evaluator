@@ -108,7 +108,7 @@ export function decodeReplayForPlayback(archive: ReplayArchive): CounterLabFrame
     for (const id of value.involvedPlayerIds) check(player(id));
     for (const opportunity of value.opportunities) {
       check(record(opportunity) && ["shot", "pass", "drive"].includes(opportunity.kind as string) && player(opportunity.playerId));
-      check(finite(opportunity.quality) && finite(opportunity.score) && gap(opportunity.receiverGap) && gap(opportunity.laneGap));
+      check([undefined, 2, 3].includes(opportunity.points as undefined) && finite(opportunity.quality) && finite(opportunity.score) && gap(opportunity.receiverGap) && gap(opportunity.laneGap));
     }
     if (value.blockedPass !== null) {
       const pass = value.blockedPass;

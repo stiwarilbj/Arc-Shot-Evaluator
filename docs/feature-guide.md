@@ -250,8 +250,8 @@ run your drawing first, but attack early when a clearly better look opens, and f
 a new action when the drawn one breaks down · A crowded screen or cut no longer
 cancels the moves drawn after it · New possessions of the same play can take
 different turns, mostly on the first read after your drawing ends · My Role follows the drawing with the
-standard offense, and **Hold positions** turns the defense AI off · Counter Lab uses
-the standard AI on both sides, so a play can finish differently there
+standard offense, and **Hold positions** turns the defense AI off · Counter Lab has
+its own AI levels, so a play can finish differently there
 
 **Steals** end the possession when a Pro or Elite defender reaches a pass before the
 receiver · They’re occasional, and more likely on a long pass across a waiting
@@ -265,8 +265,8 @@ change · With AI vision on, the same options are numbered on the court
 **Test every defense**, under **Defense schemes**, runs the current play three times
 against each defense in the background and puts the toughest one first · It uses your
 AI levels, coverage, and skills, and leaves the board alone · Choose a row to use that
-defense on the next run · Results aren’t saved · Counter Lab is still the place to
-compare repairs with the standard AI
+defense on the next run · Results aren’t saved · Counter Lab runs more possessions,
+and is the place to test changes
 
 **AI vision** labels each defender’s current job during playback, such as **On
 ball**, **Help**, **Rim**, or **Recover**, with a line to the player they’re
@@ -279,7 +279,7 @@ look most · After a steal it shows who took which pass · A two counts as made 
 quality or better, and a three at 48%, because distance alone lowers its quality ·
 Those are simulator rules, not real-game probabilities · Walkthroughs and read
 checkpoints saved before threes had their own line keep the result they were saved
-with, and Counter Lab still uses 68% for both
+with, and Counter Lab uses 68% for both when both AI levels are Standard
 
 **Keep as a new play**, in the possession report, copies what really happened into a
 new, unsaved play: the moves you drew, the ones the AI added, where each one went,
@@ -477,7 +477,7 @@ Add Chalk Talk circles, spotlights, callouts, dashed lines, freehand marks, and 
 
 Each story is frozen to its recorded simulation and stays available after the play changes · Use **Rebuild from current play** to review a replacement before accepting it · Save the walkthrough into the draft, then save the play to persist it · Walkthroughs remain separate for Main and every ending · The focused view also has its own `#playbook/flipbook` URL · See the [Play Flipbook guide](playbook-flipbook.md) for editing, export, rebuild, and persistence details
 
-Playbook and Counter Lab also export recorded simulations as video, frame-by-frame PDF, or a ZIP of images · **Export current frame** saves a PNG or PDF with optional temporary notes and drawings · Counter Lab can include synchronized original and repair courts · See the [simulation export guide](simulation-export.md)
+Playbook and Counter Lab also export recorded simulations as video, frame-by-frame PDF, or a ZIP of images · **Current frame** saves a PNG or PDF with optional temporary notes and drawings · Counter Lab can include synchronized original and repair courts · See the [simulation export guide](simulation-export.md)
 
 ### Branch one opening into endings
 
@@ -620,32 +620,52 @@ Follow **Choose play → Test defenses → Inspect breakdown → Try repair**
 
 1. Load the current Playbook draft, a saved play, or a starter. **Test in Counter
    Lab** in Playbook transfers the current drawing without discarding its editor
-   state · The Lab sidebar keeps the chooser, arrow visibility, and test settings
-   accessible
-2. Test containment, help, switching, drop, hedge, and trapping by default. Advanced
-   settings expose additional strategies and eligible zones · Compare **Drawn
-   play**, which follows authored actions without voluntary improvisation, with
-   **Adaptive offense**, which can respond to the defense
-3. Select a defense/mode to inspect court playback, the timeline, involved players,
-   and the first breakdown · Sustained opening loss requires 300 ms of evidence;
-   unsafe-pass warnings are separate from confirmed execution failures · Plays
-   without a clear opening or breakdown are reported that way
-4. Inspect up to three verified repairs for the selected matchup. Candidates can
-   change screen/slip behavior, roll/pop choices, timing, spacing, or a pass
-   recipient · A repair must gain at least five quality points or resolve a genuine
-   breakdown without reducing final quality or introducing an earlier failure ·
-   Simply delaying failure does not qualify; sometimes no repair qualifies
-5. Compare original and repaired actions with synchronized playback. Desktop uses
-   side-by-side courts; narrow screens share a clock with an Original/Repair
-   toggle · Tradeoff summaries show regressions against other tested defenses
-6. **Save repair to Playbook** creates a separate editable copy with a fresh ID,
+   state
+2. Set up the test, then choose **Test defenses**:
+   - **Defenses**: six mixed looks, the man coverages, the zones and hybrids, or
+     **AI finds the toughest**, which plays every defense four times, tries the
+     two best zones with the two best man coverages, and keeps the toughest six.
+     **Pick each defense** in the sidebar sets your own list. Zones need five
+     defenders
+   - **Possessions each**: 4, 8, or 16 per defense, or 1 from the exact drawn
+     spots. After the first possession, everyone starts up to nine inches off
+     their spot, the same way every time, so two tests of a play match
+   - **Offense runs**: **Only the drawn play** runs your moves and shoots with
+     whoever has the ball at the end. **With improvising** runs them, takes an open
+     shot, and makes its own moves when they stop working. Both run by default
+   - **Offense AI** and **Defense AI**: Standard, Pro, or Elite, the same levels as
+     Playbook. Both start at Elite, and Pro and Elite defenders can steal passes.
+     Standard on both sides uses the earlier AI, which doesn’t steal
+3. Read the answer at the top: the toughest and easiest defense. The cards below
+   run from toughest to easiest and show how often the play scored, its average
+   look, and steals. The mark on each bar is 68, the look that goes in. Threes are
+   shown on the same scale as twos
+4. Choose a defense, then any numbered possession to watch it. The panel beside the
+   court explains how that possession ended and where it first broke down: a lost
+   opening, a stolen or failed pass, or a blocked move. A lost opening needs 300 ms
+   of evidence, and a contested pass that still arrived is listed separately
+5. Try up to three changes for that defense. Some adjust one move: a slip, a pop,
+   timing, spacing, or another receiver. **Written by the AI** marks a whole new
+   play drawn from the offense’s best possession. Each one shown did better on
+   possessions it wasn’t chosen from, by at least five points of average look or
+   half a point per possession, and did not lower the other. **Compare all tested
+   defenses** shows where it does worse. Sometimes nothing helps
+6. Compare the original and changed play side by side, possession by possession.
+   Narrow screens use an Original/Repair toggle
+7. **Save repair to Playbook** creates a separate editable copy with a fresh ID,
    preserving the original · The editor still protects an unsaved draft
 
-Analysis runs in a browser worker on both targets, with progress and cancellation ·
-Baseline results appear before repair testing finishes · Replay pauses when the
-workspace or browser tab becomes hidden · Playbook edits do not erase an existing
-Lab report; explicitly importing another play or reloading does · Reports remain
-in memory, while saved repairs use ordinary Playbook persistence
+With 1 possession, a change instead needs five more points of shot quality, or a
+cleared breakdown without a worse shot or an earlier failure, and the AI doesn’t
+write counters
+
+Analysis runs in your browser on both targets, spread over several background
+workers when the computer has more than two processor cores, with progress and
+cancellation · Defense results appear before the changes are tested · Replay pauses
+when the workspace or browser tab becomes hidden · Playbook edits do not erase an
+existing Lab report; importing another play, changing the test, or reloading does ·
+Reports and test settings stay in memory, while saved repairs use ordinary Playbook
+persistence
 
 Quality is a **simulation score**, not a real-game scoring probability · See the
 [recorded movement audit](movement-audit.json) and
@@ -654,7 +674,7 @@ engine and persistence verification
 
 ### Advantage Relay
 
-Expand **Advantage Relay** above the replay court to follow recorded openings
+Expand **Advantage Relay** below the replay to follow recorded openings
 through the selected defense and offense mode · **Opening created** marks the
 first eligible option, including an opening already available at the start ·
 **Opening lost** marks the first below-threshold sample after the same 300 ms
@@ -685,7 +705,7 @@ and **Tag**, then choose an authored trigger action and one of its actual record
 release milestones · Use the court selectors or the accessible player lists
 
 Counter Lab replays **Stay with**, **Tag**, and **Split the difference** from the
-same starting play, defense, offense behavior, and deterministic seed · The
+same starting play, defense, offense behavior, AI levels, and deterministic seed · The
 defender begins its commitment only when the trigger action actually starts and
 returns at the selected recorded event · If either event does not occur, the
 result says so and never substitutes the action’s scheduled time

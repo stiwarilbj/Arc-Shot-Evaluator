@@ -6,9 +6,9 @@ Playbook and Counter Lab can export the court as it appeared in the current simu
 
 ## Open the export preview
 
-Choose **Export replay** to capture the current Playbook session or selected Counter Lab replay · If Playbook has no active simulation, it starts a disposable recording with the current settings and resolves an automatic defense once · Counter Lab uses its existing replay details without rerunning analysis
+Choose **Export replay** in Playbook to capture the current session, or **Export** below a Counter Lab court to capture the possession on screen · If Playbook has no active simulation, it starts a disposable recording with the current settings and resolves an automatic defense once · Counter Lab uses its existing replay details without rerunning analysis
 
-Choose **Export current frame** for a single image or PDF page · The preview opens paused and includes the current court positions, selected ending or replay, theme, route visibility, and spacing-gate display where available · Counter Lab can select **Synchronized comparison** to include the original and repair courts on the same time scale
+Choose **Current frame** in the preview for a single image or PDF page · The preview opens paused and includes the current court positions, selected ending or replay, theme, route visibility, and spacing-gate display where available · Counter Lab can select **Synchronized comparison** to include the original and repair courts on the same time scale
 
 ## Choose a format
 

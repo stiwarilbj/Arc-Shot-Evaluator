@@ -1,7 +1,7 @@
-import type { CounterLabFrame } from "./counterLabTypes.ts";
+import type { CounterLabFrame, CounterLabSummary } from "./counterLabTypes.ts";
 
-type ReplaySelection = { id: string; key: string; repairId: string };
-type DecodedReplay = { original: CounterLabFrame[]; repaired: CounterLabFrame[] | null };
+type ReplaySelection = { id: string; key: string; repairId: string; possession?: number };
+type DecodedReplay = { original: CounterLabFrame[]; repaired: CounterLabFrame[] | null; summaries?: { original: CounterLabSummary; repaired: CounterLabSummary | null } };
 
 // Account conservatively for decoded objects, slots and strings, including
 // shared metadata only once within a comparison. Stop at the cache budget.
@@ -22,7 +22,7 @@ function replayBytes(value: unknown, limit: number, seen = new Set<object>()): n
 export function createDecodedReplayCache(maxBytes = 8 * 1024 * 1024, maxEntries = 4) {
   let analysisId: string | null = null, bytes = 0;
   const entries = new Map<string, { replay: DecodedReplay; bytes: number }>();
-  const keyOf = (selection: ReplaySelection) => JSON.stringify([selection.id, selection.key, selection.repairId]);
+  const keyOf = (selection: ReplaySelection) => JSON.stringify([selection.id, selection.key, selection.repairId, selection.possession ?? 0]);
   return {
     reset(id: string | null) {
       if (id === analysisId) return;
@@ -45,7 +45,7 @@ export function createDecodedReplayCache(maxBytes = 8 * 1024 * 1024, maxEntries 
       // arrays too. Playback creates interpolated copies, never mutates traces.
       Object.freeze(replay.original);
       if (replay.repaired) Object.freeze(replay.repaired);
-      const retained = Object.freeze({ original: replay.original, repaired: replay.repaired });
+      const retained = Object.freeze({ ...replay });
       const previous = entries.get(key);
       if (previous) { bytes -= previous.bytes; entries.delete(key); }
       while (entries.size >= maxEntries || bytes + size > maxBytes) {

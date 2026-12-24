@@ -1270,7 +1270,8 @@ export type CounterLabObservation = {
   ballHandlerId: number | null;
   ballPhase: BallPhase;
   assignments: Array<{ defenderId: number; playerId: number }>;
-  opportunities: Array<{ kind: LiveReadChoice["kind"]; playerId: number; quality: number; score: number; receiverGap: number; laneGap: number }>;
+  /** `points` appears once threes have their own make line. */
+  opportunities: Array<{ kind: LiveReadChoice["kind"]; playerId: number; quality: number; score: number; receiverGap: number; laneGap: number; points?: 2 | 3 }>;
   blockedPass: { actionId: string; sequence: number; playerId: number; receiverGap: number; laneGap: number } | null;
   involvedPlayerIds: number[];
   activeRoutes: CourtRoute[];
@@ -1284,7 +1285,10 @@ export type CounterLabObservation = {
 /** Return a compact, evidence-based view of the current possession for Counter Lab. */
 export function observeCounterLabRun(run: SimulationRun, hoop = HOOP_POINT): CounterLabObservation {
   refreshSimulationAttributes(run.attributes, run.players, run.defenders);
-  const { choices } = liveReadChoices(run, hoop);
+  // A planned offense weighs several versions of the same drive or pass. Report
+  // its favorite of each, so every option on the court appears once.
+  const every = liveReadChoices(run, hoop).choices;
+  const choices = every.filter((choice, index) => every.findIndex((other) => other.kind === choice.kind && other.player.id === choice.player.id) === index);
   const activeActions = run.actions.filter((candidate) => actionIsObservable(candidate, run) && !failedTransfer(candidate.transfer)
     && run.elapsedMs >= candidate.startTime - 1e-6
     && run.elapsedMs < candidate.startTime + candidate.durationMs + 1e-6);
@@ -1317,6 +1321,7 @@ export function observeCounterLabRun(run: SimulationRun, hoop = HOOP_POINT): Cou
       score: choice.score,
       receiverGap: choice.receiverGap,
       laneGap: choice.laneGap,
+      ...(run.settings.aiVersion === 3 ? { points: choice.plan?.points ?? (choice.expectedPoints > choice.quality * 0.025 ? 3 as const : 2 as const) } : {}),
     })),
     blockedPass,
     involvedPlayerIds: [...new Set([
@@ -4344,8 +4349,27 @@ function advanceStep(run: SimulationRun, stepMs: number, hoop: CourtPoint) {
     resolveAdaptiveRead(run, hoop);
   }
   recordRouteHistory(run);
-  run.frame = frameFor(run);
+  if (!quietRuns.has(run)) run.frame = frameFor(run);
   executionAuditors.get(run)?.(inspectSimulationExecution(run));
+}
+
+/** Runs nobody watches. Display frames are only ever read by viewers, so
+ * leaving them out of these changes the time taken and nothing else. */
+const quietRuns = new WeakSet<SimulationRun>();
+
+/** Play a possession to its end and return only its last frame. */
+export function finishSimulationQuietly(run: SimulationRun, hoop = HOOP_POINT): SimulationFrame {
+  quietRuns.add(run);
+  try {
+    let steps = 0;
+    while (run.elapsedMs < run.durationMs) {
+      if (steps++ >= 20_000) throw new Error("This possession exceeded the simulation limit · Shorten the play and try again");
+      advanceSimulationState(run, SIMULATION_STEP_MS, run.settings, hoop);
+    }
+  } finally { quietRuns.delete(run); }
+  run.frame = frameFor(run);
+  run.previousFrame = run.frame;
+  return copyFrame(run.frame);
 }
 
 function spacingGateUnavailableReason(run: SimulationRun, gate: SpacingGate) {
@@ -4468,7 +4492,7 @@ export function advanceSimulationState(run: SimulationRun, deltaMs: number, sett
     if (run.accumulatorMs + 1e-6 < stepMs) break;
     const tickStart = run.elapsedMs;
     const tickEnd = Math.min(run.durationMs, tickStart + stepMs);
-    run.previousFrame = copyFrame(run.frame);
+    if (!quietRuns.has(run)) run.previousFrame = copyFrame(run.frame);
     while (run.elapsedMs + 1e-6 < tickEnd) {
       const boundary = nextTimeBoundary(run, tickEnd);
       const sliceMs = Math.max(0, boundary - run.elapsedMs);

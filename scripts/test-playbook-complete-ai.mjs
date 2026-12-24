@@ -114,7 +114,7 @@ if (!isMainThread) {
   const everyPlay = Promise.all([totals('elite', 'elite'), totals('elite', 'standard'), totals('elite', 'elite', { aiVersion: 2 })]);
 
   assert.deepEqual([PLAYBOOK_DEFAULT_SETTINGS.aiVersion, PLAYBOOK_DEFAULT_SETTINGS.steals], [3, true]);
-  assert.equal('aiVersion' in DEFAULT_SIMULATION_SETTINGS, false, 'Counter Lab keeps one make line');
+  assert.equal('aiVersion' in DEFAULT_SIMULATION_SETTINGS, false, 'the earlier AI keeps one make line');
 
   // Threes score differently at every AI level, so the version always stays on
   // the record, and an open average three is worth taking while a forced one isn't.

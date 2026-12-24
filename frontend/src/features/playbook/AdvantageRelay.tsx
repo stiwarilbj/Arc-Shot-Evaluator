@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { ChevronDown, ChevronRight, CircleDot, CornerDownRight, Minus, Sparkles } from "lucide-react";
+import { openingLook } from "./counterLabTypes.ts";
 import type { AdvantageRelay, AdvantageRelayEvent, AdvantageRelaySupportingTransfer, CounterLabMode, CounterLabProfile } from "./counterLabTypes.ts";
 
 export type AdvantageRelaySelection =
@@ -127,7 +128,7 @@ function EvidenceCard({ side, selection }: { side: AdvantageRelaySide; selection
   const event = selection.value;
   const evidence = event.evidence;
   const primary = event.kind === "transferred" ? event.transfer?.continuationOpportunity
-    : [...evidence.opportunities].sort((a, b) => b.quality - a.quality || b.score - a.score || a.playerId - b.playerId || a.kind.localeCompare(b.kind))[0] ?? null;
+    : [...evidence.opportunities].sort((a, b) => openingLook(b) - openingLook(a) || b.score - a.score || a.playerId - b.playerId || a.kind.localeCompare(b.kind))[0] ?? null;
   const alternatives = evidence.opportunities.filter((option) => !primary || option.playerId !== primary.playerId || option.kind !== primary.kind);
   const assignment = primary ? evidence.assignments.find((item) => item.playerId === primary.playerId) : null;
   return <article className="counter-relay-evidence">
@@ -138,11 +139,11 @@ function EvidenceCard({ side, selection }: { side: AdvantageRelaySide; selection
     <dl>
       <div><dt>Action</dt><dd>{evidence.action ? `${evidence.action}${evidence.sequence ? ` · Move ${evidence.sequence}` : ""}` : evidence.actionId ? `Recorded action · Move ${evidence.sequence ?? "—"}` : "No active authored action"}</dd></div>
       <div><dt>Possession</dt><dd>{evidence.ballHandlerId == null ? "No held-ball handler recorded" : `Player ${evidence.ballHandlerId} held the ball`}</dd></div>
-      <div><dt>Opportunity</dt><dd>{primary ? `Player ${primary.playerId} · ${optionLabel(primary.kind)} · simulation quality ${primary.quality.toFixed(1)} · score ${primary.score.toFixed(1)}` : "No eligible option recorded at this sample"}</dd></div>
+      <div><dt>Opportunity</dt><dd>{primary ? `Player ${primary.playerId} · ${optionLabel(primary.kind)} · simulation quality ${primary.quality.toFixed(1)}${primary.points === 3 ? " (three)" : ""} · score ${primary.score.toFixed(1)}` : "No eligible option recorded at this sample"}</dd></div>
       {primary ? <div><dt>Recorded separation</dt><dd>{gap(primary.receiverGap)} from the nearest defender · Passing-lane clearance {gap(primary.laneGap)}{assignment ? ` · Defender ${assignment.defenderId} assigned to Player ${assignment.playerId}` : ""}</dd></div> : null}
       {event.transfer ? <div><dt>Transfer evidence</dt><dd>{event.transfer.kind} · Player {event.transfer.giverId} to Player {event.transfer.receiverId} · released {at(event.transfer.releasedAtMs)} · caught {at(event.transfer.caughtAtMs)} · eligible continuation {at(event.transfer.continuationAtMs)}</dd></div> : null}
     </dl>
-    {alternatives.length ? <div className="counter-relay-alternatives"><strong>Other available opportunities at this sample</strong><ul>{alternatives.map((option, index) => <li key={`${option.playerId}-${option.kind}-${index}`}>Player {option.playerId} · {optionLabel(option.kind)} · quality {option.quality.toFixed(1)} · separation {gap(option.receiverGap)} · lane {gap(option.laneGap)}</li>)}</ul></div> : null}
+    {alternatives.length ? <div className="counter-relay-alternatives"><strong>Other available opportunities at this sample</strong><ul>{alternatives.map((option, index) => <li key={`${option.playerId}-${option.kind}-${index}`}>Player {option.playerId} · {optionLabel(option.kind)} · quality {option.quality.toFixed(1)}{option.points === 3 ? " (three)" : ""} · separation {gap(option.receiverGap)} · lane {gap(option.laneGap)}</li>)}</ul></div> : null}
     {event.kind === "transferred" ? <p className="counter-relay-caveat">The record shows a confirmed catch and eligible continuation · It does not establish why the receiver became available</p> : null}
   </article>;
 }
