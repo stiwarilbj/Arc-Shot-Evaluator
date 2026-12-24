@@ -149,6 +149,9 @@ export interface PlaybookArrow {
   recipient_id?: number;
   /** Destination after a pick-and-pop or pin-down screen. */
   exit_target?: CourtPoint;
+  /** Which way around an on-ball screen its handler goes. Kept from a played
+   * possession; without it the engine picks by the screener's number. */
+  use_side?: 1 | -1;
 }
 
 

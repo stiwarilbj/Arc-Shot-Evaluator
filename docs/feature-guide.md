@@ -282,7 +282,8 @@ checkpoints saved before threes had their own line keep the result they were sav
 with, and Counter Lab still uses 68% for both
 
 **Keep as a new play**, in the possession report, copies what really happened into a
-new, unsaved play: the moves you drew, the ones the AI added, and where each one went ·
+new, unsaved play: the moves you drew, the ones the AI added, where each one went,
+and which side of an AI screen the ball handler used ·
 Edit, save, or run it like any other play · Lineup, skills, and starting spots come
 along; endings, lessons, and timing details don’t · The AI still reads the defense
 when you run it, so it can finish differently · A possession you edited while paused

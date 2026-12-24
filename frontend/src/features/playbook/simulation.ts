@@ -558,6 +558,7 @@ function buildActions(source: PlaybookDraft, includePositionSnapshots = false): 
         controlOffset,
         partnerId,
         partnerStart: partnerId == null ? null : { ...handler! },
+        ...(isScreen && arrow.use_side ? { useSide: arrow.use_side } : {}),
         timingWaits: arrow.timingPlan?.waits ?? [],
         timingSyncId: arrow.timingPlan?.syncId,
       };

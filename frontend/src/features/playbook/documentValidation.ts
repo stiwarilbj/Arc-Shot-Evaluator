@@ -64,6 +64,7 @@ export function validatePlaybookDocument(value: unknown, shouldValidateTimingEdg
     point(arrow.start); point(arrow.end);
     if (arrow.control != null) point(arrow.control);
     if (arrow.exit_target != null) point(arrow.exit_target);
+    if (arrow.use_side !== undefined) check((arrow.use_side === 1 || arrow.use_side === -1) && ["screen", "slip-screen", "pick-roll", "pick-pop"].includes(arrow.kind), "Only an on-ball screen has a side, 1 or -1");
     for (const field of ["actor_id", "recipient_id", "screener_id", "handler_id", "cutter_id"]) {
       const id = arrow[field];
       check(id == null || integer(id) && playerIds.has(id), "Action participants must be offensive players");

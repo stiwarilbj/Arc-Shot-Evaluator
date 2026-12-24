@@ -23,8 +23,14 @@ const worth = (frame) => frame.shotResult === 'made' ? frame.shotRelease.shooter
 if (!isMainThread) {
   const { drawPossession } = await import('../frontend/src/features/playbook/possessionDrawing.ts');
   const { validatePlaybookDocument } = await import('../frontend/src/features/playbook/documentValidation.ts');
+  const { mirrorPlaybook } = await import('../frontend/src/features/playbook/mirrorPlay.ts');
+  // Which side of the screen the handler's route really passes, from the court itself.
+  const sideOf = (step) => {
+    const start = step.partnerStart, screen = step.arrow.end, around = step.execution.paths.get(step.partnerId).points[1];
+    return Math.sign((screen.x - start.x) * (around.y - start.y) - (screen.y - start.y) * (around.x - start.x));
+  };
   const { offense, defense, extra } = workerData;
-  const total = { possessions: 0, points: 0, threes: 0, forced: 0, steals: 0, screens: 0, kept: 0, screen: null };
+  const total = { possessions: 0, points: 0, threes: 0, forced: 0, steals: 0, screens: 0, kept: 0, screen: null, sides: [], againstNumber: 0, reused: 0 };
   for (const source of STARTER_PLAYS) for (const [defenseScheme, defenseStrategy] of [['man-to-man', 'switch'], ['zone-2-3', 'help'], ['pack-line', 'drop']]) {
     const settings = settingsFor(offense, defense, { defenseScheme, defenseStrategy, ...extra });
     const run = createSimulationRun(source, settings, undefined, { seed: 42 }), frame = finish(run), label = `${source.name} against ${defenseScheme}`;
@@ -73,6 +79,25 @@ if (!isMainThread) {
       }
     }
     if (holder !== null) assert.equal(holder, frame.shotRelease.shooter.id, `${label}: the drawing ends with the shooter`);
+
+    // A screen the AI called keeps the side its user went, whoever set it.
+    for (const step of run.actions.filter((item) => item.arrow.id === 'adaptive-read-screen' && item.execution?.usedAtMs != null)) {
+      const drawn = arrows.find((arrow) => arrow.kind === step.arrow.kind && arrow.screener_id === step.actorId && arrow.handler_id === step.partnerId && pointDistanceFeet(arrow.end, step.arrow.end) < 0.1);
+      assert.equal(drawn?.use_side, step.useSide, `${label}: the drawing keeps the side of the screen`);
+      assert.equal(sideOf(step), step.useSide);
+      total.sides.push(step.useSide);
+      if (step.useSide !== (step.actorId % 2 ? -1 : 1)) total.againstNumber++;
+      const alone = { ...structuredClone(source), arrows: [{ ...drawn, sequence: 1 }] };
+      for (const [copy, side] of [[alone, step.useSide], [mirrorPlaybook(alone), -step.useSide]]) {
+        validatePlaybookDocument(structuredClone(copy));
+        const again = createSimulationRun(copy, { ...DEFAULT_SIMULATION_SETTINGS, offenseMode: 'scripted' }, undefined, { seed: 1 });
+        const bound = again.actions.find((item) => item.arrow.id === drawn.id);
+        for (let tick = 0; tick < 200 && !bound.execution?.paths.get(bound.partnerId); tick++) advanceSimulationState(again, 50);
+        if (bound.partnerId !== step.partnerId) continue;
+        total.reused++;
+        assert.equal(sideOf(bound), side, `${label}: the kept screen is used from the same side`);
+      }
+    }
     total.kept++;
   }
   parentPort.postMessage(total);
@@ -184,6 +209,9 @@ if (!isMainThread) {
   assert.ok(elite.threes > older.threes * 2, `threes are back in the offense (${line})`);
   assert.ok(elite.forced <= 4, `hopeless ones aren't (${elite.forced} forced, ${line})`);
   assert.ok(elite.screens >= 8 && elite.screen, `the offense calls its own screens (${line})`);
+  const sides = [...elite.sides, ...againstStandard.sides];
+  assert.ok(sides.includes(1) && sides.includes(-1) && elite.againstNumber + againstStandard.againstNumber > 0, 'both sides of a screen were drawn');
+  assert.ok(elite.reused + againstStandard.reused >= 8, `kept screens were run again (${elite.reused + againstStandard.reused})`);
   assert.ok(each(againstStandard, 'points') > each(elite, 'points') + 0.3, `Elite defense still matters (${line})`);
   assert.ok(each(elite, 'steals') < 0.12, line);
   console.log(`Third-generation Playbook AI checks passed · ${line}`);

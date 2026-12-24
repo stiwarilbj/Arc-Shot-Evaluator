@@ -98,7 +98,7 @@ def _validate(value: object) -> dict:
             raise HTTPException(400, "Pocket action identities must be unique")
         action_ids.add(action_id)
         arrow = raw.get("arrow")
-        if not isinstance(arrow, dict) or set(arrow) - {"id", "kind", "start", "end", "sequence", "path", "control", "timing", "exit_target"} or not isinstance(arrow.get("kind"), str) or arrow["kind"] not in KINDS or arrow.get("id") != action_id:
+        if not isinstance(arrow, dict) or set(arrow) - {"id", "kind", "start", "end", "sequence", "path", "control", "timing", "exit_target", "use_side"} or not isinstance(arrow.get("kind"), str) or arrow["kind"] not in KINDS or arrow.get("id") != action_id:
             raise HTTPException(400, "Pocket route is invalid")
         clean_arrow = {"id": action_id, "kind": arrow["kind"], "start": _point(arrow.get("start"), "Pocket route start"), "end": _point(arrow.get("end"), "Pocket route end")}
         sequence = arrow.get("sequence")
@@ -116,6 +116,10 @@ def _validate(value: object) -> dict:
         for point_key, label in (("control", "Pocket curve control"), ("exit_target", "Pocket screen exit")):
             if arrow.get(point_key) is not None:
                 clean_arrow[point_key] = _point(arrow[point_key], label)
+        if "use_side" in arrow:
+            if isinstance(arrow["use_side"], bool) or arrow["use_side"] not in (1, -1) or arrow["kind"] not in {"screen", "slip-screen", "pick-roll", "pick-pop"}:
+                raise HTTPException(400, "Only an on-ball screen has a side, 1 or -1")
+            clean_arrow["use_side"] = int(arrow["use_side"])
         timing = arrow.get("timing", 1.2)
         if isinstance(timing, bool) or not isinstance(timing, (int, float)) or not math.isfinite(timing) or not .5 <= timing <= 4:
             raise HTTPException(400, "Pocket move duration must be 0.5-4 seconds")

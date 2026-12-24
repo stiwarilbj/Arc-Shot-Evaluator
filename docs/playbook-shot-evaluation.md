@@ -109,7 +109,8 @@ and without changing the run.
 A cutter can also reach back for a pass that trails them, so a thrown pass no longer
 ends a possession on the floor. `drawPossession` turns a finished run into arrows for
 **Keep as a new play**, adding a cut wherever a player drifted more than 4 feet between
-moves.
+moves. A screen the AI called also saves `use_side`, so its handler goes around the same
+side again and a flipped play uses the other one.
 
 Run `npm run test:playbook-ai` from `frontend/`. It checks that standard matches the
 original behavior, that the smarter levels replay exactly from a recording, that

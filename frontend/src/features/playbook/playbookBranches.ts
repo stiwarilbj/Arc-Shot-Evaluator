@@ -127,7 +127,7 @@ export function branchActionStatus(path: PlaybookArrow[], main: PlaybookArrow[],
     start: arrow.start, end: arrow.end, control: arrow.control ?? null, exit_target: arrow.exit_target ?? null,
     actor_id: arrow.actor_id ?? null, recipient_id: arrow.recipient_id ?? null, screener_id: arrow.screener_id ?? null,
     handler_id: arrow.handler_id ?? null, cutter_id: arrow.cutter_id ?? null,
-    timingPlan: arrow.timingPlan ?? null,
+    use_side: arrow.use_side ?? null, timingPlan: arrow.timingPlan ?? null,
   });
   return signature(current) === signature(original) ? null : "changed";
 }

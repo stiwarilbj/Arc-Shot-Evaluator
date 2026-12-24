@@ -52,7 +52,7 @@ function drawStep(step: Step): PlaybookArrow | null {
   const offBall = arrow.kind === "off-ball-screen" || arrow.kind === "pin-down";
   return { ...common, start: round(state.setAtMs == null ? start : step.plannedStart ?? start), end: round(arrow.end), screener_id: step.actorId,
     ...(offBall && step.recipientId != null ? { cutter_id: step.recipientId } : {}),
-    ...(!offBall && step.partnerId != null ? { handler_id: step.partnerId } : {}),
+    ...(!offBall && step.partnerId != null ? { handler_id: step.partnerId, ...(step.useSide ? { use_side: step.useSide } : {}) } : {}),
     ...(arrow.exit_target ? { exit_target: round(arrow.exit_target) } : {}) };
 }
 

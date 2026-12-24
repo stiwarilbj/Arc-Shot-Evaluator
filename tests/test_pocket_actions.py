@@ -77,6 +77,16 @@ def test_create_read_update_and_delete_round_trip_with_revisions(client, tmp_pat
     assert client.get(f"/api/pocket-actions/{saved['id']}").status_code == 404
 
 
+def test_a_screen_keeps_the_side_its_handler_goes(client):
+    document = pocket_document()
+    arrow = document["actions"][1]["arrow"]
+    arrow.update(kind="pick-roll", use_side=-1)
+    document["actions"][1]["participants"] = {"screener": "role-handler", "handler": "role-wing"}
+    created = client.post("/api/pocket-actions", json=document)
+    assert created.status_code == 201
+    assert created.json()["actions"][1]["arrow"]["use_side"] == -1
+
+
 @pytest.mark.parametrize(
     "change",
     [
@@ -87,6 +97,8 @@ def test_create_read_update_and_delete_round_trip_with_revisions(client, tmp_pat
         lambda value: value["actions"][1]["waits"][0].update(event="cycle"),
         lambda value: value["actions"][0]["arrow"].update(end={"x": float("nan"), "y": 20}),
         lambda value: value["actions"][1]["arrow"].pop("control"),
+        lambda value: value["actions"][1]["arrow"].update(use_side=1),
+        lambda value: value["actions"][1]["arrow"].update(kind="pick-roll", use_side=2),
         lambda value: value.update(unused="extra"),
         lambda value: value.update(createdAt="not a date"),
     ],

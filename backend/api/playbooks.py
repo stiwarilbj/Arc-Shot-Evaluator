@@ -1071,6 +1071,10 @@ def _document(payload: object, *, playbook_id: str, created_at: str | None = Non
                 raise HTTPException(400, "Action participants must be offensive players")
         if arrow.get("exit_target") is not None:
             _point(arrow["exit_target"], "Screen exit target")
+        if "use_side" in arrow:
+            if not _integer(arrow["use_side"]) or arrow["use_side"] not in (1, -1) or arrow["kind"] not in {"screen", "slip-screen", "pick-roll", "pick-pop"}:
+                raise HTTPException(400, "Only an on-ball screen has a side, 1 or -1")
+            clean_arrow["use_side"] = int(arrow["use_side"])
         if arrow["kind"] in {"screen", "slip-screen", "pick-roll", "pick-pop"}:
             screener_id, handler_id = arrow.get("screener_id"), arrow.get("handler_id")
             if arrow["kind"] == "pick-pop" and (screener_id is None or handler_id is None):

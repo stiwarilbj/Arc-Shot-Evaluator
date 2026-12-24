@@ -73,6 +73,18 @@ const implicitScreenPocket = createPocketFromSelection(implicitScreenSource, ['i
 assert.equal(implicitScreenPocket.actions[0].participants.screener, implicitScreenPocket.roles.find((role) => role.sourcePlayerId === screener.id)?.id, 'capture uses the engine-bound actor when a screen has no explicit screener ID');
 assert.ok(implicitScreenPocket.actions[0].participants.handler, 'capture preserves the engine-bound live handler as the screen partner');
 
+// A kept screen remembers which side its handler goes, and a mirrored copy goes the other way.
+const sidedSource = structuredClone(implicitScreenSource);
+Object.assign(sidedSource.arrows[0], { use_side: 1 });
+const sidedPocket = createPocketFromSelection(sidedSource, ['implicit-screen'], 'Kept screen side');
+const sidedRoles = Object.fromEntries(sidedPocket.roles.map((role, index) => [role.id, index + 1]));
+assert.deepEqual([false, true].map((mirrored) => transformPocketActions(sidedPocket, sidedRoles, { anchor: { x: 50, y: 60 }, rotation: 0, mirrored }).arrows[0].use_side), [1, -1]);
+for (const use_side of [0, '1', true]) {
+  const broken = structuredClone(sidedPocket);
+  broken.actions[0].arrow.use_side = use_side;
+  assert.throws(() => validatePocketAction(broken), /details are invalid/);
+}
+
 const stripped = createPocketFromSelection(source, ['curved-cut'], 'Independent', true);
 assert.equal(stripped.actions[0].waits.length, 0, 'explicit removal strips waits whose sources were not captured');
 assert.equal(stripped.actions.every((action) => !action.syncGroup), true, 'partial pinned groups become unpinned in the saved copy');
