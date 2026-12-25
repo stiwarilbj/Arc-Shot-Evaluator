@@ -37,10 +37,12 @@ export function possessionReport(frame: SimulationFrame): PossessionReport | nul
   };
 }
 
-/** Summarize a possession that ended on a stolen pass. */
+/** Summarize a possession that ended on a stolen pass or a stripped dribble. */
 export function turnoverReport(frame: SimulationFrame) {
   const steal = frame.turnover;
   if (!steal) return null;
-  return { defenderId: steal.defenderId, seconds: steal.atMs / 1000, pass: `Player ${steal.passerId} to player ${steal.receiverId}`,
-    takeaway: `Defender ${steal.defenderId} beat the ball to the passing lane` };
+  const thief = { defenderId: steal.defenderId, seconds: steal.atMs / 1000 };
+  return steal.receiverId === null
+    ? { ...thief, title: "Stripped dribble", lost: { label: "Lost by", text: `Player ${steal.passerId}` }, takeaway: `Two defenders closed in and defender ${steal.defenderId} knocked it loose` }
+    : { ...thief, title: "Stolen pass", lost: { label: "Pass", text: `Player ${steal.passerId} to player ${steal.receiverId}` }, takeaway: `Defender ${steal.defenderId} beat the ball to the passing lane` };
 }

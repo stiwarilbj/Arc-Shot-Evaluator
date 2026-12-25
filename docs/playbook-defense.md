@@ -83,7 +83,7 @@ bounded collision correction.
 
 The optional `defenseAI` setting adds sharper individual positioning on top of
 these duties. The first version never changes who owns a duty, a scheme, or a screen
-coverage; versions 2 and 3 add the team play described below.
+coverage; later versions add the team play described below.
 Omitting it, or choosing `standard`, keeps the behavior described above. Playbook
 and Counter Lab start at `elite`. `off` (Hold positions) ignores it.
 
@@ -109,21 +109,35 @@ From `aiVersion: 2`, Pro and Elite also play as a team:
   are safe. Elite defenders leave their player only when `passingLanes.ts` says
   they arrive first; the offense uses the same calculation to avoid those passes.
 
-With `aiVersion: 3`, Elite guards the three-point line as a team. When a pass is on its
+From `aiVersion: 3`, Elite guards the three-point line as a team. When a pass is on its
 way, the closest defender runs at the catch if the receiver's own defender is at least
 2 feet farther. Off the ball, Elite also gives up less help near good shooters, by 2.5
 feet for each point of shooting threat above average. Pro is unchanged: neither change
 made a measurable difference there.
 
-A steal fails the pass, leaves the shot unresolved, and adds `turnover` to the frame
-with the defender, passer, receiver, time, and place.
+With `aiVersion: 4`, both levels defend the rim and the shot together:
+
+- **Wall**: the last defender meets a driver 3 feet in front of the rim, and any helper
+  set between the ball and the basket holds position when bodies meet, as the on-ball
+  defender already did. That covers helpers within 6 feet of the driver at Elite and 5
+  at Pro. Pro defenders also commit further to cutting off a drive.
+- **Swarm**: once a shot starts, every defender within 14 feet at Elite, or 9 at Pro,
+  runs at the shooter. Before, only the nearest two did.
+- **Strips**: with `steals` on, two defenders within 2.9 feet of a dribbler for 400 ms at
+  Elite, or 2.6 feet for 650 ms at Pro, knock the ball loose. It only happens within 15
+  feet of the rim, and the clock starts over when either one falls back, the ball is
+  passed, or a shot starts.
+
+A steal ends the possession, leaves the shot unresolved, and adds `turnover` to the
+frame with the defender, passer, receiver, time, and place. A stolen pass is marked
+failed. For a strip, `receiverId` is null and `passerId` is the player who lost the ball.
 
 A set defender also holds position more firmly when bodies meet, so a driver goes
 around rather than through. Speed, acceleration, and clearance limits are unchanged.
 
 With `defenseScheme: "auto"`, Pro and Elite score the eligible schemes against the
 lineup's average shooting and finishing, and use the possession's seed to choose
-among close calls. Standard still draws at random. With version 3, `avoidSchemes`
+among close calls. Standard still draws at random. From version 3, `avoidSchemes`
 removes defenses the offense just scored on before that choice, and the frame's
 `defenseSchemeNotice` names the latest one.
 

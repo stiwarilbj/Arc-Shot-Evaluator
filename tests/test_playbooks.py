@@ -1284,12 +1284,13 @@ def test_read_coach_lessons_require_capability_and_round_trip(tmp_path, monkeypa
     assert kept.status_code == 200, kept.text
     assert kept.json()["readCoach"] == current
     headers = {"If-Match": _match(kept.json()), "X-ARC-Playbook-Extensions": "read-coach-v1"}
-    current["checkpoints"][0]["session"]["initialSettings"].update({"aiVersion": 3, "avoidSchemes": ["zone-2-3", "man-to-man"]})
-    kept = client.put(f"/api/playbooks/{saved['id']}", json={**updated_payload, "readCoach": current}, headers=headers)
-    assert kept.status_code == 200, kept.text
-    assert kept.json()["readCoach"] == current
-    headers = {"If-Match": _match(kept.json()), "X-ARC-Playbook-Extensions": "read-coach-v1"}
-    for bad in ({"defenseAI": "genius"}, {"aiVersion": 4}, {"aiVersion": "2"}, {"aiVersion": True}, {"steals": "yes"},
+    for version in (3, 4):
+        current["checkpoints"][0]["session"]["initialSettings"].update({"aiVersion": version, "avoidSchemes": ["zone-2-3", "man-to-man"]})
+        kept = client.put(f"/api/playbooks/{saved['id']}", json={**updated_payload, "readCoach": current}, headers=headers)
+        assert kept.status_code == 200, kept.text
+        assert kept.json()["readCoach"] == current
+        headers = {"If-Match": _match(kept.json()), "X-ARC-Playbook-Extensions": "read-coach-v1"}
+    for bad in ({"defenseAI": "genius"}, {"aiVersion": 5}, {"aiVersion": "2"}, {"aiVersion": True}, {"steals": "yes"},
                 {"avoidSchemes": "zone-2-3"}, {"avoidSchemes": ["auto"]}, {"avoidSchemes": ["zone-2-3", "zone-2-3"]}, {"avoidSchemes": [{}]}):
         unknown = json.loads(json.dumps(current))
         unknown["checkpoints"][0]["session"]["initialSettings"].update(bad)

@@ -90,10 +90,10 @@ export function UsageGuide() {
               <li>Playback advances on a steady clock and blends positions between updates; passes and handoffs travel from the live ball position into a moving receiver's hands, and resuming after a pause or hidden tab does not jump ahead</li>
               <li>Use Auto actions in the left rail to choose which screens, handoffs, pick and rolls, and off-ball screens the simulator may add when a matchup allows</li>
               <li>Set Offense AI and Defense AI to Standard, Pro, or Elite beside the court · Playbook and Counter Lab both start at Elite</li>
-              <li>Turn on AI vision to label each defender’s job and see the offense’s next read; after the possession, the report shows what helped and hurt the look, or who stole the pass</li>
+              <li>Turn on AI vision to label each defender’s job and see the offense’s next read; after the possession, the report shows what helped and hurt the look, or who stole the ball</li>
               <li>Pause while a player holds the ball to see the best reads from there; drag a marker to see how they change</li>
               <li>Open Defense schemes and choose Test every defense to run the play three times against each one, then pick a row to use that defense</li>
-              <li>Pro and Elite defenders can steal passes; turn that off in Settings · On Auto, they change defenses after you score</li>
+              <li>Pro and Elite defenders can steal passes and strip a dribbler caught between two of them near the rim; turn that off in Settings · On Auto, they change defenses after you score</li>
               <li>When a possession ends, choose Keep as a new play to copy every move, including the AI’s, into a play you can edit and save</li>
               <li>Open Settings to tune offensive cuts or spacing, defensive reads, and movement intensity; pause to edit before resuming</li>
               <li>Replay seeks within the part already played and pauses there · Resume follows the recorded defense, settings and paused edits; editing while rewound creates a new future · Arrow keys seek 1/30 second, Page Up/Down one second, and Home/End the recorded start/end · Sessions stay in memory until reload or a new play</li>

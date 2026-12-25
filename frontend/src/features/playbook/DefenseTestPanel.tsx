@@ -65,7 +65,7 @@ export function DefenseTestPanel({ play, settings, onPick }: { play: PlaybookDra
           <td title={row.steals ? `${row.steals} stolen` : undefined}>{row.quality === null ? "Steal" : `${row.quality}%`}{row.quality !== null && row.steals ? "*" : ""}</td>
         </tr>)}</tbody>
       </table>
-      {ranked.some((row) => row.steals && row.quality !== null) ? <small>* At least one pass was stolen</small> : null}
+      {ranked.some((row) => row.steals && row.quality !== null) ? <small>* At least one possession ended in a steal</small> : null}
     </> : null}
   </div>;
 }

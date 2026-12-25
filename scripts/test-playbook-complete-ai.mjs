@@ -113,7 +113,7 @@ if (!isMainThread) {
   const totals = (offense, defense, extra) => new Promise((resolve, reject) => new Worker(new URL(import.meta.url), { workerData: { offense, defense, extra } }).once('message', resolve).once('error', reject));
   const everyPlay = Promise.all([totals('elite', 'elite'), totals('elite', 'standard'), totals('elite', 'elite', { aiVersion: 2 })]);
 
-  assert.deepEqual([PLAYBOOK_DEFAULT_SETTINGS.aiVersion, PLAYBOOK_DEFAULT_SETTINGS.steals], [3, true]);
+  assert.deepEqual([PLAYBOOK_DEFAULT_SETTINGS.aiVersion, PLAYBOOK_DEFAULT_SETTINGS.steals], [4, true]);
   assert.equal('aiVersion' in DEFAULT_SIMULATION_SETTINGS, false, 'the earlier AI keeps one make line');
 
   // Threes score differently at every AI level, so the version always stays on
@@ -122,7 +122,7 @@ if (!isMainThread) {
   assert.deepEqual([plain.settings.aiVersion, plain.settings.steals], [3, undefined]);
   setSimulationRunSettings(plain, settingsFor('elite', 'elite'));
   assert.equal(plain.settings.aiVersion, 3);
-  assert.deepEqual([makeLineFor(3, 3), makeLineFor(3, 2), makeLineFor(2, 3), makeLineFor(undefined, 3)], [48, 68, 68, 68]);
+  assert.deepEqual([makeLineFor(3, 3), makeLineFor(3, 2), makeLineFor(2, 3), makeLineFor(undefined, 3), makeLineFor(4, 3)], [48, 68, 68, 68, 48]);
   assert.ok(shotReturn(53, 3, 48) > shotReturn(68, 2, 48), 'an open three beats a coin-flip two');
   assert.ok(shotReturn(34, 3, 48) < shotReturn(60, 2, 48), 'a forced three does not');
   assert.ok(shotReturn(53, 3, 48) > shotReturn(53, 3), 'the older single line never let it go in');

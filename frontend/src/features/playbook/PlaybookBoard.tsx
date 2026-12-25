@@ -2659,9 +2659,9 @@ export function PlaybookBoard({ onTestInCounterLab, onDraftChange, requestedPlay
               {canKeepPossession ? <button type="button" className="button button-outline possession-keep" title="Copy every move from this possession, including the AI's, into a new play you can edit" onClick={() => simulationClientRef.current?.drawPossession()}><CopyPlus size={13} />Keep as a new play</button> : null}
             </section> : null}
             {stolen ? <section className="possession-report" aria-label="Possession report">
-              <header><strong>Turnover · Stolen pass</strong><span>{stolen.takeaway}</span></header>
+              <header><strong>Turnover · {stolen.title}</strong><span>{stolen.takeaway}</span></header>
               <dl>
-                <div><dt>Pass</dt><dd>{stolen.pass}</dd></div>
+                <div><dt>{stolen.lost.label}</dt><dd>{stolen.lost.text}</dd></div>
                 <div><dt>Time</dt><dd>{stolen.seconds.toFixed(1)}s in</dd></div>
               </dl>
             </section> : null}
@@ -2708,7 +2708,7 @@ export function PlaybookBoard({ onTestInCounterLab, onDraftChange, requestedPlay
               { value: "off", label: "Hold positions", description: "Stay in place; overlapping players still separate" },
             ]} onValueChange={(value) => changeSimulationSetting("defenseStrategy", value as SimulationSettings["defenseStrategy"])} /></div>
             <label className="simulation-setting simulation-setting-range"><span>Off-ball intensity <output>{simulationSettings.offBallIntensity}%</output></span><input aria-label="Off-ball intensity" type="range" min={0} max={100} step={1} value={simulationSettings.offBallIntensity} onChange={(event) => changeSimulationSetting("offBallIntensity", Number(event.currentTarget.value))} /></label>
-            <label className="simulation-setting simulation-setting-check"><input type="checkbox" checked={simulationSettings.steals ?? false} disabled={(simulationSettings.defenseAI ?? "standard") === "standard"} onChange={(event) => changeSimulationSetting("steals", event.currentTarget.checked)} /><span>Pro and Elite defenders can steal passes</span></label>
+            <label className="simulation-setting simulation-setting-check"><input type="checkbox" checked={simulationSettings.steals ?? false} disabled={(simulationSettings.defenseAI ?? "standard") === "standard"} onChange={(event) => changeSimulationSetting("steals", event.currentTarget.checked)} /><span>Pro and Elite defenders can steal the ball</span></label>
             <span className="simulation-settings-note">The scheme sets the defensive shape · Coverage and emphasis change screen, help, pressure, and recovery behavior</span>
           </div> : null}
           </div>

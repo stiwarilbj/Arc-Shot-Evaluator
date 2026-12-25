@@ -135,8 +135,8 @@ export function parseSimulationResponse(value: unknown): SimulationResponse {
   check(typeof f.defenseSchemeWasAutomatic === "boolean" && ["idle", "setup", "air", "result"].includes(f.shotPhase as string) && ["pending", "made", "missed"].includes(f.shotResult as string), "shot state");
   if (f.turnover !== undefined) {
     const t = f.turnover;
-    check(record(t) && f.defenders.some((d: { id: number }) => d.id === t.defenderId) && t.passerId !== null && player(t.passerId) && t.receiverId !== null && player(t.receiverId)
-      && clock(t.atMs) && point(t.point), "stolen pass");
+    check(record(t) && f.defenders.some((d: { id: number }) => d.id === t.defenderId) && t.passerId !== null && player(t.passerId) && t.receiverId !== undefined && player(t.receiverId)
+      && clock(t.atMs) && point(t.point), "turnover");
   }
   if (v.reads !== undefined) {
     check(Array.isArray(v.reads) && v.reads.length <= 5, "offense reads");

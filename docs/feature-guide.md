@@ -237,8 +237,8 @@ a change applies right away, even during a possession:
 
 | **Level** | **Offense** | **Defense** |
 | --- | --- | --- |
-| **Elite** (default) | Thinks one action ahead, calls for a ball screen when nothing is open, leaves a drive as soon as it’s cut off, waits for a passing lane to clear, and turns down a poor shot while there’s time | Beats drivers to the spot, sends the closest free defender at an open shooter, hands a lost driver to a teammate in the way, trades players instead of crossing, and jumps passing lanes |
-| **Pro** | Compares every drive, pass, and shot by the look it should create, changes plans when a drive is cut off, and can call one ball screen | Cuts off drives, helps only as far as it can recover, trades players on long rotations, and steals passes thrown right at it |
+| **Elite** (default) | Thinks one action ahead and keeps working for a shot that should go in while there’s time, judges a shot by the defenders who will get there before it’s released, finishes on either side of the rim, calls for a ball screen when nothing is open, and passes out of a double team | Beats drivers to the spot, meets them with help in front of the rim, sends everyone nearby at a shooter, strips a dribble caught between two defenders, hands a lost driver to a teammate in the way, trades players instead of crossing, and jumps passing lanes |
+| **Pro** | Compares every drive, pass, and shot by the look it should create, changes plans when a drive is cut off or double-teamed, and can call one ball screen | Cuts off drives, helps only as far as it can recover, trades players on long rotations, steals passes thrown right at it, and strips a dribble that stays in a crowd |
 | **Standard** | The original, simpler reads | The original, softer reactions |
 
 With **Auto** defense, Pro and Elite pick a scheme that suits the lineup’s
@@ -253,9 +253,12 @@ different turns, mostly on the first read after your drawing ends · My Role fol
 standard offense, and **Hold positions** turns the defense AI off · Counter Lab has
 its own AI levels, so a play can finish differently there
 
-**Steals** end the possession when a Pro or Elite defender reaches a pass before the
-receiver · They’re occasional, and more likely on a long pass across a waiting
-defender · Turn them off with **Settings → Pro and Elite defenders can steal passes**
+**Steals** end the possession in two ways: a Pro or Elite defender reaches a pass
+before the receiver, or two of them stay right next to a dribbler within 15 feet of the
+rim for about half a second and knock the ball loose · They’re occasional, and more
+likely on a long pass across a waiting defender or a drive into a crowd · Your drawn
+moves can lose the ball too · Turn both off with **Settings → Pro and Elite defenders
+can steal the ball**
 
 **Best reads from here** appears when you pause while a player holds the ball · It
 lists up to three options, best first, each with the shot quality the offense AI
@@ -275,7 +278,7 @@ replay exports
 
 When the shot ends, the **possession report** shows whether it went in, who shot it
 and from where, how close the nearest defender was, and what helped and hurt the
-look most · After a steal it shows who took which pass · A two counts as made at 68%
+look most · After a steal it shows who took which pass, or who lost the dribble · A two counts as made at 68%
 quality or better, and a three at 48%, because distance alone lowers its quality ·
 Those are simulator rules, not real-game probabilities · Walkthroughs and read
 checkpoints saved before threes had their own line keep the result they were saved
@@ -634,7 +637,8 @@ Follow **Choose play → Test defenses → Inspect breakdown → Try repair**
      whoever has the ball at the end. **With improvising** runs them, takes an open
      shot, and makes its own moves when they stop working. Both run by default
    - **Offense AI** and **Defense AI**: Standard, Pro, or Elite, the same levels as
-     Playbook. Both start at Elite, and Pro and Elite defenders can steal passes.
+     Playbook. Both start at Elite, and Pro and Elite defenders can steal passes and
+     strip a crowded dribble.
      Standard on both sides uses the earlier AI, which doesn’t steal
 3. Read the answer at the top: the toughest and easiest defense. The cards below
    run from toughest to easiest and show how often the play scored, its average
@@ -642,7 +646,7 @@ Follow **Choose play → Test defenses → Inspect breakdown → Try repair**
    shown on the same scale as twos
 4. Choose a defense, then any numbered possession to watch it. The panel beside the
    court explains how that possession ended and where it first broke down: a lost
-   opening, a stolen or failed pass, or a blocked move. A lost opening needs 300 ms
+   opening, a stolen or failed pass, a stripped dribble, or a blocked move. A lost opening needs 300 ms
    of evidence, and a contested pass that still arrived is listed separately
 5. Try up to three changes for that defense. Some adjust one move: a slip, a pop,
    timing, spacing, or another receiver. **Written by the AI** marks a whole new

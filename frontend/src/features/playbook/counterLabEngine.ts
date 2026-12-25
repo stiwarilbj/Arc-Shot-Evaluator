@@ -200,7 +200,8 @@ function* simulateCounterLabTrial(profile: CounterLabProfile, mode: CounterLabMo
   const events: NonNullable<CounterLabResult["firstBreakdown"]>[] = [];
   if (lossFrame) events.push({ kind: "opening-lost", atMs: firstLostOpeningMs!, sequence: lossFrame.sequence, actionId: null, playerId: lossFrame.ballHandlerId });
   const stolenPass = steal && passDiagnostics.find((pass) => pass.status === "failed" && Math.abs(pass.atMs - steal.atMs) < 1);
-  if (steal) events.push({ kind: "stolen-pass", atMs: steal.atMs, sequence: stolenPass?.sequence ?? null, actionId: stolenPass?.actionId ?? null, playerId: steal.receiverId });
+  if (steal?.receiverId === null) events.push({ kind: "stripped-dribble", atMs: steal.atMs, sequence: null, actionId: null, playerId: steal.passerId });
+  else if (steal) events.push({ kind: "stolen-pass", atMs: steal.atMs, sequence: stolenPass?.sequence ?? null, actionId: stolenPass?.actionId ?? null, playerId: steal.receiverId });
   if (firstBlockedPass && firstBlockedPass.actionId !== stolenPass?.actionId) events.push({ kind: "failed-pass", atMs: firstBlockedPass.atMs, sequence: firstBlockedPass.sequence, actionId: firstBlockedPass.actionId, playerId: firstBlockedPass.playerId });
   const actionDiagnostics = run.frame.execution ?? [];
   for (const action of actionDiagnostics) if (action.phase === "obstructed" || action.phase === "conflict") {
@@ -212,7 +213,8 @@ function* simulateCounterLabTrial(profile: CounterLabProfile, mode: CounterLabMo
   const ending = describeEnding(run.frame, 0);
   const recoveredAtMs = verifiedRecovery(diagnosticTrace, firstBreakdown?.atMs ?? null, [...successfulReads.values()], ending.look);
 
-  const outcome = steal ? `Defender ${steal.defenderId} stole the pass from Player ${steal.passerId} to Player ${steal.receiverId} at ${(steal.atMs / 1000).toFixed(1)}s`
+  const outcome = steal?.receiverId === null ? `Defender ${steal.defenderId} stripped Player ${steal.passerId} at ${(steal.atMs / 1000).toFixed(1)}s`
+    : steal ? `Defender ${steal.defenderId} stole the pass from Player ${steal.passerId} to Player ${steal.receiverId} at ${(steal.atMs / 1000).toFixed(1)}s`
     : mode === "scripted" ? "Drawn actions only · Improvisation is off"
     : recoveredAtMs != null ? `Recovered after improvisation at ${(recoveredAtMs / 1000).toFixed(1)}s`
     : run.adaptiveActionsTaken ? `${run.adaptiveActionsTaken} adaptive attempt${run.adaptiveActionsTaken === 1 ? "" : "s"}; ${firstBreakdown ? "no verified recovery" : "no breakdown required recovery"}`

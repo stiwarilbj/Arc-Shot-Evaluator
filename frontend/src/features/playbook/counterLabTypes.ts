@@ -30,7 +30,7 @@ export function counterLabSettings(profile: CounterLabProfile, mode: CounterLabM
 }
 /** How one possession ended. `look` puts every shot on one scale, where 68 or
  * better goes in: threes have an easier make line, so they gain the difference. */
-export type CounterLabPossession = { index: number; result: "made" | "missed" | "stolen"; points: 0 | 2 | 3; look: number; three: boolean };
+export type CounterLabPossession = { index: number; result: "made" | "missed" | "stolen"; points: 0 | 2 | 3; look: number; three: boolean; /** Lost off the dribble, not on a pass */ stripped?: true };
 export type CounterLabSample = { possessions: CounterLabPossession[]; made: number; stolen: number; points: number; look: number };
 /** What a point per possession is worth next to average shot quality. */
 const POINT_WEIGHT = 34;
@@ -46,7 +46,7 @@ export type PassDiagnostic = {
   status: "delivered" | "failed" | "interrupted"; atMs: number;
   unsafeAtMs: number | null; receiverGap: number; laneGap: number;
 };
-export type CounterLabEvent = { kind: "opening-lost" | "failed-pass" | "stolen-pass" | "obstructed-action" | "action-conflict"; atMs: number; sequence: number | null; actionId: string | null; playerId: number | null };
+export type CounterLabEvent = { kind: "opening-lost" | "failed-pass" | "stolen-pass" | "stripped-dribble" | "obstructed-action" | "action-conflict"; atMs: number; sequence: number | null; actionId: string | null; playerId: number | null };
 export type CounterLabFrame = {
   defensiveResponsibilities?: DefensiveResponsibility[];
   ballPhase?: BallPhase;
@@ -63,7 +63,7 @@ export type CounterLabFrame = {
   defenderDilemma?: SimulationFrame["defenderDilemma"];
 };
 export function describeEnding(frame: Pick<SimulationFrame, "turnover" | "shotRelease" | "shotResult" | "shotQuality" | "makeLine">, index: number): CounterLabPossession {
-  if (frame.turnover) return { index, result: "stolen", points: 0, look: 0, three: false };
+  if (frame.turnover) return { index, result: "stolen", points: 0, look: 0, three: false, ...(frame.turnover.receiverId === null ? { stripped: true as const } : {}) };
   const three = frame.shotRelease?.shooter.skill === "threePoint", made = frame.shotResult === "made";
   return { index, result: made ? "made" : "missed", points: made ? three ? 3 : 2 : 0, look: Math.max(0, Math.min(100, lookOnOneScale(frame.shotQuality, frame.makeLine))), three };
 }
@@ -128,7 +128,7 @@ export type CounterLabResult = {
   actions: string[]; notice: string | null; trace: CounterLabFrame[];
   /** How this possession ended, and the steal that ended it */
   ending: CounterLabPossession;
-  steal: { defenderId: number; passerId: number; receiverId: number; atMs: number } | null;
+  steal: { defenderId: number; passerId: number; receiverId: number | null; atMs: number } | null;
   /** Every possession played in this matchup, when more than one was */
   sample?: CounterLabSample;
 };

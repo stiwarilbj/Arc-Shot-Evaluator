@@ -28,20 +28,21 @@ so recordings without these fields still replay under the same engine version.
 Normalized settings leave `standard` out. Scripted offense ignores `offenseAI`, and
 `defenseStrategy: "off"` ignores `defenseAI`. Playbook starts from
 `PLAYBOOK_DEFAULT_SETTINGS` (both `elite`). Counter Lab also starts at `elite` with
-`aiVersion: 3` and steals on; with both sides on `standard` it uses
+`aiVersion: 4` and steals on; with both sides on `standard` it uses
 `DEFAULT_SIMULATION_SETTINGS`, which omits them, as tests and other callers do. Saved Read Coach and walkthrough
 settings accept the same three values in the browser and the Python API.
 
 `aiVersion` picks the generation of Pro and Elite play: omitted or `1` is the first,
-`2` is the second, and `3` is the current one. Recordings replay by running the engine
-again, so each keeps the version it was saved with and still replays step for step
-under the same engine version. Version 3 also gives threes their own make line at every
-AI level, so it stays on the record even when both teams are Standard; normalization
-drops version 2 there. `steals` (boolean, version 2 or later) lets Pro and Elite
-defenders intercept passes. Playbook always sends version 3 with steals on by default;
-any other value is rejected in the browser, the worker, and the API.
+`2` is the second, `3` is the third, and `4` is the current one. Recordings replay by
+running the engine again, so each keeps the version it was saved with and still replays
+step for step under the same engine version. Versions 3 and 4 also give threes their own
+make line at every AI level, so they stay on the record even when both teams are
+Standard; normalization drops version 2 there. `steals` (boolean, version 2 or later)
+lets Pro and Elite defenders intercept passes and, in version 4, strip a dribble caught
+between two of them near the rim. Playbook always sends version 4 with steals on by
+default; any other value is rejected in the browser, the worker, and the API.
 
-`avoidSchemes` (version 3, Pro or Elite defense, `auto` scheme) lists up to all ten
+`avoidSchemes` (version 3 or later, Pro or Elite defense, `auto` scheme) lists up to all ten
 schemes, each once and never `auto`, that Auto should leave for this possession. The
 board fills it with the last three defenses you scored on. It is fixed when a run
 starts, like the scheme itself, and ignored when it would leave nothing to choose.

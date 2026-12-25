@@ -71,7 +71,7 @@ def _valid_ai_levels(settings: dict) -> bool:
     levels = (settings.get("offenseAI", "standard"), settings.get("defenseAI", "standard"))
     avoided = settings.get("avoidSchemes", [])
     return all(isinstance(level, str) and level in ALLOWED_AI_LEVELS for level in levels) \
-        and _integer(settings.get("aiVersion", 1)) and settings.get("aiVersion", 1) in {1, 2, 3} \
+        and _integer(settings.get("aiVersion", 1)) and settings.get("aiVersion", 1) in {1, 2, 3, 4} \
         and isinstance(settings.get("steals", True), bool) \
         and isinstance(avoided, list) and len(avoided) == len({str(scheme) for scheme in avoided}) \
         and all(isinstance(scheme, str) and scheme != "auto" and scheme in ALLOWED_DEFENSE_SCHEMES for scheme in avoided)
