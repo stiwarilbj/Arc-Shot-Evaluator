@@ -25,6 +25,7 @@ await context.addInitScript((fixtures) => {
   window.jobs = [];
   window.stopped = 0;
   window.delay = 0;
+  window.shift = 0;
   const NativeWorker = window.Worker;
   window.Worker = function (url, options) {
     if (!String(url).includes("inference.worker")) return new NativeWorker(url, options);
@@ -32,13 +33,13 @@ await context.addInitScript((fixtures) => {
     return {
       terminate() { if (!stopped) window.stopped++; stopped = true; },
       postMessage(r) {
-        window.jobs.push({ width: r.image.width, height: r.image.height, court: r.court ?? null });
+        window.jobs.push({ width: r.image.width, height: r.image.height, court: r.court ?? null, likely: r.likely ?? null });
         r.image.close();
         const court = r.court ?? "fiba", n = window.jobs.length;
         setTimeout(() => { if (!stopped) this.onmessage?.({ data: {
           type: "result", imageId: r.imageId, jobId: r.jobId, revision: r.revision,
           court, recognition: { level: "fair", score: 0.71 },
-          anchors: fixtures[court].map((a, i) => ({ id: `a${n}-${i}`, landmark: a.landmark, image: { x: a.x, y: a.y }, enabled: true, origin: "model", confidence: 0.7, error: 0.001 })),
+          anchors: fixtures[court].map((a, i) => ({ id: `a${n}-${i}`, landmark: a.landmark, image: { x: a.x, y: a.y + window.shift }, enabled: true, origin: "model", confidence: 0.7, error: 0.001 })),
           contacts: [0.4, 0.6].map((x, i) => ({ id: `c${n}-${i}`, label: String(i + 1), image: { x, y: 0.5 }, status: "uncertain", box: [x - 0.03, 0.3, x + 0.03, 0.51] })),
           provider: "wasm", warnings: [],
         } }); }, window.delay);
@@ -89,7 +90,7 @@ try {
   assert.ok(at > 0.2, "the clip moved before the pause");
   await expect(moments).toHaveCount(2);
   const size = await video.evaluate((v) => ({ width: v.videoWidth, height: v.videoHeight }));
-  assert.deepEqual((await jobs())[1], { ...size, court: null }, "the paused frame itself is analyzed at full size");
+  assert.deepEqual((await jobs())[1], { ...size, court: null, likely: "fiba" }, "the paused frame itself is analyzed at full size");
   // The still shows the same pixels the video paused on
   const drift = await page.evaluate(async () => {
     const v = document.querySelector(".ff-photo video"), image = new Image();
@@ -147,6 +148,8 @@ try {
   await seconds.press("Enter");
   await settled(4);
   await expect(page.locator(".ff-panel h2").first()).toContainText("0:02.00");
+  assert.equal((await jobs())[0].likely, null);
+  assert.equal((await jobs())[3].likely, "fiba", "the clip's other frames settle close calls");
 
   // A court type picked by hand carries to later frames until it is cleared
   await page.getByLabel("Court type").selectOption("ncaa");
@@ -180,6 +183,17 @@ try {
   await expect(still).toHaveCount(0);
   await button("Inspect this frame").click();
   await settled(before + 1);
+  // A dot still brings its frame back, corrections included, without a search
+  const held = await seconds.inputValue();
+  await reviewed.first().click();
+  await expect(still).toHaveCount(1);
+  await expect(page.locator(".ff-measurements")).toContainText("Approx 10.0 ft");
+  assert.equal((await jobs()).length, before + 1);
+  await seconds.fill(held);
+  await seconds.press("Enter");
+  await expect(status).toContainText("Choose Inspect this frame");
+  await button("Inspect this frame").click();
+  await expect(still).toHaveCount(1);
   await page.getByLabel("Auto-inspect").check();
 
   // Saving stores this frame as a still that remembers its moment
@@ -195,6 +209,16 @@ try {
   assert.ok(saved[0].videoFrame.seconds > 0);
   assert.equal(saved[0].court, "fiba");
   assert.equal(saved[0].attribution.creator, VIDEO_SAMPLES[0].attribution.creator);
+
+  // Searching a saved frame again keeps its place in the library
+  const count = (await jobs()).length;
+  await page.evaluate(() => { window.shift = 0.01; });
+  await button("Find court & players").click();
+  await settled(count + 1);
+  await expect(page.getByText("Unsaved project", { exact: true })).toBeVisible();
+  await button("Save project").click();
+  await expect(button("Saved")).toBeVisible();
+  await expect(page.locator(".ff-error")).toHaveCount(0);
 
   // Corrections on another frame are never dropped without asking
   let asked = "";

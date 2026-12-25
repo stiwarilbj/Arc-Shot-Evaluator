@@ -44,6 +44,8 @@ export type VideoDeckState = {
   error: string;
   toggle: () => void;
   seek: (seconds: number) => void;
+  // Goes to a moment and freezes it, whatever Auto-inspect says
+  open: (seconds: number) => void;
   setRate: (rate: number) => void;
   setLoop: (loop: boolean) => void;
   setAuto: (auto: boolean) => void;
@@ -83,6 +85,7 @@ export function useVideoDeck({
     callbacks = useRef({ onLive, onFrame }),
     activeRef = useRef(active),
     shown = useRef<number | null>(null),
+    wanted = useRef(false), // A chosen moment freezes on arrival
     deltas = useRef<number[]>([]);
   callbacks.current = { onLive, onFrame };
   activeRef.current = active;
@@ -140,6 +143,7 @@ export function useVideoDeck({
         Math.abs(video.currentTime - frame.seconds) < 1e-4
       ) {
         shown.current = frame.seconds;
+        wanted.current = false;
         setLive(false);
         callbacks.current.onFrame(frame);
       }
@@ -160,7 +164,7 @@ export function useVideoDeck({
       const video = element.current;
       if (
         !video ||
-        !autoRef.current ||
+        !(autoRef.current || wanted.current) ||
         !video.paused ||
         video.seeking ||
         (shown.current !== null &&
@@ -174,6 +178,7 @@ export function useVideoDeck({
   useEffect(() => {
     alive.current = !!file;
     shown.current = null;
+    wanted.current = false;
     deltas.current = [];
     setReady(false);
     setLive(true);
@@ -261,6 +266,7 @@ export function useVideoDeck({
     const video = element.current,
       value = seekTime(seconds, durationRef.current);
     if (!video || value === null || capturingRef.current) return;
+    wanted.current = false;
     video.pause();
     if (Math.abs(video.currentTime - value) > 0.00001) {
       goLive();
@@ -298,6 +304,10 @@ export function useVideoDeck({
       });
     },
     seek,
+    open: (seconds) => {
+      seek(seconds);
+      wanted.current = true;
+    },
     setRate: (value) => {
       setRateState(value);
       if (element.current) element.current.playbackRate = value;
@@ -342,6 +352,7 @@ export function useVideoDeck({
       onPlay: () => {
         if (!activeRef.current || document.hidden) element.current?.pause();
         else {
+          wanted.current = false;
           goLive();
           setPlaying(true);
         }

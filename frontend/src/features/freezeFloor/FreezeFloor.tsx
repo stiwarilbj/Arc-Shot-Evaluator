@@ -967,9 +967,11 @@ export default function FreezeFloor({ active }: { active: boolean }) {
       );
       controller.current = null;
       setBusy("");
+      // A saved frame keeps its stored revision, or its next save would conflict
       const fresh =
         !!projectValue.videoFrame &&
         openMoment.current !== null &&
+        storedVersion.current.revision === null &&
         !hasProjectChanges(projectValue, storedVersion.current.project);
       commit(next);
       // Untouched automatic results can be made again, so they need no warning
@@ -1987,7 +1989,7 @@ export default function FreezeFloor({ active }: { active: boolean }) {
                     current={
                       p.videoFrame ? momentKey(p.videoFrame.seconds) : null
                     }
-                    onMoment={(m) => deck.seek(m.seconds)}
+                    onMoment={(m) => deck.open(m.seconds)}
                     onClose={closeVideo}
                   />
                   {deck.error ? (
