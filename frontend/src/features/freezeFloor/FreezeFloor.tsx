@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useId,
   useMemo,
@@ -28,6 +29,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { FloorScene } from "./FloorScene";
+import { loadPlayerLabels, savePlayerLabels } from "./playerLabels.ts";
 import {
   alignProject,
   anchorLabel,
@@ -195,6 +197,8 @@ export default function FreezeFloor({ active }: { active: boolean }) {
   const [mode, setMode] = useState<Mode>("inspect"),
     [check, setCheck] = useState(false),
     [coverage, setCoverage] = useState(false),
+    [playerLabels, setPlayerLabels] = useState(loadPlayerLabels),
+    [photoBox, setPhotoBox] = useState({ w: 0, h: 0 }),
     [chooser, setChooser] = useState(false),
     [videoChooser, setVideoChooser] = useState(false),
     [selected, setSelected] = useState<string | null>(null),
@@ -1410,7 +1414,7 @@ export default function FreezeFloor({ active }: { active: boolean }) {
     setError("");
     try {
       const { exportPng } = await import("./export.tsx");
-      await exportPng(p, image, check, coverage);
+      await exportPng(p, image, check, coverage, playerLabels);
     } catch (e) {
       if (current.current?.imageId === imageId) setError(message(e));
     } finally {
@@ -1456,15 +1460,34 @@ export default function FreezeFloor({ active }: { active: boolean }) {
       ? `${zone} · ≈ ${distance} from the hoop`
       : `${zone} · Confirm the overlay for distances`;
   })();
+  // Labels are sized for the screen, whatever the resolution of the picture
+  const watchPhoto = useCallback((svg: SVGSVGElement | null) => {
+    if (!svg) return;
+    const observer = new ResizeObserver(() => {
+      const w = svg.clientWidth,
+        h = svg.clientHeight;
+      if (w && h)
+        setPhotoBox((box) => (box.w === w && box.h === h ? box : { w, h }));
+    });
+    observer.observe(svg);
+    return () => observer.disconnect();
+  }, []);
   const scene = (view: "photo" | "court") =>
     shown && displayAlignment ? (
       <FloorScene
+        ref={view === "photo" ? watchPhoto : undefined}
         project={shown}
         alignment={displayAlignment}
         imageUrl={imageUrl}
         view={view}
         check={check}
         measurementCoverage={coverage}
+        playerLabels={playerLabels}
+        shownWidth={
+          photoBox.w && photoBox.h
+            ? Math.min(photoBox.w, (photoBox.h * shown.width) / shown.height)
+            : undefined
+        }
         selected={selected}
         hovered={hovered}
         cursor={cursor}
@@ -2050,6 +2073,17 @@ export default function FreezeFloor({ active }: { active: boolean }) {
               </button>
             </div>
             <div className="ff-region-toggles">
+              <label title="Shows each player’s spot on the frozen picture, with the distance to the hoop once the overlay is confirmed">
+                <input
+                  type="checkbox"
+                  checked={playerLabels}
+                  onChange={(e) => {
+                    setPlayerLabels(e.target.checked);
+                    savePlayerLabels(e.target.checked);
+                  }}
+                />
+                Player labels
+              </label>
               <label>
                 <input
                   type="checkbox"
@@ -2671,6 +2705,12 @@ export default function FreezeFloor({ active }: { active: boolean }) {
                 court type, and the players · Check that the green overlay sits
                 on the paint, then choose Overlay looks right · When the whole
                 court is in view, Other half switches baskets
+              </p>
+              <p>
+                Player labels name each player’s spot, left and right as seen
+                facing the basket · The distance to the hoop appears once the
+                overlay is confirmed · A question mark means a rough guess,
+                because the feet are hidden or outside the matched floor
               </p>
               <p>
                 Confirm visible feet in the contact inspector · Numeric distances

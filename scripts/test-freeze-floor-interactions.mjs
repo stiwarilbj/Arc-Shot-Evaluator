@@ -508,6 +508,33 @@ try {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.reload();
   await expect(page.locator(".ff-status")).toContainText("Alignment ready");
+  // Player labels start on, name hidden feet with a question mark, step aside
+  // for the pointer, never count as an edit, and stay off once turned off
+  const tags = page.locator(".ff-photo [data-player-label]"),
+    tagToggle = page.getByRole("checkbox", { name: "Player labels", exact: true });
+  await expect(tagToggle).toBeChecked();
+  await expect(tags).toHaveText(["1Left wing?", "2Left baseline?"]);
+  const tagBox = await tags.first().boundingBox();
+  await page.mouse.move(tagBox.x + tagBox.width / 2, tagBox.y + tagBox.height / 2);
+  await expect(tags.first()).toHaveAttribute("opacity", "0.2");
+  await page.mouse.move(2, 2);
+  await expect(tags.first()).toHaveAttribute("opacity", "1");
+  const exported = async () => {
+    const download = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Download PNG", exact: true }).click();
+    return readFile(await (await download).path());
+  };
+  const withTags = await exported();
+  await tagToggle.uncheck();
+  await expect(tags).toHaveCount(0);
+  await expect(page.getByText("Sample unchanged", { exact: true })).toBeVisible();
+  assert.notDeepEqual(await exported(), withTags, "the download shows labels only while they are on");
+  await page.reload();
+  await expect(page.locator(".ff-status")).toContainText("Alignment ready");
+  await expect(tagToggle).not.toBeChecked();
+  await expect(tags).toHaveCount(0);
+  await tagToggle.check();
+  await expect(tags).toHaveCount(2);
   // An unfinished drag must not override restored history in either view.
   for (const view of ["court", "photo"]) {
     for (const action of ["redo", "undo"]) {

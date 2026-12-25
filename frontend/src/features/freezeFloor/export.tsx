@@ -21,6 +21,7 @@ export async function exportPng(
   blob: Blob,
   check: boolean,
   coverage = false,
+  playerLabels = false,
 ) {
   const data = await new Promise<string>((resolve, reject) => {
     const r = new FileReader();
@@ -100,6 +101,8 @@ export async function exportPng(
         view={view}
         check={check}
         measurementCoverage={coverage}
+        playerLabels={playerLabels}
+        shownWidth={w}
       />,
     )
       .replace("<svg ", `<svg x="${x}" y="${sceneY}" width="${w}" height="${h}" `)

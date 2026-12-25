@@ -26,6 +26,11 @@ await context.addInitScript((fixtures) => {
   window.stopped = 0;
   window.delay = 0;
   window.shift = 0;
+  window.encoding = 0;
+  const encode = HTMLCanvasElement.prototype.toBlob;
+  HTMLCanvasElement.prototype.toBlob = function (callback, ...args) {
+    return encode.call(this, (blob) => setTimeout(() => callback(blob), window.encoding), ...args);
+  };
   const NativeWorker = window.Worker;
   window.Worker = function (url, options) {
     if (!String(url).includes("inference.worker")) return new NativeWorker(url, options);
@@ -126,6 +131,27 @@ try {
   await page.screenshot({ path: "/tmp/freeze-floor-video-paused.png" });
   const reviewed = page.locator('.ff-moment[data-reviewed="true"]');
 
+  // Every player on the frozen frame carries a label with the spot and distance
+  const labels = page.locator(".ff-photo [data-player-label]"), toggle = page.getByRole("checkbox", { name: "Player labels", exact: true });
+  await expect(toggle).toBeChecked();
+  await expect(labels).toHaveCount(2);
+  await expect(labels.first()).toHaveText(/^\d(Left|Right|Top|High|Free|Paint|Near).* ?\d+ ft$/);
+  await expect(page.locator(".ff-panel").nth(1).locator("[data-player-label]")).toHaveCount(0);
+  const plain = await video.evaluate(() => {
+    const boxes = [...document.querySelectorAll(".ff-photo [data-player-label]")].map((g) => g.getBoundingClientRect());
+    return { heights: boxes.map((b) => b.height), overlap: boxes[0].left < boxes[1].right && boxes[1].left < boxes[0].right && boxes[0].top < boxes[1].bottom && boxes[1].top < boxes[0].bottom };
+  });
+  assert.ok(plain.heights.every((v) => v > 14 && v < 26), `labels are readable on screen: ${plain.heights}`);
+  assert.equal(plain.overlap, false);
+  await page.getByRole("button", { name: "m", exact: true }).click();
+  await expect(labels.first()).toHaveText(/\d+\.\d m$/);
+  await page.getByRole("button", { name: "ft", exact: true }).click();
+  await toggle.uncheck();
+  await expect(labels).toHaveCount(0);
+  await expect(page.locator(".ff-photo [data-contact]")).toHaveCount(2);
+  await toggle.check();
+  await expect(labels).toHaveCount(2);
+
   // Stepping inspects the next frame · Coming back restores the earlier work
   await button("Next frame").click();
   await settled(3);
@@ -162,6 +188,31 @@ try {
   await page.getByLabel("Court type").selectOption("auto");
   await settled(7);
   assert.equal((await jobs())[6].court, null);
+
+  // Labels belong to frozen frames only · Typing over the time while the video
+  // still plays replaces it instead of adding to it
+  await button("Play video").click();
+  await expect(labels).toHaveCount(0);
+  await seconds.fill("2");
+  await seconds.press("Enter");
+  await expect(labels).toHaveCount(2);
+  assert.equal(await video.evaluate((v) => v.currentTime), 2);
+  assert.equal((await jobs()).length, 7);
+
+  // A move made while a frame is still being captured is not lost, and the
+  // frame left behind is not searched
+  await page.evaluate(() => { window.encoding = 700; });
+  await seconds.fill("1");
+  await seconds.press("Enter");
+  await expect(button("Play video")).toBeDisabled();
+  await page.getByLabel("Video moment", { exact: true }).evaluate((input) => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, "1.5");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await settled(8);
+  assert.equal(await video.evaluate((v) => v.currentTime), 1.5);
+  await expect(page.locator(".ff-panel h2").first()).toContainText("0:01.50");
+  await page.evaluate(() => { window.encoding = 0; });
 
   // Playing again cancels an analysis that is still running
   await page.evaluate(() => { window.delay = 60000; window.stopped = 0; });
