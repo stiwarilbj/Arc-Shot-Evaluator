@@ -5,7 +5,7 @@ const require = createRequire(
 const { chromium, expect } = require("@playwright/test");
 const browser = await chromium.launch({
   executablePath:
-    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
   headless: true,
   args: [
     "--enable-unsafe-webgpu",
@@ -157,7 +157,7 @@ async function frameState() {
 for (let step = 1; step <= 2; step++) {
   await page
     .getByRole("button", {
-      name: "Seek forward one thirtieth of a second",
+      name: "Next frame",
       exact: true,
     })
     .click();
@@ -194,10 +194,10 @@ expect(frame.suggestedFilename()).toBe("freeze-floor-frame-0.50s.jpg");
 await frame.saveAs("/tmp/freeze-floor-video-time-frame.jpg");
 expect(await frame.failure()).toBe(null);
 await page
-  .locator(".ff-video-picker")
+  .locator(".ff-transport")
   .screenshot({ path: "/tmp/freeze-floor-video-time-after.png" });
 await page
-  .getByRole("button", { name: "Close video picker", exact: true })
+  .getByRole("button", { name: "Close video", exact: true })
   .click();
 await page.setViewportSize({ width: 360, height: 800 });
 if (process.env.FREEZE_FLOOR_SCREENSHOT)

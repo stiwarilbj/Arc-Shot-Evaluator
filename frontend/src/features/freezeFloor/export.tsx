@@ -1,8 +1,9 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { FloorScene } from "./FloorScene";
-import { align, measure, measurementPointSupport } from "./geometry.ts";
+import { alignProject, measure, measurementPointSupport } from "./geometry.ts";
 import type { FloorProject } from "./types.ts";
 import { videoTime } from "./video.ts";
+import { COURTS } from "./courts.ts";
 const escape = (s: string) =>
   s.replace(
     /[&<>"']/g,
@@ -74,7 +75,7 @@ export async function exportPng(
     textCanvas.width = 0;
     textCanvas.height = 0;
   }
-  const alignment = align(p.anchors, p.reviewed),
+  const alignment = alignProject(p),
     width = 1800,
     left = 1050,
     right = width - left - 60,
@@ -133,7 +134,7 @@ export async function exportPng(
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" font-family="Arial,sans-serif">
     <rect width="100%" height="100%" fill="#101516"/>
     <text id="ff-export-title" font-size="28" fill="#f8f5ee">${textLines(titleLines, 40, 34)}</text>
-    <text x="30" y="${72 + titleExtra}" font-size="16" fill="#b3bdbe">NBA half-court · ${escape(alignment.reason)}</text>
+    <text x="30" y="${72 + titleExtra}" font-size="16" fill="#b3bdbe">${escape(COURTS[alignment.court].label)} half-court · ${escape(alignment.reason)}</text>
     <text x="30" y="${102 + titleExtra}" font-size="16" fill="white">Photograph${p.videoFrame ? ` · Video still ${videoTime(p.videoFrame.seconds)}` : ""}</text>
     <text x="${left + 45}" y="${102 + titleExtra}" font-size="16" fill="white">Overhead court</text>
     ${scene("photo", 30, Math.min(left, (photoH * p.width) / p.height), photoH)}

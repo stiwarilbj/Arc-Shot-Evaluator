@@ -232,21 +232,20 @@ try {
   await dialog().getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(name()).toHaveValue("In-flight protected");
 
-  // Video browsing keeps corrections; replacing the actual still asks first
-  await page.getByLabel("Upload basketball video").setInputFiles(
-    new URL(`../frontend/public/freeze-floor/videos/${VIDEO_SAMPLES[0].file}`, import.meta.url).pathname);
-  await expect(dialog()).toHaveCount(0);
-  await page.getByRole("button", { name: "Use this frame", exact: true }).click();
+  // A video takes over the photo stage, so opening one asks first
+  const clip = new URL(`../frontend/public/freeze-floor/videos/${VIDEO_SAMPLES[0].file}`, import.meta.url).pathname;
+  await page.getByLabel("Upload basketball video").setInputFiles(clip);
   await expect(dialog()).toBeVisible();
   await dialog().getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(name()).toHaveValue("In-flight protected");
-  await page.getByRole("button", { name: "Use this frame", exact: true }).click();
+  await expect(page.getByLabel("Local video preview")).toHaveCount(0);
+  await page.getByLabel("Upload basketball video").setInputFiles(clip);
   await dialog().getByRole("button", { name: "Save", exact: true }).click();
   await expect(dialog()).toHaveCount(0);
   await expect(name()).not.toHaveValue("In-flight protected");
   await expect(page.locator(".ff-progress")).toHaveCount(0);
   await expect(page.getByRole("status", { name: "Project save status", exact: true })).toHaveText("Unsaved project");
-  await page.getByRole("button", { name: "Close video picker" }).click();
+  await page.getByRole("button", { name: "Close video", exact: true }).click();
 
   await name().fill("Mobile protected draft");
   await page.getByRole("button", { name: "Light", exact: true }).click();

@@ -5,6 +5,13 @@ import {
   type VideoFrameSource,
 } from "./types.ts";
 export const VIDEO_STEP = 1 / 30;
+// Median spacing between presented frames · Playback can skip some of them, so
+// the smaller half of the gaps decides
+export function frameStep(gaps: readonly number[]) {
+  const usable = gaps.filter((g) => Number.isFinite(g) && g > 0).sort((a, b) => a - b);
+  if (!usable.length) return VIDEO_STEP;
+  return Math.max(1 / 240, Math.min(0.2, usable[Math.floor(usable.length / 4)]));
+}
 export type CapturedFrame = VideoFrameSource & {
   blob: Blob;
   width: number;

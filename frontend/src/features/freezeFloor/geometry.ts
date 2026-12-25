@@ -1,4 +1,12 @@
 import { Matrix, SingularValueDecomposition } from "ml-matrix";
+import {
+  arcJoin,
+  CENTER_X,
+  COURTS,
+  courtMarks,
+  type CourtType,
+} from "./courts.ts";
+import { FLOOR_POINT } from "./types.ts";
 import type {
   Anchor,
   Contact,
@@ -6,101 +14,75 @@ import type {
   MeasurePoint,
   Point,
 } from "./types.ts";
-export const COURT = {
-  width: 50,
-  length: 47,
-  basket: { x: 25, y: 5.25 },
-  laneWidth: 16,
-  laneDepth: 19,
-  threeRadius: 23.75,
-  restrictedRadius: 4,
-} as const;
-const arcY = 5.25 + Math.sqrt(23.75 ** 2 - 22 ** 2);
-export const LANDMARKS: {
-  id: string;
-  label: string;
-  court: Point;
-  slots: number[];
-}[] = [
-  {
-    id: "baseline-left",
-    label: "Baseline × left sideline",
-    court: { x: 0, y: 0 },
-    slots: [0, 35],
-  },
-  {
-    id: "corner-left",
-    label: "Baseline × left corner-three",
-    court: { x: 3, y: 0 },
-    slots: [1, 36],
-  },
-  {
-    id: "lane-left-base",
-    label: "Baseline × left lane edge",
-    court: { x: 17, y: 0 },
-    slots: [3, 38],
-  },
-  {
-    id: "lane-right-base",
-    label: "Baseline × right lane edge",
-    court: { x: 33, y: 0 },
-    slots: [4, 39],
-  },
-  {
-    id: "corner-right",
-    label: "Baseline × right corner-three",
-    court: { x: 47, y: 0 },
-    slots: [6, 41],
-  },
-  {
-    id: "baseline-right",
-    label: "Baseline × right sideline",
-    court: { x: 50, y: 0 },
-    slots: [7, 42],
-  },
-  {
-    id: "free-left",
-    label: "Free-throw line × left lane edge",
-    court: { x: 17, y: 19 },
-    slots: [12, 29],
-  },
-  {
-    id: "free-center",
-    label: "Free-throw line midpoint",
-    court: { x: 25, y: 19 },
-    slots: [13, 30],
-  },
-  {
-    id: "free-right",
-    label: "Free-throw line × right lane edge",
-    court: { x: 33, y: 19 },
-    slots: [14, 31],
-  },
-  {
-    id: "three-left",
-    label: "Left straight / three-point arc join",
-    court: { x: 3, y: arcY },
-    slots: [9, 32],
-  },
-  {
-    id: "three-right",
-    label: "Right straight / three-point arc join",
-    court: { x: 47, y: arcY },
-    slots: [11, 33],
-  },
-  {
-    id: "half-left",
-    label: "Half-court line × left sideline",
-    court: { x: 0, y: 47 },
-    slots: [],
-  },
-  {
-    id: "half-right",
-    label: "Half-court line × right sideline",
-    court: { x: 50, y: 47 },
-    slots: [],
-  },
-];
+export const COURT = COURTS.nba;
+export type Landmark = { id: string; label: string; court: Point };
+// Named floor points of one court type · Raised equipment is never included
+function buildLandmarks(type: CourtType): Landmark[] {
+  const c = COURTS[type],
+    x = (feet: number) => CENTER_X + feet,
+    half = c.width / 2,
+    join = arcJoin(c),
+    wing = c.threeRadius * Math.SQRT1_2;
+  const list: [string, string, number, number][] = [
+    ["baseline-left", "Baseline × left sideline", x(-half), 0],
+    ["corner-left", "Baseline × left corner-three", x(-c.cornerThree), 0],
+    ["lane-left-base", "Baseline × left lane edge", x(-c.laneBase / 2), 0],
+    ["lane-right-base", "Baseline × right lane edge", x(c.laneBase / 2), 0],
+    ["corner-right", "Baseline × right corner-three", x(c.cornerThree), 0],
+    ["baseline-right", "Baseline × right sideline", x(half), 0],
+    ["free-left", "Free-throw line × left lane edge", x(-c.laneWidth / 2), c.freeThrow],
+    ["free-center", "Free-throw line midpoint", x(0), c.freeThrow],
+    ["free-right", "Free-throw line × right lane edge", x(c.laneWidth / 2), c.freeThrow],
+    ["three-left", "Left straight / three-point arc join", x(-c.cornerThree), join],
+    ["three-right", "Right straight / three-point arc join", x(c.cornerThree), join],
+    ["half-left", "Half-court line × left sideline", x(-half), c.length],
+    ["half-right", "Half-court line × right sideline", x(half), c.length],
+    ["three-top", "Top of the three-point arc", x(0), c.basket + c.threeRadius],
+    ["wing-left", "Three-point arc · Left wing at 45°", x(-wing), c.basket + wing],
+    ["wing-right", "Three-point arc · Right wing at 45°", x(wing), c.basket + wing],
+    ["circle-top", "Top of the free-throw circle", x(0), c.freeThrow + c.circle],
+    ["center-top", "Centre circle · Nearest this basket", x(0), c.length - c.circle],
+    ["half-center", "Half-court line midpoint", x(0), c.length],
+  ];
+  if (c.restricted)
+    list.push([
+      "restricted-top",
+      "Top of the restricted arc",
+      x(0),
+      c.basket + c.restricted,
+    ]);
+  return list.map(([id, label, px, py]) => ({
+    id,
+    label,
+    court: { x: px, y: py },
+  }));
+}
+const landmarkLists = new Map<CourtType, Landmark[]>();
+export function landmarksFor(type: CourtType = "nba"): Landmark[] {
+  let list = landmarkLists.get(type);
+  if (!list) landmarkLists.set(type, (list = buildLandmarks(type)));
+  return list;
+}
+export const LANDMARKS = landmarksFor("nba");
+// A floor point carries its own court position instead of a landmark name
+export function anchorCourt(
+  anchor: Pick<Anchor, "landmark" | "floor">,
+  type: CourtType = "nba",
+): Point | null {
+  if (anchor.landmark === FLOOR_POINT) return anchor.floor ?? null;
+  return landmarksFor(type).find((l) => l.id === anchor.landmark)?.court ?? null;
+}
+export function anchorLabel(
+  anchor: Pick<Anchor, "landmark" | "floor">,
+  type: CourtType = "nba",
+): string {
+  if (anchor.landmark === FLOOR_POINT && anchor.floor)
+    return `Court line point · ${Math.abs(anchor.floor.x - CENTER_X).toFixed(1)} ft ${anchor.floor.x < CENTER_X ? "left" : "right"} of the lane centre, ${anchor.floor.y.toFixed(1)} ft from the baseline`;
+  return (
+    landmarksFor(type).find((l) => l.id === anchor.landmark)?.label ??
+    `${anchor.landmark} · Not on this court type`
+  );
+}
 export type Transform = number[];
 export type Alignment = {
   status: "ready" | "review" | "insufficient";
@@ -113,6 +95,7 @@ export type Alignment = {
   leaveOneOutShifts: { id: string; pixels: number | null }[];
   rms: number;
   hull: Point[];
+  court: CourtType;
 };
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 export function project(h: Transform, p: Point): Point | null {
@@ -264,6 +247,7 @@ export function align(
   anchors: Anchor[],
   reviewed = false,
   image?: { width: number; height: number },
+  court: CourtType = "nba",
 ): Alignment {
   const empty: Alignment = {
     status: "insufficient",
@@ -274,21 +258,29 @@ export function align(
     leaveOneOutShifts: [],
     rms: 0,
     hull: [],
+    court,
   };
   // Stable input order makes the seeded fit independent of inspector ordering.
   const a = anchors
-    .filter((a) => a.enabled && LANDMARKS.some((l) => l.id === a.landmark))
+    .filter((a) => a.enabled && anchorCourt(a, court))
     .sort((a, b) =>
-      a.landmark < b.landmark ? -1 : a.landmark > b.landmark ? 1 : 0,
+      a.landmark < b.landmark
+        ? -1
+        : a.landmark > b.landmark
+          ? 1
+          : a.landmark !== FLOOR_POINT
+            ? 0
+            : a.floor!.y - b.floor!.y || a.floor!.x - b.floor!.x,
     );
-  if (new Set(a.map((a) => a.landmark)).size !== a.length)
+  const named = a.filter((a) => a.landmark !== FLOOR_POINT);
+  if (new Set(named.map((a) => a.landmark)).size !== named.length)
     return {
       ...empty,
       reason:
         "Two anchors reference the same landmark · Reassign or exclude one",
     };
   if (a.length < 4) return empty;
-  const src = a.map((a) => LANDMARKS.find((l) => l.id === a.landmark)!.court),
+  const src = a.map((a) => anchorCourt(a, court)!),
     dst = a.map((a) => a.image);
   let best: number[] = [],
     bestError = Infinity,
@@ -380,9 +372,11 @@ export function align(
       ...empty,
       reason: "Floor projection is unstable · Check the landmark labels",
     };
+  // Automatic anchors come from one fitted view, so their agreement with each
+  // other says nothing · Their recorded distance from the paint does
   const rms = Math.sqrt(
     finalIndices.reduce(
-      (s, i) => s + finalErrors[i] ** 2,
+      (s, i) => s + finalErrors[i] ** 2 + (a[i].error ?? 0) ** 2,
       0,
     ) / (finalIndices.length || 1),
   );
@@ -398,8 +392,8 @@ export function align(
     Number.isFinite(image.width) && image.width > 0 &&
     Number.isFinite(image.height) && image.height > 0
       ? anchors.flatMap((anchor) => {
-          const landmark = LANDMARKS.find((l) => l.id === anchor.landmark),
-            fitted = landmark ? project(h, landmark.court) : null;
+          const floor = anchorCourt(anchor, court),
+            fitted = floor ? project(h, floor) : null;
           if (!fitted) return [];
           const pixels = Math.hypot(
             (fitted.x - anchor.image.x) * image.width,
@@ -458,6 +452,7 @@ export function align(
     leaveOneOutShifts,
     rms,
     hull: hasFinalSupport ? finalHull : [],
+    court,
     status,
     reason: finalFitRejected.length
       ? `${finalFitRejected.length} accepted anchor${finalFitRejected.length === 1 ? "" : "s"} exceed the final fit tolerance · Correct or exclude before measuring`
@@ -468,8 +463,17 @@ export function align(
           : "Review the court-line overlay before measuring",
   };
 }
-export function inCourt(p: Point) {
-  return p.x >= 0 && p.x <= 50 && p.y >= 0 && p.y <= 47;
+export function alignProject(p: FloorProject): Alignment {
+  return align(p.anchors, p.reviewed, p, p.court);
+}
+export function inCourt(p: Point, type: CourtType = "nba") {
+  const c = COURTS[type];
+  return (
+    p.x >= CENTER_X - c.width / 2 &&
+    p.x <= CENTER_X + c.width / 2 &&
+    p.y >= 0 &&
+    p.y <= c.length
+  );
 }
 // Hit testing must use the coordinates of the view the user is interacting with.
 // A small photograph gap can represent many feet on the overhead court.
@@ -491,7 +495,7 @@ export function findContactAt(
     !query ||
     !Number.isFinite(query.x) ||
     !Number.isFinite(query.y) ||
-    (!photo && !inCourt(query))
+    (!photo && !inCourt(query, alignment.court))
   )
     return null;
   // One court foot covers the displayed marker with a small aiming margin.
@@ -500,7 +504,7 @@ export function findContactAt(
     nearestDistance = Infinity;
   for (const c of p.contacts) {
     const point = position(c.image);
-    if (!point || (!photo && !inCourt(point))) continue;
+    if (!point || (!photo && !inCourt(point, alignment.court))) continue;
     const d = distance(point, query);
     const bodyHit =
       photo &&
@@ -519,15 +523,16 @@ export function findContactAt(
 export function supported(p: Point, a: Alignment) {
   // Homography round trips can place a court-edge point a few ulps outside
   // the court · Keep exact boundary points supported without widening coverage
-  const edgeTolerance = 1e-9;
+  const edgeTolerance = 1e-9,
+    c = COURTS[a.court ?? "nba"];
   if (
     a.hull.length < 3 ||
     !Number.isFinite(p.x) ||
     !Number.isFinite(p.y) ||
-    p.x < -edgeTolerance ||
-    p.x > COURT.width + edgeTolerance ||
+    p.x < CENTER_X - c.width / 2 - edgeTolerance ||
+    p.x > CENTER_X + c.width / 2 + edgeTolerance ||
     p.y < -edgeTolerance ||
-    p.y > COURT.length + edgeTolerance
+    p.y > c.length + edgeTolerance
   )
     return false;
   return a.hull.every(
@@ -693,83 +698,89 @@ export function measure(
       : "Estimated sensitivity range · Not a calibrated confidence interval",
   };
 }
-export function courtLines(): Point[][] {
-  const arc = (cx: number, cy: number, r: number, start: number, end: number) =>
-    Array.from({ length: 65 }, (_, i) => ({
-      x: cx + r * Math.cos(start + ((end - start) * i) / 64),
-      y: cy + r * Math.sin(start + ((end - start) * i) / 64),
-    }));
-  const start = Math.acos(22 / 23.75);
-  return [
-    [
-      { x: 0, y: 0 },
-      { x: 50, y: 0 },
-      { x: 50, y: 47 },
-      { x: 0, y: 47 },
-      { x: 0, y: 0 },
-    ],
-    [
-      { x: 17, y: 0 },
-      { x: 17, y: 19 },
-      { x: 33, y: 19 },
-      { x: 33, y: 0 },
-    ],
-    arc(25, 19, 6, 0, Math.PI * 2),
-    [
-      { x: 3, y: 0 },
-      { x: 3, y: arcY },
-    ],
-    arc(25, 5.25, 23.75, start, Math.PI - start),
-    [
-      { x: 47, y: arcY },
-      { x: 47, y: 0 },
-    ],
-    arc(25, 5.25, 4, 0, Math.PI),
-    [
-      { x: 21, y: 5.25 },
-      { x: 21, y: 4 },
-    ],
-    [
-      { x: 29, y: 5.25 },
-      { x: 29, y: 4 },
-    ],
-    arc(25, 47, 6, Math.PI, Math.PI * 2),
-  ];
+const lineLists = new Map<CourtType, Point[][]>();
+export function courtLines(type: CourtType = "nba"): Point[][] {
+  let lines = lineLists.get(type);
+  if (lines) return lines;
+  const c = COURTS[type];
+  lines = courtMarks(type).map((mark) => {
+    const steps = mark.center ? 64 : 24;
+    return Array.from(
+      { length: steps + 1 },
+      (_, i) => mark.at((mark.length * i) / steps).point,
+    );
+  });
+  // The restricted arc continues straight toward the backboard
+  if (c.restricted)
+    for (const s of [-1, 1])
+      lines.push([
+        { x: CENTER_X + s * c.restricted, y: c.basket },
+        { x: CENTER_X + s * c.restricted, y: 4 },
+      ]);
+  lineLists.set(type, lines);
+  return lines;
 }
-export function regionPolygons(): {
+export function regionPolygons(type: CourtType = "nba"): {
   paint: Point[];
   corners: Point[][];
   restricted: Point[];
 } {
-  const restricted = [
-    { x: 21, y: 4 },
-    ...Array.from({ length: 33 }, (_, i) => ({
-      x: 25 + 4 * Math.cos(Math.PI - (i * Math.PI) / 32),
-      y: 5.25 + 4 * Math.sin(Math.PI - (i * Math.PI) / 32),
-    })),
-    { x: 29, y: 4 },
-  ];
+  const c = COURTS[type],
+    join = arcJoin(c),
+    side = (s: number) => [
+      { x: CENTER_X + s * (c.width / 2), y: 0 },
+      { x: CENTER_X + s * c.cornerThree, y: 0 },
+      { x: CENTER_X + s * c.cornerThree, y: join },
+      { x: CENTER_X + s * (c.width / 2), y: join },
+    ];
   return {
     paint: [
-      { x: 17, y: 0 },
-      { x: 33, y: 0 },
-      { x: 33, y: 19 },
-      { x: 17, y: 19 },
+      { x: CENTER_X - c.laneBase / 2, y: 0 },
+      { x: CENTER_X + c.laneBase / 2, y: 0 },
+      { x: CENTER_X + c.laneWidth / 2, y: c.freeThrow },
+      { x: CENTER_X - c.laneWidth / 2, y: c.freeThrow },
     ],
-    corners: [
-      [
-        { x: 0, y: 0 },
-        { x: 3, y: 0 },
-        { x: 3, y: arcY },
-        { x: 0, y: arcY },
-      ],
-      [
-        { x: 47, y: 0 },
-        { x: 50, y: 0 },
-        { x: 50, y: arcY },
-        { x: 47, y: arcY },
-      ],
-    ],
-    restricted,
+    corners: [side(-1), side(1)],
+    restricted: c.restricted
+      ? [
+          { x: CENTER_X - c.restricted, y: 4 },
+          ...Array.from({ length: 33 }, (_, i) => ({
+            x:
+              CENTER_X +
+              c.restricted * Math.cos(Math.PI - (i * Math.PI) / 32),
+            y: c.basket + c.restricted * Math.sin(Math.PI - (i * Math.PI) / 32),
+          })),
+          { x: CENTER_X + c.restricted, y: 4 },
+        ]
+      : [],
   };
+}
+// Where a floor position sits in basketball terms
+export type FloorReading = { hoop: number; zone: string };
+export function readFloor(p: Point, type: CourtType = "nba"): FloorReading {
+  const c = COURTS[type],
+    dx = Math.abs(p.x - CENTER_X),
+    hoop = Math.hypot(dx, p.y - c.basket),
+    lane =
+      (c.laneBase +
+        ((c.laneWidth - c.laneBase) * Math.max(0, Math.min(p.y, c.freeThrow))) /
+          c.freeThrow) /
+      2,
+    corner = p.y <= arcJoin(c);
+  const zone = !inCourt(p, type)
+    ? "Out of bounds"
+    : corner
+      ? dx > c.cornerThree
+        ? "Corner three"
+        : dx <= lane && p.y <= c.freeThrow
+          ? c.restricted && hoop <= c.restricted
+            ? "Restricted area"
+            : "Paint"
+          : "Mid-range"
+      : hoop > c.threeRadius
+        ? "Above-the-arc three"
+        : dx <= lane && p.y <= c.freeThrow
+          ? "Paint"
+          : "Mid-range";
+  return { hoop, zone };
 }

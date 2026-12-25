@@ -147,7 +147,7 @@
   white-space: nowrap;
 }
 .ff-ready {
-  color: #81c7a9;
+  color: color-mix(in srgb, #4fae86 72%, var(--text));
 }
 .ff-split {
   display: grid;
@@ -726,79 +726,177 @@
   }
 }
 
-.ff-video-picker {
-  border: 1px solid var(--line);
-  background: var(--surface);
-  border-radius: 12px;
-  padding: 16px;
-  margin: 0 0 16px;
-}
-.ff-video-picker h2 {
-  font-size: 16px;
-  margin: 0 0 4px;
-}
-.ff-video-picker p {
-  margin: 0;
-  font-size: 13px;
-  color: var(--muted);
-}
-.ff-video-picker video {
-  display: block;
+/* The video and the still that replaces it share one stage */
+.ff-photo video {
+  position: absolute;
+  inset: 0;
   width: 100%;
-  max-height: 380px;
-  background: #111719;
-  border-radius: 8px;
-  margin: 12px 0;
+  height: 100%;
+  object-fit: contain;
+  cursor: pointer;
 }
-.ff-video-controls,
-.ff-video-seek,
-.ff-video-actions {
+.ff-photo[data-video="frozen"] > svg {
+  position: relative;
+}
+.ff-stage-note {
+  position: absolute;
+  top: 58%;
+  left: 50%;
+  translate: -50% -50%;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  box-sizing: border-box;
+  margin: 0;
+  padding: 6px 12px;
+  border-radius: 20px;
+  background: #1c2527;
+  text-align: center;
+  font-size: 12px;
+  color: #c9d3d2;
+  pointer-events: none;
+}
+.ff-transport {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 12px;
-}
-.ff-video-controls label {
-  display: flex;
-  align-items: center;
   gap: 6px;
-  font-size: 13px;
-}
-.ff-video-controls select,
-.ff-video-seek input[type="number"] {
-  background: var(--bg);
-  color: var(--text);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  padding: 6px;
-}
-.ff-video-seek input[type="range"] {
-  flex: 1;
-  min-width: 120px;
-  accent-color: #f27b43;
-}
-.ff-video-seek label {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-}
-.ff-video-seek input[type="number"] {
-  width: 95px;
-}
-.ff-video-seek output {
+  padding: 7px 10px;
+  border-top: 1px solid var(--line);
   font-size: 12px;
+}
+.freeze-floor .ff-transport button {
+  min-height: 30px;
+  padding: 5px 8px;
+  gap: 5px;
+  font-size: 12px;
+}
+.freeze-floor .ff-transport .ff-play {
+  min-width: 124px;
+  border-color: var(--orange);
+}
+.ff-scrub {
+  position: relative;
+  flex: 1 1 130px;
+  min-width: 110px;
+  height: 30px;
+}
+.ff-scrub input {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  accent-color: var(--orange);
+}
+.freeze-floor .ff-transport .ff-moment {
+  position: absolute;
+  top: -5px;
+  width: 11px;
+  min-width: 0;
+  height: 11px;
+  min-height: 0;
+  padding: 0;
+  border-radius: 50%;
+  transform: translateX(-50%);
+  background: var(--surface);
+  border: 2px solid var(--muted);
+}
+/* Neighbouring frames crowd together · Confirmed ones stay reachable on top */
+.freeze-floor .ff-transport .ff-moment[data-reviewed="true"] {
+  z-index: 1;
+  background: #4fae86;
+  border-color: #4fae86;
+}
+.freeze-floor .ff-transport .ff-moment[aria-current="true"] {
+  border-color: var(--orange);
+}
+.ff-seconds,
+.ff-auto {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  color: var(--muted);
+}
+.ff-seconds input,
+.ff-transport select,
+.ff-court-type select {
+  font: inherit;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 5px;
+}
+.ff-seconds input {
+  width: 66px;
+  font-variant-numeric: tabular-nums;
+}
+.ff-auto input {
+  accent-color: var(--orange);
+}
+.ff-status > [role="status"] {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  min-width: 0;
+}
+.ff-align-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: auto;
+}
+.freeze-floor .ff-align-actions button {
+  min-height: 30px;
+  padding: 5px 9px;
+  gap: 5px;
+  font-size: 12px;
+}
+.freeze-floor .ff-align-actions .ff-confirm:not(:disabled) {
+  border-color: #4fae86;
+  color: color-mix(in srgb, #4fae86 72%, var(--text));
+}
+.ff-court-type {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ff-court-type select {
+  max-width: 190px;
+}
+.ff-level {
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  white-space: nowrap;
+}
+.ff-level[data-level="strong"] {
+  border-color: #4fae86;
+  color: color-mix(in srgb, #4fae86 72%, var(--text));
+}
+.ff-level[data-level="weak"] {
+  border-color: var(--orange);
+  color: var(--orange);
+}
+.ff-panel h2 span.ff-reading[data-reading] {
+  color: var(--text);
   font-variant-numeric: tabular-nums;
 }
 @media (max-width: 650px) {
-  .ff-video-picker {
-    padding: 10px;
+  .ff-align-actions {
+    margin-left: 0;
   }
-  .ff-video-controls {
-    gap: 8px;
+  .freeze-floor .ff-align-actions button,
+  .freeze-floor .ff-transport button:not(.ff-moment) {
+    min-height: 38px;
   }
-  .ff-video-seek input[type="range"] {
+  .freeze-floor .ff-transport .ff-moment {
+    width: 15px;
+    height: 15px;
+  }
+  .ff-scrub {
+    order: -1;
     flex-basis: 100%;
   }
 }
@@ -813,13 +911,6 @@
   aspect-ratio: 16 / 9;
   object-fit: contain;
   background: #0c1011;
-}
-.ff-video-picker p.ff-video-credit {
-  margin-top: 10px;
-  line-height: 1.6;
-}
-.ff-video-credit a {
-  color: var(--orange);
 }
 @media (max-width: 1000px) {
   .ff-video-samples {
@@ -907,8 +998,11 @@
     flex-direction: column;
     min-height: 0;
   }
-  .freeze-floor-app-shell .ff-panel h2 {
+  .freeze-floor-app-shell .ff-panel h2,
+  .freeze-floor-app-shell .ff-transport {
     flex-shrink: 0;
+  }
+  .freeze-floor-app-shell .ff-panel h2 {
     padding: 7px 10px;
     gap: 8px;
     flex-wrap: wrap;
@@ -971,8 +1065,7 @@
     height: 0;
     z-index: 3;
   }
-  .freeze-floor-app-shell .ff-chooser,
-  .freeze-floor-app-shell .ff-video-picker {
+  .freeze-floor-app-shell .ff-chooser {
     position: absolute;
     inset: 0 0 auto;
     max-height: calc(100dvh - 280px);
@@ -981,14 +1074,8 @@
     overscroll-behavior: contain;
     box-shadow: 0 6px 30px #0008;
   }
-  .freeze-floor-app-shell .ff-chooser {
-    z-index: 1;
-  }
   .freeze-floor-app-shell .ff-section-head {
     gap: 12px;
-  }
-  .freeze-floor-app-shell .ff-video-picker video {
-    max-height: 36dvh;
   }
   .freeze-floor-app-shell .ff-samples {
     max-height: none;
@@ -1000,6 +1087,12 @@
     overflow: auto;
     margin: 0;
     padding: 6px 10px;
+  }
+}
+/* Pausing must not resize the picture being inspected */
+@media (min-width: 640px) and (min-height: 600px) {
+  .freeze-floor-app-shell .freeze-floor[data-video] .ff-details {
+    height: clamp(96px, 17dvh, 150px);
   }
 }
 @media (min-width: 640px) and (min-height: 600px) and (max-height: 760px),

@@ -308,7 +308,8 @@ try {
   await library.getByRole("button", { name: "Healthy older project", exact: true }).click();
   await expect(page.getByLabel("Project name")).toHaveValue("Healthy older project");
   assert.deepEqual(await page.evaluate(() => window.projectReads),
-    [{ method: "get", key: "healthy-older" }],
+    // The second read confirms the revision after the image decodes
+    [{ method: "get", key: "healthy-older" }, { method: "get", key: "healthy-older" }],
     "opening a saved photograph must read only its keyed record, not other image blobs");
   await choose();
   await expect(warning).toContainText("4 saved projects unavailable");
@@ -322,7 +323,8 @@ try {
   // An older failure cannot replace a newer save's success notice
   await holdNextListing(true);
   const paint = page.getByRole("checkbox", { name: "Paint", exact: true });
-  await paint.setChecked(!(await paint.isChecked()));
+  // The open library covers the toggle on desktop, so use the keyboard
+  await paint.press("Space");
   await page.getByRole("button", { name: "Save project", exact: true }).click();
   await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
   await expect(page.locator(".ff-notice")).toHaveText("Saved on this device");

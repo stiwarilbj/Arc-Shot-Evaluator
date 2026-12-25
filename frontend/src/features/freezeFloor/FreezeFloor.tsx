@@ -8,6 +8,7 @@ import {
   type KeyboardEvent,
 } from "react";
 import {
+  ArrowLeftRight,
   Camera,
   Video,
   Upload,
@@ -22,13 +23,19 @@ import {
   Trash2,
   X,
   LoaderCircle,
+  Check,
+  Magnet,
+  Sparkles,
 } from "lucide-react";
 import { FloorScene } from "./FloorScene";
 import {
-  align,
-  LANDMARKS,
+  alignProject,
+  anchorLabel,
+  landmarksFor,
   measure,
   project,
+  readFloor,
+  supported,
   inCourt,
   findContactAt,
   sameMeasurementLocation,
@@ -44,8 +51,11 @@ import {
   type StoredProject,
   type Anchor,
   type Contact,
+  FLOOR_POINT,
   validResponse,
 } from "./types.ts";
+import { COURTS, COURT_TYPES, isCourtType, type CourtType } from "./courts.ts";
+import { snapAnchors } from "./autoAnchors.ts";
 import { normalizeImage } from "./images.ts";
 import {
   deleteProject,
@@ -56,7 +66,7 @@ import {
   saveProject,
   type UnavailableProject,
 } from "./storage.ts";
-import { analyzePhoto } from "./inference.ts";
+import { analyzePhoto, releaseAnalysis } from "./inference.ts";
 import { mergeContactProposals } from "./contactProposals.ts";
 import { hasProjectChanges } from "./projectChanges.ts";
 import { UnsavedPhotoDialog } from "./UnsavedPhotoDialog";
@@ -66,7 +76,7 @@ import {
   readSampleVideo,
   type VideoSample,
 } from "./videoSamples.ts";
-import { VideoFramePicker } from "./VideoFramePicker";
+import { useVideoDeck, VideoTransport, type DeckMoment } from "./VideoDeck";
 import { validateVideoFile, videoTime, type CapturedFrame } from "./video.ts";
 import "./freeze-floor.css";
 type Mode = "inspect" | "measure" | "anchor" | "contact";
@@ -76,6 +86,25 @@ type History = {
   future: FloorProject[];
 };
 type PhotoReplacement = { run: () => void | Promise<void>; name: string };
+type Baseline = { revision: string | null; project: FloorProject | null };
+type BaselineKind = "sample" | "unsaved" | "saved";
+// One paused picture of the open video with everything done to it so far
+type Moment = {
+  seconds: number;
+  history: History;
+  image: Blob;
+  stored: Baseline;
+  kind: BaselineKind;
+  notice: string;
+};
+type HalfPair = { court: CourtType; sets: [Anchor[], Anchor[]] };
+const MAX_MOMENTS = 40;
+const momentKey = (seconds: number) => String(Math.round(seconds * 1000));
+const LEVELS = {
+  strong: "Strong match",
+  fair: "Fair match",
+  weak: "Weak match",
+} as const;
 function Numeric({
   label,
   value,
@@ -139,11 +168,26 @@ function Numeric({
     </label>
   );
 }
+function renamed(anchor: Anchor, landmark: string): Anchor {
+  const next: Anchor = { ...anchor, landmark, origin: "manual" };
+  delete next.floor;
+  delete next.error;
+  return next;
+}
 const message = (e: unknown) =>
   e instanceof Error
     ? e.message
     : "Operation could not finish · Your current photo remains available";
 const clamp = (v: number) => Math.max(0, Math.min(1, v));
+// A landmark moved by hand is no longer a model result
+function moved<T extends Anchor | Contact>(value: T, image: Point): T {
+  const next = { ...value, image };
+  if ("origin" in next) {
+    next.origin = "manual";
+    delete next.error;
+  }
+  return next;
+}
 export default function FreezeFloor({ active }: { active: boolean }) {
   const [history, setHistory] = useState<History | null>(null),
     [image, setImage] = useState<Blob | null>(null),
@@ -171,7 +215,7 @@ export default function FreezeFloor({ active }: { active: boolean }) {
     [busy, setBusy] = useState(""),
     [error, setError] = useState(""),
     [notice, setNotice] = useState(""),
-    [baselineKind, setBaselineKind] = useState<"sample" | "unsaved" | "saved">("unsaved"),
+    [baselineKind, setBaselineKind] = useState<BaselineKind>("unsaved"),
     [saving, setSaving] = useState(false),
     [exporting, setExporting] = useState(false),
     [inspector, setInspector] = useState(false);
@@ -187,9 +231,7 @@ export default function FreezeFloor({ active }: { active: boolean }) {
   videoSourceRef.current = videoSource;
   const current = useRef<FloorProject | null>(null),
     revision = useRef(0),
-    storedVersion = useRef<{ revision: string | null; project: FloorProject | null }>({
-      revision: null, project: null,
-    }),
+    storedVersion = useRef<Baseline>({ revision: null, project: null }),
     controller = useRef<AbortController | null>(null),
     loadToken = useRef(0),
     libraryRequest = useRef(0),
@@ -199,6 +241,24 @@ export default function FreezeFloor({ active }: { active: boolean }) {
     videoChooserButton = useRef<HTMLButtonElement>(null),
     mounted = useRef(true);
   const libraryChannel = useRef<BroadcastChannel | null>(null);
+  // Inspected moments live only while their video stays open
+  const moments = useRef(new Map<string, Moment>()),
+    openMoment = useRef<string | null>(null),
+    [momentList, setMomentList] = useState<DeckMoment[]>([]),
+    // A court type picked by hand applies to retries and later video frames
+    [courtChoice, setCourtChoice] = useState<CourtType | null>(null),
+    courtChoiceRef = useRef<CourtType | null>(null),
+    // Landmark sets for both baskets of a full-court picture, by picture
+    [halves, setHalves] = useState<Record<string, HalfPair>>({}),
+    historyRef = useRef<History | null>(null),
+    imageRef = useRef<Blob | null>(null),
+    kindRef = useRef<BaselineKind>("unsaved"),
+    noticeRef = useRef("");
+  historyRef.current = history;
+  imageRef.current = image;
+  kindRef.current = baselineKind;
+  noticeRef.current = notice;
+  courtChoiceRef.current = courtChoice;
   const gesture = useRef<{
     before: FloorProject;
     kind: "anchor" | "contact";
@@ -217,26 +277,44 @@ export default function FreezeFloor({ active }: { active: boolean }) {
       ? "Sample unchanged"
       : "Unsaved project";
   useEffect(() => {
-    if (!changed) return;
+    if (!changed && !momentList.length) return;
     const warnBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (!changed && !unsavedMoments().length) return;
       event.preventDefault();
       event.returnValue = "";
     };
     window.addEventListener("beforeunload", warnBeforeUnload);
     return () => window.removeEventListener("beforeunload", warnBeforeUnload);
-  }, [changed]);
+  }, [changed, momentList]);
   current.current = p;
   activeRef.current = active;
   const alignment = useMemo(
-    () => (p ? align(p.anchors, p.reviewed, p) : null),
-    [p?.anchors, p?.reviewed, p?.width, p?.height],
+    () => (p ? alignProject(p) : null),
+    [p?.anchors, p?.reviewed, p?.width, p?.height, p?.court],
   );
   const [dragProject, setDragProject] = useState<FloorProject | null>(null),
     display = dragProject ?? p;
   const displayAlignment = useMemo(
-    () => (display ? align(display.anchors, display.reviewed, display) : null),
-    [display?.anchors, display?.reviewed, display?.width, display?.height],
+    () => (display ? alignProject(display) : null),
+    [
+      display?.anchors,
+      display?.reviewed,
+      display?.width,
+      display?.height,
+      display?.court,
+    ],
   );
+  const deck = useVideoDeck({
+    file: videoSource?.file ?? null,
+    active: active && !videoChooser && !chooser && !replacement,
+    onLive: leaveMoment,
+    onFrame: (frame) => {
+      const source = videoSourceRef.current;
+      if (source) inspectFrame(frame, source.key);
+    },
+  });
+  // The moving picture covers the last still, so nothing on it can be edited
+  const live = !!videoSource && deck.live;
   function stop() {
     controller.current?.abort();
     controller.current = null;
@@ -246,9 +324,21 @@ export default function FreezeFloor({ active }: { active: boolean }) {
     replacementRef.current = null;
     setReplacement(null);
   }
+  // Every unsaved correction that opening something else would drop
+  function unsavedMoments() {
+    keepMoment();
+    return [...moments.current].filter(
+      ([key, m]) =>
+        key !== openMoment.current &&
+        hasProjectChanges(m.history.present, m.stored.project),
+    );
+  }
   function requestReplacement(name: string, run: PhotoReplacement["run"]) {
     if (!activeRef.current || replacementRef.current) return;
-    if (!hasProjectChanges(current.current, storedVersion.current.project)) {
+    if (
+      !hasProjectChanges(current.current, storedVersion.current.project) &&
+      !unsavedMoments().length
+    ) {
       void run();
       return;
     }
@@ -261,11 +351,105 @@ export default function FreezeFloor({ active }: { active: boolean }) {
   async function confirmReplacement(saveFirst: boolean) {
     const request = replacementRef.current;
     if (!request || (saveFirst && saving)) return;
-    if (saveFirst && !(await save())) return;
+    if (saveFirst) {
+      if (
+        hasProjectChanges(current.current, storedVersion.current.project) &&
+        !(await save())
+      )
+        return;
+      if (!(await saveMoments())) return;
+    }
     if (replacementRef.current !== request || !mounted.current || !activeRef.current)
       return;
     cancelReplacement();
     void request.run();
+  }
+  async function saveMoments() {
+    setSaving(true);
+    try {
+      for (const [, m] of unsavedMoments()) {
+        const value = {
+          ...m.history.present,
+          updatedAt: new Date().toISOString(),
+        };
+        m.stored = {
+          revision: await saveProject(
+            { project: value, image: m.image },
+            m.stored.revision,
+          ),
+          project: value,
+        };
+        m.kind = "saved";
+        announceLibraryChange();
+      }
+      return true;
+    } catch (e) {
+      setError(message(e));
+      return false;
+    } finally {
+      setSaving(false);
+      void refresh();
+    }
+  }
+  function listMoments() {
+    setMomentList(
+      [...moments.current]
+        .map(([key, m]) => ({
+          key,
+          seconds: m.seconds,
+          reviewed: m.history.present.reviewed,
+        }))
+        .sort((a, b) => a.seconds - b.seconds),
+    );
+  }
+  function keepMoment() {
+    const key = openMoment.current,
+      value = historyRef.current,
+      picture = imageRef.current;
+    if (!key || !value || !picture || !value.present.videoFrame) return;
+    moments.current.set(key, {
+      seconds: value.present.videoFrame.seconds,
+      history: value,
+      image: picture,
+      stored: storedVersion.current,
+      kind: kindRef.current,
+      notice: noticeRef.current,
+    });
+    // Forget the oldest untouched stills first · Corrections are never dropped
+    for (const [old, m] of moments.current) {
+      if (moments.current.size <= MAX_MOMENTS) break;
+      if (old !== key && !hasProjectChanges(m.history.present, m.stored.project))
+        moments.current.delete(old);
+    }
+    listMoments();
+  }
+  function forgetMoments() {
+    moments.current.clear();
+    openMoment.current = null;
+    setMomentList([]);
+  }
+  function leaveMoment() {
+    stop();
+    keepMoment();
+    openMoment.current = null;
+    setPending(null);
+    setMeasurementFeedback(null);
+    setCursor(null);
+    setHovered(null);
+    setDragProject(null);
+    gesture.current = null;
+  }
+  function closeVideo() {
+    const others = unsavedMoments().length;
+    if (
+      others &&
+      !window.confirm(
+        `${others} other inspected frame${others === 1 ? " has" : "s have"} unsaved corrections · Close the video and discard ${others === 1 ? "it" : "them"}?`,
+      )
+    )
+      return;
+    setVideoSource(null);
+    forgetMoments();
   }
   function beginImageLoad() {
     stop();
@@ -405,6 +589,7 @@ export default function FreezeFloor({ active }: { active: boolean }) {
       libraryRequest.current++;
       controller.current?.abort();
       controller.current = null;
+      releaseAnalysis();
       loadToken.current++;
     };
   }, []);
@@ -420,6 +605,7 @@ export default function FreezeFloor({ active }: { active: boolean }) {
   useEffect(() => {
     if (!active) {
       stop();
+      releaseAnalysis();
       cancelReplacement();
       setPending(null);
       setMeasurementFeedback(null);
@@ -452,7 +638,10 @@ export default function FreezeFloor({ active }: { active: boolean }) {
   ) {
     stop();
     revision.current++;
-    setHistory({ past: [], present: project, future: [] });
+    const opened = { past: [], present: project, future: [] };
+    setHistory(opened);
+    historyRef.current = opened;
+    imageRef.current = blob;
     current.current = project;
     storedVersion.current = { revision: savedRevision, project };
     setImage(blob);
@@ -472,6 +661,8 @@ export default function FreezeFloor({ active }: { active: boolean }) {
   async function loadSample(sample: Sample) {
     setVideoChooser(false);
     setVideoSource(null);
+    forgetMoments();
+    setCourtChoice(null);
     const { c, isCurrent } = beginImageLoad();
     setBusy("Opening photograph");
     setError("");
@@ -494,6 +685,7 @@ export default function FreezeFloor({ active }: { active: boolean }) {
         ...newProject(normalized.width, normalized.height, sample.name),
         anchors: structuredClone(sample.anchors),
         contacts: structuredClone(sample.contacts),
+        ...(sample.court ? { court: sample.court } : {}),
         attribution: sample.attribution,
         reviewed: sample.anchors.length >= 4,
       };
@@ -512,6 +704,8 @@ export default function FreezeFloor({ active }: { active: boolean }) {
   async function openSaved(selected: StoredProject) {
     setVideoChooser(false);
     setVideoSource(null);
+    forgetMoments();
+    setCourtChoice(null);
     const { c, isCurrent } = beginImageLoad();
     setBusy("Checking saved image");
     try {
@@ -535,6 +729,8 @@ export default function FreezeFloor({ active }: { active: boolean }) {
   async function upload(file: File) {
     setVideoChooser(false);
     setVideoSource(null);
+    forgetMoments();
+    setCourtChoice(null);
     const { c, isCurrent } = beginImageLoad();
     setBusy("Checking image dimensions and orientation");
     setError("");
@@ -549,7 +745,7 @@ export default function FreezeFloor({ active }: { active: boolean }) {
       controller.current = null;
       install(next, n.blob);
       setNotice(
-        "Your image stays on this device · Automatic landmarks need your review",
+        "Your image stays on this device · Looking for the court and players",
       );
       if (activeRef.current && !document.hidden)
         void runInference(next, n.blob);
@@ -583,8 +779,7 @@ export default function FreezeFloor({ active }: { active: boolean }) {
         document.hidden
       )
         return;
-      chooseVideo(file, sample);
-      setNotice(sample.note);
+      requestReplacement(sample.name, () => chooseVideo(file, sample));
     } catch (e) {
       if (
         !c.signal.aborted &&
@@ -605,17 +800,28 @@ export default function FreezeFloor({ active }: { active: boolean }) {
       stop();
       loadToken.current++;
       setError("");
+      forgetMoments();
+      setCourtChoice(null);
+      setPending(null);
+      setMode("inspect");
+      // The stage needs a project even when no photograph has loaded yet
+      if (!current.current)
+        setHistory({
+          past: [],
+          present: newProject(1280, 720, "Video"),
+          future: [],
+        });
       setVideoSource({ file, key: id(), sample });
       setVideoChooser(false);
       setChooser(false);
       setNotice(
-        "Choose a clear floor moment · Video preview stays on this device",
+        `${sample ? `${sample.note} · ` : ""}Play the video and pause anywhere to inspect that frame · Your video stays on this device`,
       );
     } catch (e) {
       setError(message(e));
     }
   }
-  function useVideoFrame(frame: CapturedFrame, sourceKey: string) {
+  function inspectFrame(frame: CapturedFrame, sourceKey: string) {
     const source = videoSourceRef.current;
     if (
       !source ||
@@ -624,6 +830,26 @@ export default function FreezeFloor({ active }: { active: boolean }) {
       document.hidden
     )
       return;
+    const key = momentKey(frame.seconds),
+      known = moments.current.get(key),
+      last = current.current;
+    loadToken.current++;
+    if (known) {
+      stop();
+      revision.current++;
+      setHistory(known.history);
+      historyRef.current = known.history;
+      current.current = known.history.present;
+      storedVersion.current = known.stored;
+      setImage(known.image);
+      imageRef.current = known.image;
+      setBaselineKind(known.kind);
+      setNotice(known.notice);
+      setSelected(null);
+      setError("");
+      openMoment.current = key;
+      return;
+    }
     const next: FloorProject = {
       ...newProject(
         frame.width,
@@ -632,18 +858,38 @@ export default function FreezeFloor({ active }: { active: boolean }) {
       ),
       videoFrame: { seconds: frame.seconds, duration: frame.duration },
       ...(source.sample ? { attribution: source.sample.attribution } : {}),
+      // Display choices carry across frames · Landmarks and players never do
+      ...(last
+        ? { units: last.units, regions: { ...last.regions } }
+        : {}),
+      ...(courtChoiceRef.current ? { court: courtChoiceRef.current } : {}),
     };
-    requestReplacement(next.name, () => {
-      if (videoSourceRef.current?.key !== sourceKey) return;
-      loadToken.current++;
-      install(next, frame.blob);
-      setNotice(
-        "New video still · Prior anchors and contacts are not reused · Review this frame’s alignment",
-      );
-      void runInference(next, frame.blob);
-    });
+    const keepMode = mode;
+    install(next, frame.blob);
+    setMode(keepMode === "measure" ? "measure" : "inspect");
+    openMoment.current = key;
+    setCheck(true);
+    keepMoment();
+    setNotice("Inspecting this frame");
+    void runInference(next, frame.blob);
   }
-  async function runInference(projectValue = current.current, blob = image) {
+  // One clip shows one court · Its other inspected frames settle close calls
+  function clipCourt(): CourtType | undefined {
+    const votes = new Map<CourtType, number>();
+    for (const [key, m] of moments.current) {
+      const { court, recognition, reviewed } = m.history.present;
+      if (key === openMoment.current || !court || (!recognition && !reviewed))
+        continue;
+      const weight = reviewed ? 3 : recognition!.level === "weak" ? 0 : 1;
+      if (weight) votes.set(court, (votes.get(court) ?? 0) + weight);
+    }
+    return [...votes].sort((a, b) => b[1] - a[1])[0]?.[0];
+  }
+  async function runInference(
+    projectValue = current.current,
+    blob = imageRef.current,
+    choice = courtChoiceRef.current,
+  ) {
     if (!projectValue || !blob || !activeRef.current || document.hidden) return;
     stop();
     setError("");
@@ -660,6 +906,8 @@ export default function FreezeFloor({ active }: { active: boolean }) {
         (s) => {
           if (controller.current === c) setBusy(s);
         },
+        choice ?? undefined,
+        projectValue.videoFrame && !choice ? clipCourt() : undefined,
       );
       if (
         c.signal.aborted ||
@@ -676,29 +924,74 @@ export default function FreezeFloor({ active }: { active: boolean }) {
         throw new Error(
           "Image worker returned invalid predictions · No project changes were applied",
         );
-      const existing = new Set(projectValue.anchors.map((a) => a.landmark));
-      const additions = result.anchors
-        .filter((a) => !existing.has(a.landmark))
-        .slice(0, 64 - projectValue.anchors.length);
+      // Landmarks placed or moved by hand always win · Enough of them means the
+      // person has already aligned this photo, so the search only adds players
+      const kept = projectValue.anchors.filter((a) => a.origin !== "model"),
+        mine = kept.filter((a) => a.enabled).length >= 4,
+        taken = new Set(kept.map((a) => a.landmark)),
+        found = mine
+          ? []
+          : result.anchors
+              .filter(
+                (a) => a.landmark === FLOOR_POINT || !taken.has(a.landmark),
+              )
+              .slice(0, 64 - kept.length),
+        anchors = mine ? projectValue.anchors : [...kept, ...found];
       const merged = mergeContactProposals(
         projectValue.contacts,
         result.contacts,
         projectValue,
       );
-      const next = {
+      const next: FloorProject = {
         ...projectValue,
-        anchors: [...projectValue.anchors, ...additions],
+        anchors,
         contacts: merged.contacts,
-        reviewed: additions.length ? false : projectValue.reviewed,
+        reviewed: mine ? projectValue.reviewed : false,
       };
+      if (!mine) {
+        if (result.court) next.court = result.court;
+        if (found.length && result.recognition)
+          next.recognition = result.recognition;
+        else delete next.recognition;
+      }
+      setHalves(({ [projectValue.imageId]: _, ...rest }) =>
+        found.length && !kept.length && result.court && result.otherHalf
+          ? {
+              ...rest,
+              [projectValue.imageId]: {
+                court: result.court,
+                sets: [found, result.otherHalf],
+              },
+            }
+          : rest,
+      );
       controller.current = null;
       setBusy("");
+      const fresh =
+        !!projectValue.videoFrame &&
+        openMoment.current !== null &&
+        !hasProjectChanges(projectValue, storedVersion.current.project);
       commit(next);
+      // Untouched automatic results can be made again, so they need no warning
+      if (fresh)
+        storedVersion.current = { revision: null, project: next };
       setCheck(true);
-      setInspector(true);
+      if (!found.length && !mine) setInspector(true);
+      const players = result.contacts.length;
       setNotice(
-        [...result.warnings, ...merged.warnings].join(" · ") +
-          ` · ${result.provider === "wasm" ? "CPU processing" : "WebGPU processing"}`,
+        [
+          mine
+            ? "Your landmarks were kept"
+            : found.length && result.court
+              ? `${COURTS[result.court].short} court lines found`
+              : "",
+          `${players} player${players === 1 ? "" : "s"} found`,
+          ...result.warnings,
+          ...merged.warnings,
+          result.provider === "wasm" ? "CPU processing" : "WebGPU processing",
+        ]
+          .filter(Boolean)
+          .join(" · "),
       );
     } catch (e) {
       if (!c.signal.aborted && controller.current === c) setError(message(e));
@@ -708,6 +1001,84 @@ export default function FreezeFloor({ active }: { active: boolean }) {
         setBusy("");
       }
     }
+  }
+  // Pull roughly placed landmarks onto the paint next to them
+  async function snap() {
+    const value = current.current,
+      blob = imageRef.current,
+      fit = alignment;
+    if (!value || !blob || !fit?.h) return;
+    stop();
+    setError("");
+    const c = new AbortController();
+    controller.current = c;
+    const rev = revision.current;
+    setBusy("Matching the painted lines");
+    try {
+      const snapped = await snapAnchors(value, fit.h, blob);
+      if (c.signal.aborted || revision.current !== rev) return;
+      controller.current = null;
+      setBusy("");
+      if (!snapped) {
+        setNotice(
+          "No clear painted lines near this alignment · Move the landmarks closer or keep them as placed",
+        );
+        return;
+      }
+      commit({ ...value, anchors: snapped.anchors, reviewed: false });
+      setCheck(true);
+      setNotice(
+        `Snapped to the painted lines · Typical gap ${snapped.residual.toFixed(1)} px · Check the overlay again`,
+      );
+    } catch (e) {
+      if (!c.signal.aborted && controller.current === c) setError(message(e));
+    } finally {
+      if (controller.current === c) {
+        controller.current = null;
+        setBusy("");
+      }
+    }
+  }
+  // Either basket of a full-court picture can be the one under inspection
+  const pair = p ? halves[p.imageId] : undefined,
+    otherHalf =
+      p &&
+      pair &&
+      pair.court === (p.court ?? "nba") &&
+      p.anchors.every((a) => a.origin === "model")
+        ? pair.sets.find(
+            (set) => !set.some((a) => p.anchors.some((q) => q.id === a.id)),
+          )
+        : undefined;
+  function showOtherHalf() {
+    if (!otherHalf) return;
+    update((v) => ({ ...v, anchors: otherHalf, reviewed: false }));
+    setCheck(true);
+    setNotice("Showing the other half of the court · Check the overlay again");
+  }
+  function confirmOverlay() {
+    update((p) => ({ ...p, reviewed: true }));
+    setNotice(
+      "Overlay review recorded · Measurements are estimates within the anchored area",
+    );
+  }
+  function pickCourt(value: string) {
+    const type = isCourtType(value) ? value : null,
+      before = current.current;
+    setCourtChoice(type);
+    courtChoiceRef.current = type;
+    if (!before || live) return;
+    const manual = before.anchors.filter(
+      (a) => a.origin !== "model" && a.enabled,
+    ).length;
+    if (type && type !== (before.court ?? "nba"))
+      update((p) => {
+        const next = { ...p, court: type, reviewed: false };
+        delete next.recognition;
+        return next;
+      });
+    // Automatic landmarks belong to the court they were found with
+    if (manual < 4) void runInference(current.current, imageRef.current, type);
   }
   function pointFrom(
     e: PointerEvent<SVGSVGElement>,
@@ -722,7 +1093,7 @@ export default function FreezeFloor({ active }: { active: boolean }) {
       return v.x >= 0 && v.x <= 1 && v.y >= 0 && v.y <= 1 ? v : null;
     }
     const v = { x: q.x - 2, y: q.y - 2 };
-    if (!inCourt(v) || !alignment?.h) return null;
+    if (!inCourt(v, p.court) || !alignment?.h) return null;
     const r = project(alignment.h, v);
     return r && r.x >= 0 && r.x <= 1 && r.y >= 0 && r.y <= 1 ? r : null;
   }
@@ -814,7 +1185,7 @@ export default function FreezeFloor({ active }: { active: boolean }) {
     }
   }
   function down(e: PointerEvent<SVGSVGElement>, view: "photo" | "court") {
-    if (e.button !== 0 || !p) return;
+    if (e.button !== 0 || !p || live) return;
     const v = pointFrom(e, view);
     if (!v) return;
     e.currentTarget.focus();
@@ -869,10 +1240,7 @@ export default function FreezeFloor({ active }: { active: boolean }) {
         ...g.before,
         [list]: g.before[list].map((a) =>
           a.id === g.id
-            ? {
-                ...a,
-                image: { x: clamp(a.image.x + dx), y: clamp(a.image.y + dy) },
-              }
+            ? moved(a, { x: clamp(a.image.x + dx), y: clamp(a.image.y + dy) })
             : a,
         ),
         reviewed: g.kind === "anchor" ? false : g.before.reviewed,
@@ -919,7 +1287,7 @@ export default function FreezeFloor({ active }: { active: boolean }) {
       if (!v || v.x < 0 || v.x > 1 || v.y < 0 || v.y > 1) return;
       if (view === "court") {
         const floor = project(alignment!.inverse!, v);
-        if (!floor || !inCourt(floor)) return;
+        if (!floor || !inCourt(floor, p.court)) return;
       }
       setCursor(v);
       placePoint(v, view);
@@ -954,8 +1322,20 @@ export default function FreezeFloor({ active }: { active: boolean }) {
       const floor = project(alignment!.inverse!, v);
       if (!floor) return;
       next = project(alignment!.h!, {
-        x: Math.max(0, Math.min(50, floor.x + d.x * factor * 0.1)),
-        y: Math.max(0, Math.min(47, floor.y + d.y * factor * 0.1)),
+        x: Math.max(
+          25 - COURTS[alignment!.court].width / 2,
+          Math.min(
+            25 + COURTS[alignment!.court].width / 2,
+            floor.x + d.x * factor * 0.1,
+          ),
+        ),
+        y: Math.max(
+          0,
+          Math.min(
+            COURTS[alignment!.court].length,
+            floor.y + d.y * factor * 0.1,
+          ),
+        ),
       });
       if (!next || next.x < 0 || next.x > 1 || next.y < 0 || next.y > 1) return;
     } else {
@@ -970,7 +1350,7 @@ export default function FreezeFloor({ active }: { active: boolean }) {
     update((p) => ({
       ...p,
       anchors: p.anchors.map((a) =>
-        a.id === target.id ? { ...a, image: point } : a,
+        a.id === target.id ? moved(a, point) : a,
       ),
       contacts: p.contacts.map((c) =>
         c.id === target.id ? { ...c, image: point } : c,
@@ -1050,10 +1430,30 @@ export default function FreezeFloor({ active }: { active: boolean }) {
       : -1;
   const highlightedMeasurement =
     existingDistance >= 0 ? p!.measurements[existingDistance].id : null;
+  const court = COURTS[display?.court ?? "nba"],
+    // While the video moves, the overhead court waits empty for the next pause
+    shown =
+      display && live
+        ? { ...display, anchors: [], contacts: [], measurements: [] }
+        : display;
+  // Where the cursor or the selected player stands, in basketball terms
+  const reading = (() => {
+    const at = live ? null : (cursor ?? selectedContact?.image);
+    if (!at || !displayAlignment?.inverse) return null;
+    const floor = project(displayAlignment.inverse, at);
+    if (!floor || !inCourt(floor, displayAlignment.court)) return null;
+    const { hoop, zone } = readFloor(floor, displayAlignment.court),
+      units = display?.units ?? "ft",
+      distance = `${(units === "m" ? hoop * 0.3048 : hoop).toFixed(1)} ${units}`;
+    if (!supported(floor, displayAlignment)) return `${zone} · Outside the matched floor`;
+    return displayAlignment.status === "ready"
+      ? `${zone} · ≈ ${distance} from the hoop`
+      : `${zone} · Confirm the overlay for distances`;
+  })();
   const scene = (view: "photo" | "court") =>
-    display && displayAlignment ? (
+    shown && displayAlignment ? (
       <FloorScene
-        project={display}
+        project={shown}
         alignment={displayAlignment}
         imageUrl={imageUrl}
         view={view}
@@ -1064,7 +1464,8 @@ export default function FreezeFloor({ active }: { active: boolean }) {
         cursor={cursor}
         pending={pendingImage}
         highlightedMeasurement={highlightedMeasurement}
-        editing
+        editing={!live}
+        overVideo={!!videoSource}
         onPointerDown={(e) => down(e, view)}
         onPointerMove={(e) => move(e, view)}
         onPointerUp={up}
@@ -1079,7 +1480,11 @@ export default function FreezeFloor({ active }: { active: boolean }) {
       />
     ) : null;
   return (
-    <main className="freeze-floor" aria-labelledby="freeze-floor-title">
+    <main
+      className="freeze-floor"
+      aria-labelledby="freeze-floor-title"
+      data-video={videoSource ? "" : undefined}
+    >
       <header className="ff-heading">
         <div>
           <span className="ff-eyebrow">A different perspective</span>
@@ -1147,12 +1552,12 @@ export default function FreezeFloor({ active }: { active: boolean }) {
           onChange={(e) => {
             const file = e.target.files?.[0];
             e.target.value = "";
-            if (file) chooseVideo(file);
+            if (file) requestReplacement(file.name, () => chooseVideo(file));
           }}
         />
         <button
           aria-pressed={check}
-          disabled={!p}
+          disabled={!p || live}
           onClick={() => {
             setCheck((v) => !v);
             setInspector(true);
@@ -1167,7 +1572,7 @@ export default function FreezeFloor({ active }: { active: boolean }) {
             <button
               key={u}
               aria-pressed={p?.units === u}
-              disabled={!p}
+              disabled={!p || live}
               onClick={() => update((p) => ({ ...p, units: u }))}
             >
               {u}
@@ -1176,14 +1581,14 @@ export default function FreezeFloor({ active }: { active: boolean }) {
         </div>
         <div className="ff-actions">
           <button
-            disabled={!p || saving || !!dragProject}
+            disabled={!p || saving || !!dragProject || live}
             onClick={() => void save()}
           >
             <Save size={16} />
             {saving ? "Saving…" : saved ? "Saved" : "Save project"}
           </button>
           <button
-            disabled={!p || exporting || !!dragProject}
+            disabled={!p || exporting || !!dragProject || live}
             onClick={() => void download()}
           >
             <Download size={16} />
@@ -1191,18 +1596,8 @@ export default function FreezeFloor({ active }: { active: boolean }) {
           </button>
         </div>
       </div>
-      {videoSource || videoChooser || chooser ? (
+      {videoChooser || chooser ? (
         <div className="ff-media-panels">
-          {videoSource ? (
-            <VideoFramePicker
-              key={videoSource.key}
-              file={videoSource.file}
-              active={active && !videoChooser && !chooser && !replacement}
-              sample={videoSource.sample}
-              onCapture={(frame) => useVideoFrame(frame, videoSource.key)}
-              onClose={() => setVideoSource(null)}
-            />
-          ) : null}
           {videoChooser ? (
             <section
               className="ff-chooser"
@@ -1223,8 +1618,9 @@ export default function FreezeFloor({ active }: { active: boolean }) {
                 </button>
               </div>
               <p className="ff-help">
-                Choose a clip, then freeze a clear floor moment · Examples need
-                alignment review · No model runs until you use a frame
+                Choose a clip, play it, and pause anywhere to inspect the court
+                on that frame · Step frame by frame, or jump back to a moment
+                you already inspected
               </p>
               <div className="ff-samples ff-video-samples">
                 {VIDEO_SAMPLES.map((sample) => (
@@ -1439,30 +1835,129 @@ export default function FreezeFloor({ active }: { active: boolean }) {
       ) : null}
       {p && alignment ? (
         <>
-          <div className="ff-status" role="status">
-            <span className={`ff-status-label ff-${alignment.status}`}>
-              {alignment.status === "ready"
-                ? "✓ Alignment ready"
-                : alignment.status === "review"
-                  ? "△ Check alignment"
-                  : "○ Insufficient court evidence"}
-            </span>
-            <span>{alignment.reason}</span>
+          <div className="ff-status">
+            <div role="status">
+              {live ? (
+                <>
+                  <span className="ff-status-label">
+                    {deck.playing ? "▶ Playing" : "❚❚ Paused"}
+                  </span>
+                  <span>
+                    {deck.playing
+                      ? "Pause on any frame to inspect the court"
+                      : deck.auto
+                        ? "Freezing this frame"
+                        : "Choose Inspect this frame to freeze it"}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span className={`ff-status-label ff-${alignment.status}`}>
+                    {alignment.status === "ready"
+                      ? "✓ Alignment ready"
+                      : alignment.status === "review"
+                        ? "△ Check alignment"
+                        : "○ Insufficient court evidence"}
+                  </span>
+                  {alignment.status === "review" && p.recognition ? (
+                    <span
+                      className="ff-level"
+                      data-level={p.recognition.level}
+                      title="How much of the visible court paint this automatic fit explains · It is not a probability of being right"
+                    >
+                      {LEVELS[p.recognition.level]}
+                    </span>
+                  ) : null}
+                  <span>{alignment.reason}</span>
+                </>
+              )}
+            </div>
+            <div className="ff-align-actions">
+              <label className="ff-court-type">
+                Court
+                <select
+                  aria-label="Court type"
+                  value={courtChoice ?? "auto"}
+                  disabled={live}
+                  onChange={(e) => pickCourt(e.target.value)}
+                >
+                  <option value="auto">Auto · {court.short}</option>
+                  {COURT_TYPES.map((type) => (
+                    <option key={type} value={type}>
+                      {COURTS[type].label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button
+                disabled={!!busy || live}
+                onClick={() => void runInference()}
+                title="Search this picture for court lines and players"
+              >
+                <Sparkles size={15} /> Find court & players
+              </button>
+              {otherHalf ? (
+                <button
+                  disabled={!!busy || live}
+                  onClick={showOtherHalf}
+                  title="Inspect the half of the court around the other basket"
+                >
+                  <ArrowLeftRight size={15} /> Other half
+                </button>
+              ) : null}
+              <button
+                disabled={!!busy || live || !alignment.h}
+                onClick={() => void snap()}
+                title="Pull the current alignment onto the painted lines in the picture"
+              >
+                <Magnet size={15} /> Snap to lines
+              </button>
+              {alignment.status !== "ready" ? (
+                <button
+                  className="ff-confirm"
+                  disabled={
+                    live || !alignment.h || alignment.rejected.length > 0 || !check
+                  }
+                  title="The green lines sit on the painted lines"
+                  onClick={confirmOverlay}
+                >
+                  <Check size={15} /> Overlay looks right
+                </button>
+              ) : null}
+            </div>
           </div>
           <div className="ff-split">
             <section className="ff-panel">
               <h2>
-                Photograph{" "}
+                {videoSource ? "Video" : "Photograph"}{" "}
                 <span>
-                  {p.width} × {p.height}
-                  {p.videoFrame
-                    ? ` · Video still ${videoTime(p.videoFrame.seconds)}`
-                    : ""}
+                  {live
+                    ? (videoSource?.sample?.name ?? videoSource?.file.name)
+                    : `${p.width} × ${p.height}${
+                        p.videoFrame
+                          ? ` · ${videoSource ? "Inspecting frame" : "Video still"} ${videoTime(p.videoFrame.seconds)}`
+                          : ""
+                      }`}
                 </span>
               </h2>
-              <div className="ff-stage ff-photo">
-                {scene("photo")}
-                {aiming && imageUrl && active ? (
+              <div
+                className="ff-stage ff-photo"
+                data-video={videoSource ? (live ? "live" : "frozen") : undefined}
+              >
+                {videoSource ? (
+                  <video
+                    key={videoSource.key}
+                    ref={deck.element}
+                    muted
+                    playsInline
+                    preload="auto"
+                    aria-label="Local video preview"
+                    onClick={deck.toggle}
+                    {...deck.handlers}
+                  />
+                ) : null}
+                {live ? null : scene("photo")}
+                {aiming && imageUrl && active && !live ? (
                   <div
                     className="ff-magnifier"
                     aria-label="Magnified aiming view"
@@ -1484,18 +1979,48 @@ export default function FreezeFloor({ active }: { active: boolean }) {
                   </div>
                 ) : null}
               </div>
+              {videoSource ? (
+                <>
+                  <VideoTransport
+                    deck={deck}
+                    moments={momentList}
+                    current={
+                      p.videoFrame ? momentKey(p.videoFrame.seconds) : null
+                    }
+                    onMoment={(m) => deck.seek(m.seconds)}
+                    onClose={closeVideo}
+                  />
+                  {deck.error ? (
+                    <p role="alert" className="ff-error">
+                      {deck.error}
+                    </p>
+                  ) : null}
+                </>
+              ) : null}
             </section>
             <section className="ff-panel">
               <h2>
-                Overhead court <span>NBA · 50 × 47 ft</span>
+                Overhead court{" "}
+                <span className="ff-reading" data-reading={reading ? "" : undefined}>
+                  {reading ??
+                    `${court.short} · ${Math.round(court.width * 10) / 10} × ${Math.round(court.length * 10) / 10} ft`}
+                </span>
               </h2>
-              <div className="ff-stage">{scene("court")}</div>
+              <div className="ff-stage">
+                {scene("court")}
+                {live ? (
+                  <p className="ff-stage-note">
+                    Pause the video to see this frame from above
+                  </p>
+                ) : null}
+              </div>
             </section>
           </div>
           <div className="ff-controls">
             <div role="group" aria-label="Interaction mode">
               <button
                 aria-pressed={mode === "inspect"}
+                disabled={live}
                 onClick={() => {
                   setMode("inspect");
                   setPending(null);
@@ -1507,6 +2032,7 @@ export default function FreezeFloor({ active }: { active: boolean }) {
               </button>
               <button
                 aria-pressed={mode === "measure"}
+                disabled={live}
                 onClick={() => {
                   setMode("measure");
                   setPending(null);
@@ -1537,6 +2063,7 @@ export default function FreezeFloor({ active }: { active: boolean }) {
                   <input
                     type="checkbox"
                     checked={p.regions[key]}
+                    disabled={live || (key === "restricted" && !court.restricted)}
                     onChange={(e) =>
                       update((p) => ({
                         ...p,
@@ -1551,14 +2078,14 @@ export default function FreezeFloor({ active }: { active: boolean }) {
             <div className="ff-history">
               <button
                 aria-label="Undo floor edit"
-                disabled={!history?.past.length}
+                disabled={live || !history?.past.length}
                 onClick={undo}
               >
                 <Undo2 size={17} />
               </button>
               <button
                 aria-label="Redo floor edit"
-                disabled={!history?.future.length}
+                disabled={live || !history?.future.length}
                 onClick={redo}
               >
                 <Redo2 size={17} />
@@ -1582,7 +2109,9 @@ export default function FreezeFloor({ active }: { active: boolean }) {
             ) : null}
             <div className="ff-caption">
               <p>
-                {mode === "measure"
+                {live
+                  ? "Play, pause, or step through the video · Each paused frame gets its own court, players, and measurements"
+                  : mode === "measure"
                   ? pending
                     ? "Select the second grounded floor point · Escape cancels"
                     : "Select two grounded floor points in either view"
@@ -1598,7 +2127,11 @@ export default function FreezeFloor({ active }: { active: boolean }) {
                   places a point
                 </span>
               </p>
-              <span role="status" aria-label="Project save status">{saveStatus}</span>
+              {live ? null : (
+                <span role="status" aria-label="Project save status">
+                  {saveStatus}
+                </span>
+              )}
             </div>
             {mode === "measure" && pendingOutside ? (
               <p className="ff-measurement-feedback" role="status">
@@ -1681,6 +2214,7 @@ export default function FreezeFloor({ active }: { active: boolean }) {
             ) : null}
             <details
               className="ff-inspector"
+              hidden={live}
               open={inspector}
               onToggle={(e) => setInspector(e.currentTarget.open)}
             >
@@ -1704,6 +2238,18 @@ export default function FreezeFloor({ active }: { active: boolean }) {
                     <span className="ff-help">
                       Experimental · Review required
                     </span>
+                    <button
+                      disabled={!p.anchors.length}
+                      onClick={() =>
+                        update((p) => {
+                          const next = { ...p, anchors: [], reviewed: false };
+                          delete next.recognition;
+                          return next;
+                        })
+                      }
+                    >
+                      Clear landmarks
+                    </button>
                   </div>
                   <div className="ff-row">
                     <select
@@ -1711,7 +2257,7 @@ export default function FreezeFloor({ active }: { active: boolean }) {
                       value={landmark}
                       onChange={(e) => setLandmark(e.target.value)}
                     >
-                      {LANDMARKS.map((l) => (
+                      {landmarksFor(p.court).map((l) => (
                         <option key={l.id} value={l.id}>
                           {l.label}
                         </option>
@@ -1795,14 +2341,12 @@ export default function FreezeFloor({ active }: { active: boolean }) {
                               setSelected(a.id);
                               setCheck(true);
                             }}
-                            title={
-                              LANDMARKS.find((l) => l.id === a.landmark)?.label
-                            }
+                            title={anchorLabel(a, p.court)}
                           >
                             <span className="ff-landmark-label">
                               <span>
                                 L{i + 1} ·{" "}
-                                {LANDMARKS.find((l) => l.id === a.landmark)?.label}
+                                {anchorLabel(a, p.court)}
                               </span>
                               <small>
                                 Fit mismatch:{" "}
@@ -1851,14 +2395,19 @@ export default function FreezeFloor({ active }: { active: boolean }) {
                               ...p,
                               anchors: p.anchors.map((a) =>
                                 a.id === selectedAnchor.id
-                                  ? { ...a, landmark: e.target.value }
+                                  ? renamed(a, e.target.value)
                                   : a,
                               ),
                               reviewed: false,
                             }))
                           }
                         >
-                          {LANDMARKS.map((l) => (
+                          {selectedAnchor.landmark === FLOOR_POINT ? (
+                            <option value={FLOOR_POINT} disabled>
+                              Automatic court line point
+                            </option>
+                          ) : null}
+                          {landmarksFor(p.court).map((l) => (
                             <option key={l.id} value={l.id}>
                               {l.label}
                             </option>
@@ -1885,15 +2434,12 @@ export default function FreezeFloor({ active }: { active: boolean }) {
                                 ...p,
                                 anchors: p.anchors.map((a) =>
                                   a.id === selectedAnchor.id
-                                    ? {
-                                        ...a,
-                                        image: {
-                                          ...a.image,
-                                          [key]:
-                                            n /
-                                            (key === "x" ? p.width : p.height),
-                                        },
-                                      }
+                                    ? moved(a, {
+                                        ...a.image,
+                                        [key]:
+                                          n /
+                                          (key === "x" ? p.width : p.height),
+                                      })
                                     : a,
                                 ),
                                 reviewed: false,
@@ -1909,12 +2455,7 @@ export default function FreezeFloor({ active }: { active: boolean }) {
                     disabled={
                       !alignment.h || alignment.rejected.length > 0 || !check
                     }
-                    onClick={() => {
-                      update((p) => ({ ...p, reviewed: true }));
-                      setNotice(
-                        "Overlay review recorded · Measurements are estimates within the anchored area",
-                      );
-                    }}
+                    onClick={confirmOverlay}
                   >
                     I checked the floor-line overlay
                   </button>
@@ -1925,10 +2466,31 @@ export default function FreezeFloor({ active }: { active: boolean }) {
                     Ankles are proposals, not proof of grounding · Drag contacts
                     to visible shoe-floor positions and remove spectators
                   </p>
-                  <button onClick={() => setMode("contact")}>
-                    <Plus size={15} />
-                    Add player contact
-                  </button>
+                  <div className="ff-row">
+                    <button onClick={() => setMode("contact")}>
+                      <Plus size={15} />
+                      Add player contact
+                    </button>
+                    <button
+                      disabled={
+                        !p.contacts.some((c) => c.status === "uncertain")
+                      }
+                      title="Use after checking that every marker sits where a shoe touches the floor"
+                      onClick={() =>
+                        update((p) => ({
+                          ...p,
+                          contacts: p.contacts.map((c) =>
+                            c.status === "uncertain"
+                              ? { ...c, status: "grounded" }
+                              : c,
+                          ),
+                        }))
+                      }
+                    >
+                      <Check size={15} />
+                      Mark uncertain feet as grounded
+                    </button>
+                  </div>
                   <div className="ff-items">
                     {p.contacts.map((c) => (
                       <div
@@ -2025,8 +2587,8 @@ export default function FreezeFloor({ active }: { active: boolean }) {
                       {selectedContact.proposalAnkles?.length ? (
                         <p className="ff-contact-evidence-note" role="note">
                           {selectedContact.proposalAnkles.length === 2
-                            ? "Cyan rings show the detected ankles · The orange proposal averages their horizontal position and uses the lower point as its floor position"
-                            : "The cyan ring shows the detected ankle · The orange proposal uses that point"}
+                            ? "Cyan rings show the detected ankles · The orange point estimates the floor between two planted feet, or under the lower foot mid-stride"
+                            : "The cyan ring shows the detected ankle · The orange point estimates the floor just below it"}
                         </p>
                       ) : null}
                       <div className="ff-coordinate-fields">
@@ -2098,9 +2660,11 @@ export default function FreezeFloor({ active }: { active: boolean }) {
             <details className="ff-help-box">
               <summary>How to read Freeze Floor</summary>
               <p>
-                Choose an NBA half-court image, or upload a video and freeze a
-                clear moment · Review automatic landmarks or place at least four
-                floor anchors · Check the line overlay before measuring
+                Upload any basketball photo, or open a video and pause it on the
+                frame you want · Freeze Floor looks for the painted lines, the
+                court type, and the players · Check that the green overlay sits
+                on the paint, then choose Overlay looks right · When the whole
+                court is in view, Other half switches baskets
               </p>
               <p>
                 Confirm visible feet in the contact inspector · Numeric distances
@@ -2109,10 +2673,10 @@ export default function FreezeFloor({ active }: { active: boolean }) {
                 camera or lens error
               </p>
               <p>
-                Automatic alignment is experimental and has not passed the
-                required 60-photo accuracy benchmark · The supplied wide views use
-                manually reviewed alignments · Close-ups and hidden floor markings
-                may not support measurement
+                If the overlay is close but not exact, use Snap to lines · If it is
+                wrong, pick the court type yourself or place at least four floor
+                landmarks · Automatic alignment is experimental and can be wrong ·
+                Close-ups and hidden floor markings may not support measurement
               </p>
               <p>
                 Images stay on your device · Save commits the normalized image and

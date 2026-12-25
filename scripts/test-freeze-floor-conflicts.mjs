@@ -10,6 +10,8 @@ const browser = await chromium.launch({
 });
 const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
 const a = await context.newPage(), b = await context.newPage();
+// Tabs normally refresh each other's library; without that message a card can go stale
+await context.addInitScript(() => { delete window.BroadcastChannel; });
 const errors = [], consoleIssues = [], uploads = [];
 for (const page of [a, b]) {
   page.on("pageerror", (e) => errors.push(e.message));

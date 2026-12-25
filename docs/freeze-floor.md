@@ -4,24 +4,35 @@
 
 ## Current release status
 
-The linked editor, local video-frame picker, manual alignment, contact correction, sensitivity-based distances, private project storage, and image downloads work on both frontend targets
+The linked editor, pause-and-inspect video player, manual alignment, contact correction, sensitivity-based distances, private project storage, and image downloads work on both frontend targets
 
-Automatic court landmarks and ankle proposals use real bundled neural models locally · **Automatic alignment is experimental, requires manual overlay review, and is not a validated measuring instrument**
+The court search and the player search run locally with bundled neural models · **Automatic alignment is experimental, requires your review of the overlay, and is not a validated measuring instrument**
 
-The planned independent 60-photo acceptance benchmark is **not complete** · No trained alignment-confidence classifier is shipped · The checkpoint publisher supplies no authoritative 48-slot court map, so only the inspected floor-only subset is proposed and the remaining slots are excluded · The feature must not be described as fully validated automatic calibration
+Checked on 157 pictures that were kept out of training and judged by eye on 25 December 2026:
 
-Three licensed real photographs are supplied · Two wide images have manually inspected lane overlays, while the close-up deliberately demonstrates insufficient floor evidence · They are examples, not independent accuracy ground truth · The requested set of three accepted alignment/contact examples and the independent benchmark remain outstanding
+| Pictures | Court matched | Lines on the paint |
+| --- | --- | --- |
+| 57 basketball and 63 everyday photographs, many with little or no court in view | 25 | Strong 9 of 9 · Fair 8 of 12 · Weak 1 of 4 |
+| 37 frames and photographs supplied with Freeze Floor | 26 | Strong 13 of 13 · Fair 13 of 13 |
+
+The previous recognition gave a usable alignment on 1 of the same 157 · “On the paint” means the drawn lines follow the visible ones, not that distances were measured against a surveyed court
+
+- **Works best** when the lane and part of the three-point line or a sideline are in view, from the stands, a broadcast camera, or beside an outdoor court
+- **Often finds nothing** in close-ups, low shots from the baseline, and gyms with the lines of several sports on one floor · The app then says so, and you can place landmarks by hand
+- **Can name the wrong court type** · Among 36 pictures of a known type it named the right one in 27 · NBA, college, and FIBA courts differ by only a foot or two, so pick the type under **Court** when you know it
+
+Three licensed real photographs are supplied · Two wide images open with manually inspected lane overlays, while the close-up deliberately shows insufficient floor evidence · They are examples, not independent accuracy ground truth
 
 ## Use the editor
 
 1. Open **Others → Freeze Floor** · The Garden sample opens immediately
 2. Choose another photograph or upload JPEG, PNG, or WebP · Limits are 20 MiB and 24 megapixels · Header dimensions are checked before decoding · EXIF orientation is applied and the working image is reduced to a maximum 2048-pixel edge
-3. Open **Check the alignment** · Green projected court lines should coincide with the visible floor markings of one NBA half-court · A full-court photo can be used by aligning just one half
-4. Correct the floor landmarks · Select an existing landmark to drag, nudge, enter pixel coordinates, reassign its meaning, exclude it, or delete it · Add at least four well-spread floor correspondences when automatic proposals are insufficient · Avoid points on raised equipment, shadows, and advertisements
-5. Inspect each landmark’s **Fit mismatch** in working-image pixels and its **Leave-one-out court shift**, the RMS pixel movement across the supported court area after refitting without that accepted anchor · A large shift means the fit depends heavily on that point, not that it is necessarily wrong · With only four accepted landmarks, each is essential and omitting one cannot define a homography · **Select largest mismatch** highlights that anchor in the photograph without changing it · Then select **I checked the floor-line overlay** · Conflicting enabled anchors prevent numeric measurements until corrected or excluded · **Alignment ready** records this manual review, not independent accuracy certification
-6. Expand **Player contacts** · Uncertain model contacts show whether the proposal used one or both ankle keypoints · Select a contact to show its original ankle point or points as cyan rings behind the orange contact marker in both views · With two points, the proposal averages their horizontal position and uses the lower point for its floor position · A contact row flags an ankle point that fell just outside its detected box but within the existing 5% allowance · Contact rows identify the exact photo-box edges touched, including the bottom edge when shoes may be cropped · Older projects that stored only a yes/no edge warning remain readable and show that the exact side is unavailable · Overlapping detections skipped as near-duplicates list every accepted player contact they overlap, so crowded cases show all contacts to inspect for nearby missed players · If no person boxes pass confidence and photo-boundary checks, a separate warning explains that no usable people were detected and directs you to add contacts manually · When boxes pass but lack usable ankle points, the warning reports that case separately · Ankle proposals outside the 5% box-size margin are rejected · Rejected proposals and valid person boxes without a usable ankle point show counted review warnings · Box agreement and keypoint count are supporting evidence only and never confirm grounding · Confirm visible shoe-floor contact as grounded, correct the location, remove spectators, and add missed people · Hidden or airborne feet stay uncertain
+3. Let the search finish · It looks for the painted lines, picks the court type, places landmarks where the lines are visible, and marks the players · **Strong match**, **Fair match**, or **Weak match** says how much of the visible paint the result explains, not how likely it is to be right · Green projected lines should sit on the painted lines of one half · A photo of the whole court opens on the half with more players, and **Other half** switches to the other basket until you move a landmark
+4. If the lines sit on the paint, choose **Overlay looks right** beside the status · If they are close but not exact, choose **Snap to lines** to pull the current alignment onto the paint in the picture · If the court type is wrong, pick it under **Court** and the search runs again for that type only · Otherwise correct the landmarks yourself: drag, nudge, enter pixel coordinates, reassign, exclude, delete, or add at least four well-spread ones · Avoid points on raised equipment, shadows, and advertisements
+5. Inspect each landmark’s **Fit mismatch** in working-image pixels and its **Leave-one-out court shift**, the RMS pixel movement across the supported court area after refitting without that accepted anchor · A large shift means the fit depends heavily on that point, not that it is necessarily wrong · With only four accepted landmarks, each is essential and omitting one cannot define a homography · **Select largest mismatch** highlights that anchor in the photograph without changing it · Then confirm the overlay · Conflicting enabled anchors prevent numeric measurements until corrected or excluded · **Alignment ready** records this manual review, not independent accuracy certification
+6. Expand **Player contacts** · Uncertain model contacts show whether the proposal used one or both ankle keypoints · Selecting a contact shows the detected ankles as cyan rings behind the orange marker in both views · The marker sits between two planted feet, or under the lower foot when one is raised, and slightly below the ankle where the shoe meets the floor · Once a strong or fair court match exists, people more than about two feet outside the court are left out, and the notice says how many · **Mark uncertain feet as grounded** confirms every remaining marker at once after you have checked them · A contact row flags an ankle point that fell just outside its detected box but within the 5% allowance, and lists the photo edges the person touches · Older projects that stored only a yes/no edge warning remain readable
 7. Use **Measure distance** to choose two different floor points in either view · Selecting the same player or floor location twice keeps the first endpoint and asks for a different second endpoint · Selecting an existing pair in either order highlights that distance in both views and the list without adding another entry, even at the 20-distance limit · Hovering a person highlights the corresponding contact · A free-space cursor represents a floor-plane projection, not a position above the floor
-8. Toggle **Measurement coverage** to show the supported floor boundary in both views · Toggle Paint, Corner areas, or Restricted area independently · Select feet or meters
+8. Point at the court, or select a player, to read the zone and the distance to the hoop above the overhead view · Distances appear once the overlay is confirmed and only inside the matched floor · Toggle **Measurement coverage** to show that boundary in both views · Toggle Paint, Corner areas, or Restricted area independently · Select feet or meters
 9. Save explicitly, or download the combined photograph/overhead PNG · Project titles and complete photo attribution wrap to measured lines, including long unspaced names and source URLs · Export height grows to fit the text without covering the views or measurement notes · No photo is uploaded
 
 PNG exports clear their temporary text and drawing canvases and decoded image source after success or failure · The temporary SVG URL is revoked immediately, while the finished PNG download keeps its existing 30-second URL lifetime · Failed exports leave the current photograph and corrections available for retry
@@ -30,7 +41,7 @@ Fit mismatches compare observed landmark positions with projections from the fin
 
 Landmark and contact coordinate fields show the allowed pixel range for blank or out-of-range entries · The input is marked invalid and keeps your entry after Enter or moving focus away, while the last valid position stays unchanged · Correct the value and press Enter or leave the field to apply it · Escape restores the last valid value without adding an undo step · Selecting another landmark or player starts with that selection’s own coordinates
 
-Before replacing an edited photograph with a sample, uploaded image, saved project, or captured video frame, choose **Save**, **Discard**, or **Cancel** · Save finishes successfully before the replacement opens · Storage failures and revision conflicts keep your photograph, corrections, and replacement choice available for retry · Cancel or Escape keeps editing the current photograph · Untouched samples switch immediately, and undoing back to the loaded or last saved state removes the prompt · Browsing videos alone does not replace your photograph
+Before replacing an edited photograph with a sample, uploaded image, saved project, or video, choose **Save**, **Discard**, or **Cancel** · Save finishes successfully before the replacement opens · Storage failures and revision conflicts keep your photograph, corrections, and replacement choice available for retry · Cancel or Escape keeps editing the current photograph · Untouched samples switch immediately, and undoing back to the loaded or last saved state removes the prompt · When a video is open, the prompt covers corrections on every inspected frame
 
 The save label uses that same comparison · Untouched samples show **Sample unchanged**, edited projects show **Unsaved project**, and unchanged saved projects show **Saved on this device** · Undo, redo, or manually restoring the saved contents restores the saved label without another write · Undoing past the last save creates unsaved changes again · New uploads and video stills remain unsaved until explicitly saved
 
@@ -58,9 +69,9 @@ Measurement coverage starts off and remains a view preference during the visit �
 
 The indicated range estimates sensitivity to point placement and residual landmark error · It is **not a calibrated confidence interval** and does not fully account for lens distortion, nonplanar floors, mistaken landmark meaning, or hidden feet
 
-## Choose a moment from a video
+## Pause a video and inspect the court
 
-Open **Example videos** for four short, locally hosted clips with thumbnail previews · Select a card to open the existing frame picker
+Open **Example videos** for four short, locally hosted clips, or **Upload video** for your own · The video plays in the photograph panel, beside the overhead court
 
 | Example | Length | Source |
 | --- | --- | --- |
@@ -71,28 +82,42 @@ Open **Example videos** for four short, locally hosted clips with thumbnail prev
 
 The Mad Ants–Drive footage is a G League game, with NBA-sized court markings · Examples are trimmed, muted H264 copies of two source videos, totaling approximately 4.8 MiB · They are playback examples, not reviewed calibrations or independent benchmark samples · The source pages, license evidence, modifications, source intervals, and pinned file checksums are recorded in `frontend/public/freeze-floor/provenance.json` and `NOTICE.txt`
 
-Only the selected clip downloads · Selecting or playing a clip does not initialize inference · Downloads are size-bounded and checksum-verified · Interrupted or invalid downloads leave the current project intact and can be retried · Source credits appear in the picker and carry into captured projects and combined PNG exports
+Only the selected clip downloads · Downloads are size-bounded and checksum-verified · Interrupted or invalid downloads leave the current project intact and can be retried · Source credits carry into inspected frames and combined PNG exports
 
 **Upload video** accepts local MP4, WebM, M4V, or MOV files when the browser can decode their video codec · Limits are 100 MiB, 10 minutes, and 24 megapixels per frame · Unsupported files leave the current photo and project intact
 
-Use Play/Pause, the scrubber, or a numeric time · Step buttons change the requested time by 1/30 second · These are time steps, not a claim that every source has 30 distinct frames per second · The browser supplies the decoded recorded frame, including its supported orientation handling · Playback speed offers 0.25×, 0.5×, 1×, and 2×, plus optional looping · Preview audio stays muted
+1. Press **Play**, then **Pause & inspect**, or click the picture · Scrubbing, stepping, or typing a time also stops on a frame
+2. The paused frame freezes in place and the court and player search runs on that frame · Confirm the overlay, move landmarks and players, read zones, and measure exactly as on a photograph · Playing again brings the moving picture back
+3. Every inspected frame leaves a dot above the timeline, green once confirmed · Select a dot, or stop on the same frame again, to return to it with its corrections and measurements and without another search
+4. **Save project** stores the frame on screen as a still that remembers its time · **Download frame JPEG** saves the plain frame
 
-The Seconds field displays hundredths, while the selected instant retains its underlying precision · Tab or Enter without typing leaves the frame unchanged · An edited time commits on Enter or leaving the field; Escape cancels it · Playback updates do not replace an unfinished time draft
+The arrow buttons, or the comma and period keys inside the video controls, step one frame · The step starts at 1/30 second and adjusts to the clip’s own frame spacing once it has played briefly, in browsers that report it · Playback speed offers 0.1×, 0.25×, 0.5×, 1×, and 2×, plus looping · Audio stays muted
 
-**Use this frame** pauses playback and creates a new normalized image project · Automatic analysis runs only for that still, not for every video frame · Every chosen moment gets fresh anchors, contacts, and alignment review because camera movement invalidates earlier calibration · **Download frame JPEG** exports the unannotated still without model inference · **Download PNG** exports the current photo/court project with its visible overlays
+Every frame gets its own landmarks, contacts, and review, because a moving camera invalidates an earlier alignment · Only a court type you picked by hand, the units, and the region toggles carry over · When two court types fit a frame almost equally, the type found on the clip’s other inspected frames decides · Turn **Auto-inspect** off to pause without searching, then choose **Inspect this frame** when you want it · The search runs on paused frames only, never during playback
 
-The selected source time is saved with the normalized image and shown after reopening · The original video and its metadata are not stored in the project library · Closing the picker releases its video URL · Navigation and hidden tabs pause video playback and returning never resumes automatically
+Up to 40 inspected frames stay in memory while the video is open · The oldest untouched ones are dropped first, and corrected ones are never dropped · Closing the video asks before discarding corrections on other frames · The original video is not stored in the project library · Navigation and hidden tabs pause playback, and returning never resumes it automatically
 
 ## Mouse, touch, and keyboard
 
 - Click or tap a contact or landmark, then drag to correct it · Each completed drag is one undo step · Escape cancels a pending placement, first measurement endpoint, or unfinished drag
 - Arrow keys aim on a focused view, or nudge its selected point by one image pixel · Shift changes that to ten pixels · Enter places an anchor, contact, or measurement endpoint in the chosen mode
 - Numeric pixel fields allow precise keyboard correction · Both views expose visible focus · Undo and redo retain the last 50 completed edits for the current photograph
-- The magnified aiming inset follows the image-space cursor · Desktop and split-screen windows at least 640 × 600 keep both views side by side and fit the window without page scrolling · Corrections, distances, credits, and help scroll inside the lower details area, which also supports keyboard focus · Photo libraries and video pickers open in bounded panels with their own scrolling · Smaller windows retain normal page scrolling, with stacked views on phones
+- The magnified aiming inset follows the image-space cursor · Desktop and split-screen windows at least 640 × 600 keep both views side by side and fit the window without page scrolling · Corrections, distances, credits, and help scroll inside the lower details area, which also supports keyboard focus · Photo and example libraries open in bounded panels with their own scrolling · The picture keeps its size between playing and paused · Smaller windows retain normal page scrolling, with stacked views on phones
 
 ## Geometry
 
-Coordinates use feet on the NBA half-court, 50 wide and 47 from baseline to midcourt · The lane is 16 by 19 feet, the three-point radius is 23 feet 9 inches with straight portions 3 feet from each sideline, and the restricted area has a 4-foot radius with lines to the backboard plane
+Coordinates use feet, with the lane centred at 25 and the baseline at 0 · Each project records its court type, and projects saved before court types existed remain NBA
+
+| Court type | Half court | Three-point radius | Lane |
+| --- | --- | --- | --- |
+| NBA / WNBA | 50 × 47 ft | 23 ft 9 in, 22 ft in the corners | 16 ft |
+| College | 50 × 47 ft | 22 ft 1¾ in | 12 ft |
+| College before the longer arc | 50 × 47 ft | 20 ft 9 in | 12 ft |
+| High school | 50 × 42 ft | 19 ft 9 in | 12 ft |
+| FIBA / international | 15 × 14 m | 6.75 m, 6.6 m in the corners | 4.9 m |
+| FIBA before 2010 | 15 × 14 m | 6.25 m | Trapezoid, 3.6 to 6 m |
+
+Courts painted to other sizes, half-size gyms, and driveways can look aligned while their distances are wrong
 
 Reference: [NBA Rule 1 · Court dimensions and equipment](https://official.nba.com/rule-no-1-court-dimensions-equipment/)
 
@@ -100,17 +125,18 @@ Court-to-image fitting uses normalized DLT and SVD through pinned `ml-matrix` 6.
 
 ## Models and privacy
 
-- Court model: [koppolusameer/yolo11n-basketball-court-keypoints](https://huggingface.co/koppolusameer/yolo11n-basketball-court-keypoints), pinned revision `6cb899251439982067a81baa225b33f45f335981` · Publisher-declared AGPL-3.0
-- Person model: the existing local YOLO11n pose ONNX asset · Ankles suggest contacts and never establish grounding
-- Input: 640-square RGB float32 with neutral 114 letterbox padding · Court output has 48 keypoint slots · Only the explicitly mapped floor subset participates in fits
-- Court/person detection scores and used floor/ankle keypoint confidences must lie in 0–1 · Out-of-range values are skipped and counted by category in a review warning, while valid proposals remain available · An invalid ankle is excluded before the contact midpoint is calculated; a remaining valid ankle can still produce an uncertain one-ankle proposal · Structural or nonfinite tensor failures retain the existing recoverable-error behavior
+- Court model: a compact network trained for this app, about 6 million parameters and 12 MB · For every small patch of the picture it answers whether that is court floor, which painted line runs through it, and where on the court it lies · Input is RGB with a 512-pixel long side
+- The app then looks for the one camera view of the six court types that explains those answers, pulls it onto the detected lines, and sharpens it on the paint in the picture itself · When the court fills only part of a photograph, a second closer look follows · With too little agreement the app reports that no reliable lines were found instead of guessing · NBA and FIBA courts differ by about 2%, so when another type fits nearly as well the notice names it
+- Person model: the existing local YOLO11n pose ONNX asset at 640 pixels square, with neutral 114 letterbox padding · A matched court says how tall a player should look, so distant players get up to six closer looks · Ankles suggest contacts and never establish grounding
+- Training used courts drawn by a program and photographs from [Open Images V7](https://storage.googleapis.com/openimages/web/index.html) · None of the supplied sample photographs, clips, or test photographs were used for training · The code, the reviewed court views, and every photo credit are in [`scripts/freeze-floor-court-model`](../scripts/freeze-floor-court-model/README.md)
+- Person scores and used ankle keypoint confidences must lie in 0–1 · Out-of-range values are skipped and counted by category in a review warning, while valid proposals remain available · An invalid ankle is excluded before the contact midpoint is calculated; a remaining valid ankle can still produce an uncertain one-ankle proposal · Structural or nonfinite tensor failures retain the existing recoverable-error behavior
 - Downloads are bounded by actual received bytes and SHA-256 checked · Valid cache hits are reused without rewriting · A corrupt, oversized, or interrupted cached model is removed and triggers one fresh download that bypasses the HTTP cache · The fresh copy must pass the same byte limit and checksum checks before caching · A failed fresh copy stops without another automatic attempt, and cancellation never triggers recovery
 - A model request stops after 30 seconds without received data, including while waiting for response headers · Each nonempty chunk restarts that deadline, so a steady slow download can continue · A stalled stream is released with a download-specific retry message · Checksum work and inference do not use this inactivity deadline, and completed or cancelled requests leave no active download timer
 - A dedicated worker prefers WebGPU and falls back to WebAssembly CPU execution · Models load only for requested automatic proposals, not for pointer movement, measurement, region toggles, or manual anchor correction
 - Each operation carries image, job, and edit identities · Source changes, edits, navigation away, and hidden tabs cancel inference · Late responses cannot replace current edits
 - Raw upload metadata is stripped when creating the normalized JPEG · Model assets are served by the same website · No paid inference service or backend endpoint is used
 
-Asset licenses, model digests, explicit 48-slot inclusion/exclusion map, and sample sources are recorded in [`frontend/public/freeze-floor/provenance.json`](../frontend/public/freeze-floor/provenance.json)
+Asset licenses, model digests, and sample sources are recorded in [`frontend/public/freeze-floor/provenance.json`](../frontend/public/freeze-floor/provenance.json)
 
 ## Private projects
 
@@ -124,7 +150,7 @@ Deletion checks the library card’s revision inside the delete transaction · I
 
 The library is limited to 20 projects and 200 MiB, including images and metadata · Save updates the current project identity rather than duplicating it · Choose photo exposes saved projects, rename, and deletion · No automatic deletion frees capacity · Removing a player also cancels any unfinished measurement that refers to that contact
 
-If a saved record fails validation, **Choose photo** still lists healthy projects in newest-first order · Equal timestamps use ascending project IDs as a stable tie-breaker, without changing dates or names · A persistent warning identifies unavailable entries by their stored name, when available, and storage key · Damaged records remain unchanged for recovery and still count toward storage limits · An entirely unavailable library is distinguished from an empty one · A failed or interrupted storage read retains the previously displayed library rather than reporting a complete empty result
+If a saved record fails validation, **Choose photo** still lists healthy projects in newest-first order · Equal timestamps use ascending project IDs as a stable tie-breaker, without changing dates or names · A persistent warning identifies unavailable entries by their stored name, when available, and storage key · Damaged records remain unchanged for recovery and still count toward storage limits, and they no longer stop other projects from being saved · Only a project whose own saved copy is damaged refuses to save over it · An entirely unavailable library is distinguished from an empty one · A failed or interrupted storage read retains the previously displayed library rather than reporting a complete empty result
 
 Landmark and player-contact IDs must be unique across both collections, including disabled landmarks · Conflicting identities are rejected in projects and inference results so selection cannot address the wrong object · Saved records with these collisions remain unavailable and preserved for recovery
 
@@ -134,13 +160,13 @@ Hosted and downloaded libraries belong to different browser origins · Browser d
 
 ## Reproduce and finish validation
 
-`scripts/freeze-floor-prepare-model.py` is an offline export utility · It is never called at startup, build, or deployment
+The court model’s training and export code lives in [`scripts/freeze-floor-court-model`](../scripts/freeze-floor-court-model/README.md) · It is never called at startup, build, or deployment
 
 ```sh
-uv run --python .venv/bin/python scripts/freeze-floor-prepare-model.py /path/to/private/freeze-floor --export
 pnpm --dir frontend test:freeze-floor
 pnpm --dir frontend test:navigation
 node scripts/test-freeze-floor-browser.mjs
+node scripts/test-freeze-floor-video.mjs
 node scripts/test-freeze-floor-interactions.mjs
 node scripts/test-freeze-floor-measurements.mjs
 node scripts/test-freeze-floor-library.mjs
@@ -154,6 +180,8 @@ node scripts/test-freeze-floor-failures.mjs
 pnpm --dir frontend build
 VITE_DEPLOY_TARGET=github-pages pnpm --dir frontend build
 ```
+
+The video test pauses, scrubs, steps, and replays a real clip, and checks that each inspected frame keeps its own corrections and never searches twice
 
 The browser tests use installed Chrome and accept `FREEZE_FLOOR_URL` for a local, preview, or deployed target · They check real WebGPU and CPU model execution, correction, exact selected-time and video-pixel preservation across unchanged focus/blur, numeric time edits and cancellation, frame JPEG download, undo/redo during contact and landmark drags, perspective-safe overhead selection, keyboard/pointer measurement parity, axis-correct court nudging, private save/reopen, damaged-record isolation and preservation, interrupted library reads, out-of-order refreshes after saves and deletions including stale warnings and errors, two-tab conflicts and simultaneous saves, stale-card deletion protection at identical timestamps, cancelled and aborted deletions, explicit reconfirmation and already-deleted records, legacy revision upgrades, failed-write retries, delayed storage-operation isolation, PNG download, EXIF rotation, PNG/WebP decoding, narrow-screen overflow, cancellation, corrupt models, unavailable storage, and source-upload privacy
 
@@ -171,4 +199,4 @@ node --experimental-strip-types scripts/evaluate-freeze-floor.mjs benchmark.json
 
 The gate requires acceptance of at least 70% of supported images, median independent floor-point error at most 0.3 m, 95th-percentile error at most 0.6 m, and at most one false acceptance among unsuitable images · It fails on insufficient data · Passing synthetic geometry tests or successfully running the checkpoint does not satisfy this gate
 
-Before automatic acceptance can be enabled, complete and inspect the mapping against real annotated photographs, improve or fine-tune the landmark detector as needed, train the confidence classifier on correct and incorrect real fits, validate on the independent groups, and review motion-free contacts and exports · No synthetic benchmark result substitutes for those requirements
+Before automatic acceptance can be enabled, measure the court search against independently surveyed floor points on those groups, calibrate its match levels on correct and incorrect real fits, and review motion-free contacts and exports · No synthetic benchmark result substitutes for those requirements

@@ -7,7 +7,7 @@ const require = createRequire(
 const { chromium, expect } = require("@playwright/test");
 const browser = await chromium.launch({
   executablePath:
-    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
   headless: true,
 });
 const page = await browser.newPage({
@@ -54,7 +54,7 @@ await page
   .getByRole("button", { name: "Check the alignment", exact: true })
   .click();
 await corruptCache();
-await page.route("**/freeze-floor/models/court-keypoints.onnx", (r) =>
+await page.route(`**/${COURT_MODEL.file}`, (r) =>
   r.fulfill({
     contentType: "application/octet-stream",
     body: Buffer.from([1, 2, 3]),
@@ -68,9 +68,9 @@ expect(courtDownloads).toBe(1);
 expect(await hasCachedModel()).toBe(false);
 await expect(page.locator(".ff-status")).toContainText("Alignment ready");
 await page.getByRole("button", { name: "Dismiss error" }).click();
-await page.unroute("**/freeze-floor/models/court-keypoints.onnx");
+await page.unroute(`**/${COURT_MODEL.file}`);
 await corruptCache();
-await page.route("**/freeze-floor/models/court-keypoints.onnx", async (r) => {
+await page.route(`**/${COURT_MODEL.file}`, async (r) => {
   await new Promise((resolve) => setTimeout(resolve, 3000));
   try {
     await r.abort();
@@ -89,7 +89,7 @@ await page.waitForTimeout(3300);
 await expect(page.getByRole("alert")).toHaveCount(0);
 expect(courtDownloads).toBe(2);
 expect(await hasCachedModel()).toBe(false);
-await page.unroute("**/freeze-floor/models/court-keypoints.onnx");
+await page.unroute(`**/${COURT_MODEL.file}`);
 
 // Browser plugin not available · Exercise the real worker deadline with a
 // test-only partial network body, leaving inference and production code intact
@@ -128,12 +128,12 @@ await page.getByRole("alert").scrollIntoViewIfNeeded();
 await page.screenshot({ path: "/tmp/freeze-floor-download-stalled.png" });
 await page.unroute(workerUrl);
 await page.getByRole("button", { name: "Dismiss error" }).click();
-await page.route("**/freeze-floor/models/court-keypoints.onnx", (route) =>
+await page.route(`**/${COURT_MODEL.file}`, (route) =>
   route.fulfill({ contentType: "application/octet-stream", body: Buffer.from([9]) }));
 await page.getByRole("button", { name: "Retry automatic proposals" }).click();
 await expect(page.getByRole("alert")).toContainText("integrity", { timeout: 30000 });
 expect(courtDownloads).toBe(3);
-await page.unroute("**/freeze-floor/models/court-keypoints.onnx");
+await page.unroute(`**/${COURT_MODEL.file}`);
 await page.getByRole("button", { name: "Dismiss error" }).click();
 // A person-model stall must retain the successful court result and explain the
 // download failure instead of hiding it behind a generic proposal warning
@@ -172,7 +172,7 @@ expect(errors).toEqual([]);
 const rotatedContext = await browser.newContext();
 const rotatedPage = await rotatedContext.newPage();
 rotatedPage.on("pageerror", (e) => errors.push(e.message));
-await rotatedPage.route("**/freeze-floor/models/court-keypoints.onnx", (r) =>
+await rotatedPage.route(`**/${COURT_MODEL.file}`, (r) =>
   r.abort(),
 );
 await rotatedPage.goto(

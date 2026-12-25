@@ -307,7 +307,7 @@ async function checkExportCleanup() {
 async function checkLandmarkMismatches() {
   await page.getByRole("button", { name: "Check the alignment", exact: true }).click();
   const floorInspector = page.locator(".ff-inspector-grid > section").first();
-  const labels = floorInspector.locator(".ff-landmark-label small");
+  const labels = floorInspector.locator(".ff-landmark-label small").filter({ hasText: "Fit mismatch" });
   const largest = page.getByRole("button", { name: /^Select largest mismatch/ });
   await expect(labels).toHaveCount(4);
   await expect(labels).toHaveText(Array(4).fill("Fit mismatch: 0 px"));
