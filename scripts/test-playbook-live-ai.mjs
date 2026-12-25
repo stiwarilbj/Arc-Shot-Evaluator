@@ -74,7 +74,7 @@ if (!isMainThread) {
   assert.equal(fingerprint(undefined, undefined, live), FIRST_GENERATION.standard, 'Standard ignores the new settings');
   assert.deepEqual({ elite: fingerprint('elite', 'elite', live), pro: fingerprint('pro', 'pro', live), mixed: fingerprint('elite', 'pro', live) }, SECOND_GENERATION, 'second-generation recordings keep replaying as they were');
   assert.equal('aiVersion' in DEFAULT_SIMULATION_SETTINGS, false, 'Counter Lab and older recordings are untouched');
-  for (const bad of [{ aiVersion: 4 }, { aiVersion: '2' }, { steals: 'yes' }]) assert.throws(() => createSimulationRun(horns, settingsFor('elite', 'elite', bad)), /aiVersion|steals/);
+  for (const bad of [{ aiVersion: 5 }, { aiVersion: '2' }, { steals: 'yes' }]) assert.throws(() => createSimulationRun(horns, settingsFor('elite', 'elite', bad)), /aiVersion|steals/);
   // Dropping to Standard and coming back keeps the newer behavior.
   const toggled = createSimulationRun(horns, settingsFor('elite', 'elite', live), undefined, { seed: 3 });
   setSimulationRunSettings(toggled, settingsFor('standard', 'standard', live));

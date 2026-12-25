@@ -12,7 +12,7 @@
     "test:shot-outcomes": "node --experimental-strip-types ../scripts/test-shot-outcomes.mjs",
     "test:playbook-geometry": "node --experimental-strip-types ../scripts/test-playbook-geometry.mjs",
     "test:playbook-simulation": "node --experimental-strip-types ../scripts/test-playbook-simulation.mjs",
-    "test:playbook-ai": "node --experimental-strip-types ../scripts/test-playbook-ai.mjs && node --experimental-strip-types ../scripts/test-playbook-live-ai.mjs && node --experimental-strip-types ../scripts/test-playbook-complete-ai.mjs",
+    "test:playbook-ai": "node --experimental-strip-types ../scripts/test-playbook-ai.mjs && node --experimental-strip-types ../scripts/test-playbook-live-ai.mjs && node --experimental-strip-types ../scripts/test-playbook-complete-ai.mjs && node --experimental-strip-types ../scripts/test-playbook-poised-ai.mjs",
     "test:spacing-gates": "node --experimental-strip-types ../scripts/test-spacing-gates.mjs",
     "test:playbook-branches": "node --experimental-strip-types ../scripts/test-playbook-branches.mjs",
     "test:playbook-timing": "node --experimental-strip-types ../scripts/test-playbook-timing.mjs",

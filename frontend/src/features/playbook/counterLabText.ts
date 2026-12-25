@@ -10,7 +10,7 @@ export const modeName = (mode: CounterLabMode) => mode === "scripted" ? "Drawn p
 const scored = (sample: CounterLabSample) => `${sample.made} of ${sample.possessions.length}`;
 
 export function endingLabel(item: CounterLabPossession) {
-  if (item.result === "stolen") return "Stolen pass";
+  if (item.result === "stolen") return item.stripped ? "Stripped dribble" : "Stolen pass";
   return `${item.result === "made" ? "Made" : "Missed"} ${item.three ? "three" : "two"} · look ${Math.round(item.look)}`;
 }
 
@@ -34,13 +34,14 @@ export function resultLabel(result: CounterLabSummary) {
   const event = result.firstBreakdown;
   if (!event) return result.createdAdvantage ? "No breakdown" : "No clear opening";
   const move = event.sequence == null ? "" : ` · Move ${event.sequence}`;
-  return event.kind === "stolen-pass" ? `Pass stolen · ${clock(event.atMs)}` : event.kind === "failed-pass" ? `Pass failed${move}`
+  return event.kind === "stolen-pass" ? `Pass stolen · ${clock(event.atMs)}` : event.kind === "stripped-dribble" ? `Ball stripped · ${clock(event.atMs)}` : event.kind === "failed-pass" ? `Pass failed${move}`
     : event.kind === "obstructed-action" ? `Route blocked${move}` : event.kind === "action-conflict" ? `Moves conflict${move}` : `Opening lost · ${clock(event.atMs)}`;
 }
 export function explainResult(result: CounterLabSummary) {
   const event = result.firstBreakdown;
   if (event?.kind === "obstructed-action" || event?.kind === "action-conflict") return result.actionDiagnostics.find((action) => action.actionId === event.actionId)?.notice ?? "This move could not finish in the time it had";
   if (event?.kind === "stolen-pass") return "A defender reached the passing lane before the ball arrived. Pass sooner, move the defender first, or pick another target";
+  if (event?.kind === "stripped-dribble") return `Two defenders closed around Player ${event.playerId} near the rim and knocked the ball loose. Pass or shoot sooner, or space the floor so a second defender can’t get there`;
   if (event?.kind === "failed-pass") return `The pass or handoff at ${clock(event.atMs)} was never caught. The receiver wasn’t in place in time`;
   if (event?.kind === "opening-lost") return `A good look was there, then the defense closed it: it fell by 15 or more and stayed poor for 0.3 seconds. ${result.notice ?? ""}`.trim();
   return result.createdAdvantage ? "A good look stayed available until the shot, and every drawn pass arrived" : "No look reached 55, so there was no opening to lose. The play needs to move the defense more";

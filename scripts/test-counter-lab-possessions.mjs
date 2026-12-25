@@ -21,7 +21,7 @@ const horns = play('Horns'), driveKick = play('Drive and kick');
 assert.deepEqual(counterLabSettings(profile('switch'), 'adaptive', standard), counterLabSettings(profile('switch'), 'adaptive'));
 assert.equal(counterLabSettings(profile('switch'), 'adaptive').aiVersion, undefined);
 const smart = counterLabSettings(profile('switch'), 'adaptive', { offense: 'standard', defense: 'elite' });
-assert.deepEqual([smart.offenseAI, smart.defenseAI, smart.aiVersion, smart.steals], ['standard', 'elite', 3, true]);
+assert.deepEqual([smart.offenseAI, smart.defenseAI, smart.aiVersion, smart.steals], ['standard', 'elite', 4, true]);
 
 // A quiet run skips the drawing work and nothing else.
 for (const [name, id, mode] of [['Horns', 'trap', 'adaptive'], ['Flex', 'zone-2-3', 'adaptive'], ['Pick and roll', 'switch', 'scripted']]) {

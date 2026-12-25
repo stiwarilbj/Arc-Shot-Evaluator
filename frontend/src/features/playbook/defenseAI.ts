@@ -36,6 +36,19 @@ export type DefenseProfile = {
     /** Closest free defender takes a catch when its own defender is this many feet farther */
     rotateFeet: number;
   };
+  /** Fourth generation: help defenders hold their ground against a driver too */
+  wall?: {
+    /** Body strength of a set helper, and how close the driver must be */
+    holdPriority: number; withinFeet: number;
+    /** Feet in front of the rim where the last defender meets the ball */
+    meetFeet: number;
+  };
+  /** Fourth generation: once a shot starts nobody else can hurt the defense, so
+   * everyone this close runs at the shooter */
+  swarmFeet?: number;
+  /** Fourth generation: two defenders this close to a dribble near the rim knock
+   * the ball loose after this long. Needs steals to be on. */
+  strips?: { feet: number; ms: number };
 };
 /** What a scouting offense expects from each level when it meets a defender. */
 export const DEFENSE_RESISTANCE: Record<AILevel, number> = { standard: 0.1, pro: 0.16, elite: 0.22 };
@@ -54,12 +67,19 @@ export const COMPLETE_DEFENSE_PROFILES: Record<DefenseLevel, DefenseProfile> = {
   pro: LIVE_DEFENSE_PROFILES.pro,
   elite: { ...LIVE_DEFENSE_PROFILES.elite, perimeter: { stayHome: 2.5, rotateFeet: 2 } },
 };
-export const DEFENSE_PROFILES_BY_VERSION: Record<AIVersion, Record<DefenseLevel, DefenseProfile>> = { 1: DEFENSE_PROFILES, 2: LIVE_DEFENSE_PROFILES, 3: COMPLETE_DEFENSE_PROFILES };
+/** Fourth generation: helps at the rim, swarms a shot, and strips a crowded dribble. */
+export const CONNECTED_DEFENSE_PROFILES: Record<DefenseLevel, DefenseProfile> = {
+  pro: { ...COMPLETE_DEFENSE_PROFILES.pro, commitment: 0.8, wall: { holdPriority: 5, withinFeet: 5, meetFeet: 3 }, swarmFeet: 9, strips: { feet: 2.6, ms: 650 } },
+  elite: { ...COMPLETE_DEFENSE_PROFILES.elite, wall: { holdPriority: 7, withinFeet: 6, meetFeet: 3 }, swarmFeet: 14, strips: { feet: 2.9, ms: 400 } },
+};
+export const DEFENSE_PROFILES_BY_VERSION: Record<AIVersion, Record<DefenseLevel, DefenseProfile>> = { 1: DEFENSE_PROFILES, 2: LIVE_DEFENSE_PROFILES, 3: COMPLETE_DEFENSE_PROFILES, 4: CONNECTED_DEFENSE_PROFILES };
 /** How much each level really slows a driver it meets, and the quality a finish
  * through that contact gives up. */
 export const LIVE_RESISTANCE: Record<AILevel, number> = { standard: 0.1, pro: 0.16, elite: 0.2 };
 export const LIVE_CONTACT_COST: Record<AILevel, number> = { standard: 3, pro: 4, elite: 5.5 };
 
+/** A dribble is safe from a second defender until it is this close to the rim. */
+export const STRIP_ZONE_FEET = 15;
 type Feet = { x: number; y: number };
 const gap = (a: Feet, b: Feet) => Math.hypot(a.x - b.x, a.y - b.y);
 function toward(from: Feet, to: Feet, distance: number): Feet {
@@ -125,6 +145,7 @@ export function planDefender(s: DefenderSituation, profile: DefenseProfile): { t
     // The nearest defender closes hard; one more leaves only when already close.
     const shooter = toCourtFeet(s.shooter), distance = gap(at, shooter);
     if (s.contestOrder === 0 && distance <= profile.contestDistance + 6) return finish(toward(shooter, hoop, Math.min(1, gap(shooter, hoop))), true);
+    if (profile.swarmFeet && s.contestOrder > 0 && distance <= profile.swarmFeet) return finish(toward(shooter, at, 1.8), true, 1);
     if (s.contestOrder === 1 && distance <= profile.contestDistance) return finish(toward(shooter, at, 1.8), true);
     return { target: s.assigned, urgent: false };
   }
@@ -153,7 +174,7 @@ export function planDefender(s: DefenderSituation, profile: DefenseProfile): { t
   }
   if (s.driving && rim < 27) {
     if (s.role === "helper") return finish(toward(hoop, handler, clamp(rim * 0.42, 3, 7)), true);
-    if (s.role === "rim-protector") return finish(toward(hoop, handler, s.teamHelper ? 2.4 : Math.min(4, rim * 0.5)), true);
+    if (s.role === "rim-protector") return finish(toward(hoop, handler, profile.wall ? Math.min(profile.wall.meetFeet, rim * 0.6) : s.teamHelper ? 2.4 : Math.min(4, rim * 0.5)), true);
   }
   if (!s.man) {
     if (!s.zone || rim > 24) return { target: s.assigned, urgent: false };

@@ -1,4 +1,5 @@
 import { clamp, clampCourt, courtBoundsFeet, fromCourtFeet, segmentClearanceFeet, toCourtFeet } from "./courtFeet.ts";
+import { STRIP_ZONE_FEET } from "./defenseAI.ts";
 import { laneThreat } from "./passingLanes.ts";
 import { preparedHasBadge as hasBadge, preparedPlayerRating as rating } from "./simulationAttributes.ts";
 import type { AILevel, AIVersion, CourtPoint, PlaybookMarker } from "./types.ts";
@@ -33,6 +34,22 @@ export type OffenseProfile = {
   /** Third generation: call for a ball screen when nothing better than this
    * quality is open, up to this many times in a possession */
   screens?: { below: number; most: number };
+  /** Fourth generation: work for a make. Below the make line a shot waits until
+   * this share of the time is gone, unless every other idea is this much worse. */
+  poise?: { settleQuality: number; until: number; tolerance: number };
+  /** Fourth generation: judge a shot by the contest at its release, not by the
+   * space there is when the shooter starts the motion */
+  readsRelease?: boolean;
+  /** Fourth generation: finish on either side of the rim instead of only
+   * straight at it, and step around a defender from close range */
+  finishes?: { feet: number; angles: readonly number[] };
+  /** Fourth generation: how much a player without the ball weighs the space they
+   * give the ball handler against their own shot */
+  spacesForBall?: number;
+  /** Fourth generation: the same teammate can be found again after this many other actions */
+  reusePassAfter?: number;
+  /** Fourth generation: give the ball up before two defenders can knock it loose */
+  avoidsCrowds?: boolean;
 };
 export const OFFENSE_PROFILES: Record<OffenseLevel, OffenseProfile> = {
   pro: { readIntervalMs: 250, maxActions: 4, maxWindowMs: 5000, lookahead: 0, beam: 0, patience: 0.06, offBallReach: 1.15, offBallHoldMs: 650 },
@@ -50,7 +67,14 @@ export const COMPLETE_OFFENSE_PROFILES: Record<OffenseLevel, OffenseProfile> = {
   pro: { ...LIVE_OFFENSE_PROFILES.pro, openingCall: 0.3, screens: { below: 62, most: 1 } },
   elite: { ...LIVE_OFFENSE_PROFILES.elite, openingCall: 0.3, screens: { below: 67, most: 2 } },
 };
-export const OFFENSE_PROFILES_BY_VERSION: Record<AIVersion, Record<OffenseLevel, OffenseProfile>> = { 1: OFFENSE_PROFILES, 2: LIVE_OFFENSE_PROFILES, 3: COMPLETE_OFFENSE_PROFILES };
+
+/** Fourth generation: works for a make and sees the contest coming. */
+export const POISED_OFFENSE_PROFILES: Record<OffenseLevel, OffenseProfile> = {
+  pro: { ...COMPLETE_OFFENSE_PROFILES.pro, readsRelease: true, avoidsCrowds: true, finishes: { feet: 1.8, angles: [-1.2, 1.2] } },
+  elite: { ...COMPLETE_OFFENSE_PROFILES.elite, maxActions: 10, maxWindowMs: 10000, readsRelease: true, reusePassAfter: 3, avoidsCrowds: true, spacesForBall: 1,
+    poise: { settleQuality: 68, until: 0.8, tolerance: 1 }, finishes: { feet: 1.8, angles: [-1.2, 1.2] } },
+};
+export const OFFENSE_PROFILES_BY_VERSION: Record<AIVersion, Record<OffenseLevel, OffenseProfile>> = { 1: OFFENSE_PROFILES, 2: LIVE_OFFENSE_PROFILES, 3: COMPLETE_OFFENSE_PROFILES, 4: POISED_OFFENSE_PROFILES };
 
 /** The engine counts a finished shot as made from this quality upward. */
 export const MAKE_LINE_QUALITY = 68;
@@ -58,7 +82,7 @@ export const MAKE_LINE_QUALITY = 68;
  * had their own since the third generation. */
 export const THREE_MAKE_LINE_QUALITY = 48;
 export function makeLineFor(aiVersion: AIVersion | undefined, points: 2 | 3) {
-  return aiVersion === 3 && points === 3 ? THREE_MAKE_LINE_QUALITY : MAKE_LINE_QUALITY;
+  return (aiVersion ?? 1) >= 3 && points === 3 ? THREE_MAKE_LINE_QUALITY : MAKE_LINE_QUALITY;
 }
 
 export type OffensePlan = {
@@ -90,8 +114,17 @@ export type OffenseSituation = {
   threeMakeLine?: number;
   /** Third generation: how fast this defense runs at a catch, in feet per second */
   closeoutSpeed?: number;
-  shot: (players: PlaybookMarker[], defenders: PlaybookMarker[], shooter: PlaybookMarker) => { quality: number; points: 2 | 3 };
+  shot: ShotForecast;
+  /** Fourth generation: how far away defenders still run at a shot */
+  swarmFeet?: number;
+  /** Fourth generation: how close and how long two defenders need to strip a dribble */
+  strips?: { feet: number; ms: number; alreadyMs: number };
+  /** Fourth generation: how everyone is moving right now, in feet per second */
+  motion?: { handler: Feet; defenders: Feet[] };
 };
+/** Motion at the instant of release. Left out, the shot is judged standing still. */
+export type ReleaseMotion = { shooter: Feet; defenders: Feet[]; after: "catch" | "drive" | null };
+export type ShotForecast = (players: PlaybookMarker[], defenders: PlaybookMarker[], shooter: PlaybookMarker, motion?: ReleaseMotion) => { quality: number; points: 2 | 3 };
 
 /** Shot quality converted to expected return, leaning on the engine's make line
  * so a likely finish beats a farther shot with a similar raw average. The third
@@ -130,11 +163,11 @@ export function plannedPassMs(distanceFeet: number, receiverTravelFeet = 0) {
   return Math.max(500, distanceFeet * 1.5 / 42 * 1000, receiverTravelFeet > 0.5 ? receiverTravelFeet / 14 * 1000 + 300 : 0);
 }
 
-type Outcome = { mover: Feet; defenders: Feet[]; blocked: boolean };
+type Outcome = { mover: Feet; defenders: Feet[]; blocked: boolean; /** Defender velocity as the move ends */ velocities: Feet[] };
 /** Move one offensive player along a path while defenders react. Contact slows
  * the runner by how firmly this defense holds its ground, so a crowded lane
  * finishes short instead of scoring. */
-function imagine(players: Feet[], defenders: Feet[], marks: Array<number>, moverIndex: number, path: Feet[], seconds: number, hoop: Feet, resistance: number, closeoutSpeed: number | null = null): Outcome {
+function imagine(players: Feet[], defenders: Feet[], marks: Array<number>, moverIndex: number, path: Feet[], seconds: number, hoop: Feet, resistance: number, closeoutSpeed: number | null = null, strips?: OffenseSituation["strips"]): Outcome {
   const lengths = [0];
   for (let i = 1; i < path.length; i++) lengths.push(lengths[i - 1] + gap(path[i - 1], path[i]));
   const total = lengths.at(-1)!;
@@ -147,7 +180,7 @@ function imagine(players: Feet[], defenders: Feet[], marks: Array<number>, mover
   };
   const moved = defenders.map((point) => ({ ...point }));
   const speed = Math.min(19, Math.max(5, total / seconds * 1.3));
-  let mover = { ...players[moverIndex] }, travelled = 0, pace = 0;
+  let mover = { ...players[moverIndex] }, travelled = 0, pace = 0, crowdedMs = strips?.alreadyMs ?? 0, stripped = false;
   let helper = -1, helperGap = 20;
   moved.forEach((point, index) => {
     if (marks[index] === moverIndex) return;
@@ -156,6 +189,7 @@ function imagine(players: Feet[], defenders: Feet[], marks: Array<number>, mover
   });
   // Whoever is nearest runs at a catch, whether or not it is their player.
   const landing = path.at(-1)!;
+  let before = moved.slice();
   const closer = closeoutSpeed != null ? moved.reduce((best, point, index) => best < 0 || gap(point, landing) < gap(moved[best], landing) ? index : best, -1) : -1;
   for (let time = 0; time < seconds; time += PLAN_STEP_SECONDS) {
     pace = Math.min(speed, pace + 34 * PLAN_STEP_SECONDS);
@@ -165,6 +199,11 @@ function imagine(players: Feet[], defenders: Feet[], marks: Array<number>, mover
     if (contact) pace *= Math.max(0.1, 1 - resistance * Math.min(1.5, contact));
     travelled = Math.min(total, travelled + pace * PLAN_STEP_SECONDS);
     mover = at(travelled);
+    if (strips) {
+      crowdedMs = gap(mover, hoop) <= STRIP_ZONE_FEET && moved.filter((point) => gap(point, mover) <= strips.feet + 0.3).length > 1 ? crowdedMs + PLAN_STEP_SECONDS * 1000 : 0;
+      if (crowdedMs >= strips.ms - 60) stripped = true;
+    }
+    before = moved.slice();
     if (time < DEFENDER_REACTION_SECONDS) continue;
     const reach = Math.min(12.5, 28 * (time - DEFENDER_REACTION_SECONDS + PLAN_STEP_SECONDS)) * PLAN_STEP_SECONDS;
     moved.forEach((point, index) => {
@@ -177,9 +216,43 @@ function imagine(players: Feet[], defenders: Feet[], marks: Array<number>, mover
     });
   }
   // The engine allows a little extra time to finish a contested route.
-  if (total - travelled > pace * 0.4 + 1.5) return { mover, defenders: moved, blocked: true };
-  return { mover: path.at(-1)!, defenders: moved, blocked: false };
+  const velocities = moved.map((point, index) => ({ x: (point.x - before[index].x) / PLAN_STEP_SECONDS, y: (point.y - before[index].y) / PLAN_STEP_SECONDS }));
+  if (stripped || total - travelled > pace * 0.4 + 1.5) return { mover, defenders: moved, blocked: true, velocities };
+  return { mover: path.at(-1)!, defenders: moved, blocked: false, velocities };
 }
+
+/** Time between starting a shot and the ball leaving the shooter's hand. */
+const RELEASE_SECONDS = 0.27;
+const RELEASE_STEP_SECONDS = 0.03;
+const BODY_FEET = 2;
+/** Follow the closeout through the shooting motion. The nearest defender always
+ * comes, and a second one joins from close by, or everyone when they swarm. */
+function imagineRelease(shooter: Feet, velocity: Feet, defenders: Feet[], velocities: Feet[], hoop: Feet, swarmFeet: number | undefined) {
+  const order = defenders.map((point, index) => ({ index, distance: gap(point, shooter) })).sort((a, b) => a.distance - b.distance || a.index - b.index);
+  let position = { ...shooter }, speed = { ...velocity };
+  const moved = defenders.map((point) => ({ ...point })), pace = velocities.map((item) => ({ ...item }));
+  for (let time = 0; time < RELEASE_SECONDS - 1e-6; time += RELEASE_STEP_SECONDS) {
+    const length = Math.hypot(speed.x, speed.y), slowed = Math.max(0, length - 34 * RELEASE_STEP_SECONDS);
+    speed = length < 0.001 ? { x: 0, y: 0 } : { x: speed.x / length * slowed, y: speed.y / length * slowed };
+    position = { x: position.x + speed.x * RELEASE_STEP_SECONDS, y: position.y + speed.y * RELEASE_STEP_SECONDS };
+    order.forEach(({ index, distance }, rank) => {
+      const at = moved[index];
+      const target = rank === 0 && distance <= 19 ? toward(position, hoop, Math.min(1, gap(position, hoop))) : rank > 0 && distance <= (swarmFeet ?? (rank === 1 ? 13 : 0)) ? toward(position, at, 1.8) : at;
+      const away = gap(at, target), wanted = Math.min(15, away * 5);
+      const desired = away > 0.001 ? { x: (target.x - at.x) / away * wanted, y: (target.y - at.y) / away * wanted } : { x: 0, y: 0 };
+      const change = { x: desired.x - pace[index].x, y: desired.y - pace[index].y }, amount = Math.hypot(change.x, change.y), limit = 28 * RELEASE_STEP_SECONDS;
+      const share = amount > limit ? limit / amount : 1;
+      pace[index] = { x: pace[index].x + change.x * share, y: pace[index].y + change.y * share };
+      const next = { x: at.x + pace[index].x * RELEASE_STEP_SECONDS, y: at.y + pace[index].y * RELEASE_STEP_SECONDS };
+      // Bodies meet two feet apart, and whoever gets there stops.
+      if (gap(next, position) < BODY_FEET && gap(next, position) < gap(at, position)) { pace[index] = { x: 0, y: 0 }; moved[index] = gap(at, position) > BODY_FEET ? toward(position, at, BODY_FEET) : at; }
+      else moved[index] = next;
+    });
+  }
+  return { shooter: position, velocity: speed, defenders: moved, velocities: pace };
+}
+/** What the forecast above still misses on average, in quality points. */
+const RELEASE_MISS = { shot: 1.5, pass: 0, drive: 2.5 };
 
 function curved(start: Feet, end: Feet, bend: number): { path: Feet[]; control: Feet | null } {
   if (!bend) return { path: [start, end], control: null };
@@ -203,12 +276,27 @@ export function planOffense(situation: OffenseSituation, profile: OffenseProfile
     });
   };
 
+  const calibrated = situation.threeMakeLine !== undefined;
+  const foresees = Boolean(profile.readsRelease && situation.motion);
+  const still = { x: 0, y: 0 };
+  /** What a shot is worth once it leaves the hand, with the contest it draws. */
+  function judge(players: PlaybookMarker[], defenders: PlaybookMarker[], shooterIndex: number, velocity: Feet, velocities: Feet[], after: ReleaseMotion["after"]) {
+    if (!foresees) return situation.shot(players, defenders, players[shooterIndex]);
+    const release = imagineRelease(toCourtFeet(players[shooterIndex]), velocity, defenders.map(toCourtFeet), velocities, hoop, situation.swarmFeet);
+    const shooter = { ...players[shooterIndex], ...clampCourt(fromCourtFeet(release.shooter)) };
+    const look = situation.shot(players.map((player, index) => index === shooterIndex ? shooter : player),
+      defenders.map((defender, index) => ({ ...defender, ...clampCourt(fromCourtFeet(release.defenders[index])) })), shooter,
+      { shooter: release.velocity, defenders: release.velocities, after });
+    return after ? look : { ...look, quality: clamp(look.quality - RELEASE_MISS.shot, 0, 100) };
+  }
+
   function explore(players: PlaybookMarker[], defenders: PlaybookMarker[], handlerId: number, marks: number[], depth: number, blockedPairs: ReadonlySet<string>, full: boolean): OffensePlan[] {
     const handlerIndex = players.findIndex((player) => player.id === handlerId), handler = players[handlerIndex];
     if (!handler) return [];
     const playerFeet = players.map(toCourtFeet), defenderFeet = defenders.map(toCourtFeet), from = playerFeet[handlerIndex];
     const nearest = (point: Feet) => defenderFeet.length ? Math.min(...defenderFeet.map((defender) => gap(defender, point))) : 19;
-    const shot = situation.shot(players, defenders, handler);
+    // Looking further ahead, only where everyone stands matters.
+    const shot = full ? judge(players, defenders, handlerIndex, situation.motion?.handler ?? still, situation.motion?.defenders ?? [], null) : situation.shot(players, defenders, handler);
     const plans: Array<OffensePlan & { after?: { players: PlaybookMarker[]; defenders: PlaybookMarker[] } }> = [{
       kind: "shot", playerId: handlerId, target: { x: handler.x, y: handler.y }, control: null, durationMs: 0, ...shot,
       value: shotReturn(shot.quality, shot.points, situation.threeMakeLine), receiverGap: nearest(from), laneGap: Number.POSITIVE_INFINITY, next: null,
@@ -216,18 +304,20 @@ export function planOffense(situation: OffenseSituation, profile: OffenseProfile
 
     const consider = (kind: "pass" | "drive", moverIndex: number, path: Feet[], control: Feet | null, milliseconds: number, laneGap: number, cost: number) => {
       const closeout = kind === "pass" && situation.closeoutSpeed !== undefined ? situation.closeoutSpeed : null;
-      const result = imagine(playerFeet, defenderFeet, marks, moverIndex, path, milliseconds / 1000 + (closeout == null ? 0 : PASS_TO_RELEASE_SECONDS), hoop, situation.resistance, closeout);
+      // The release forecast covers the shooting motion itself.
+      const settling = closeout == null ? 0 : PASS_TO_RELEASE_SECONDS - (foresees ? RELEASE_SECONDS : 0);
+      const strips = kind === "drive" && situation.strips ? { ...situation.strips, alreadyMs: full ? situation.strips.alreadyMs : 0 } : undefined;
+      const result = imagine(playerFeet, defenderFeet, marks, moverIndex, path, milliseconds / 1000 + settling, hoop, situation.resistance, closeout, strips);
       if (result.blocked) return;
       const end = clampCourt(fromCourtFeet(path.at(-1)!)), mover = players[moverIndex];
       const after = {
         players: players.map((player, index) => index === moverIndex ? { ...player, ...clampCourt(fromCourtFeet(result.mover)) } : player),
         defenders: defenders.map((defender, index) => ({ ...defender, ...clampCourt(fromCourtFeet(result.defenders[index])) })),
       };
-      const outcome = situation.shot(after.players, after.defenders, after.players[moverIndex]);
+      const outcome = judge(after.players, after.defenders, moverIndex, still, result.velocities, kind === "pass" ? "catch" : "drive");
       // A shot straight out of a catch or drive gives up a little to motion and
       // closeouts. The third generation already sees the closeout coming.
-      const calibrated = situation.threeMakeLine !== undefined;
-      const lost = kind === "drive" ? (situation.live?.contactCost ?? driveContactCost(situation.resistance)) - (calibrated ? 3 : 0) : calibrated ? 0 : 2;
+      const lost = foresees ? kind === "drive" ? RELEASE_MISS.drive : RELEASE_MISS.pass : kind === "drive" ? (situation.live?.contactCost ?? driveContactCost(situation.resistance)) - (calibrated ? 3 : 0) : calibrated ? 0 : 2;
       const quality = clamp(outcome.quality - lost, 0, 100);
       plans.push({ kind, playerId: mover.id, target: end, control: control ? clampCourt(fromCourtFeet(control)) : null, durationMs: milliseconds,
         quality, points: outcome.points, value: shotReturn(quality, outcome.points, situation.threeMakeLine) - cost - milliseconds / 1000 * 0.02,
@@ -263,12 +353,17 @@ export function planOffense(situation: OffenseSituation, profile: OffenseProfile
     }
 
     const hoopDistance = gap(from, hoop);
-    if (hoopDistance > 4.5 && hoopDistance <= 34) {
+    if (hoopDistance > (profile.finishes ? 1.5 : 4.5) && hoopDistance <= 34) {
       const base = Math.atan2(from.y - hoop.y, from.x - hoop.x);
       const drives: Array<{ end: Feet; bend: number }> = [];
       if (rating(handler, "finishing") >= 2) for (const angle of full ? [0, -0.7, 0.7] : [0]) {
         const end = { x: hoop.x + Math.cos(base + angle) * 2.8, y: hoop.y + Math.sin(base + angle) * 2.8 };
         for (const bend of full ? [0, -5, 5] : [-4.5, 4.5]) drives.push({ end, bend });
+      }
+      if (profile.finishes && full && rating(handler, "finishing") >= 2) for (const angle of profile.finishes.angles) {
+        const end = { x: hoop.x + Math.cos(base + angle) * profile.finishes.feet, y: hoop.y + Math.sin(base + angle) * profile.finishes.feet };
+        drives.push({ end, bend: 0 });
+        if (hoopDistance > 8) drives.push({ end, bend: angle > 0 ? -5 : 5 });
       }
       if (full && rating(handler, "midrange") >= 4 && hoopDistance > 14) drives.push({ end: toward(hoop, from, 9), bend: 0 }, { end: toward(hoop, from, 9), bend: 4 }, { end: toward(hoop, from, 9), bend: -4 });
       if (full && rating(handler, "threePoint") >= 4 && hoopDistance > 20) for (const side of [-1, 1]) drives.push({
@@ -316,6 +411,8 @@ export type OffBallSituation = {
   reachFeet: number; style: "spacing" | "cuts" | "read-react"; driving: boolean;
   shot: OffenseSituation["shot"];
   threeMakeLine?: number;
+  /** Fourth generation: weight on the look this spacing gives the ball handler */
+  spacesForBall?: number;
 };
 /** Pick the off-ball spot that would hurt the defense most if the ball arrived:
  * open catch, clear passing lane, useful spacing, and room for the driver. */
@@ -338,6 +435,9 @@ export function planOffBallSpot(situation: OffBallSituation): { target: CourtPoi
   }
   if (situation.threeMakeLine && rating(player, "threePoint") >= 3 && Math.abs(hoopDistance - ARC_CATCH_FEET) <= situation.reachFeet) options.push({ point: toward(hoop, anchor, ARC_CATCH_FEET), cut: false });
   let best = { point: anchor, cut: false }, bestScore = -Infinity;
+  const handler = situation.spacesForBall ? players.find((other) => other.id === situation.handlerId) : undefined;
+  // A driver will shoot from the rim, so make room for them there.
+  const release = handler && situation.driving ? { ...handler, ...clampCourt(fromCourtFeet(toward(hoop, ball, Math.min(3, gap(hoop, ball))))) } : handler;
   for (const option of options) {
     const point = inside(option.point), marker = { ...player, ...clampCourt(fromCourtFeet(point)) };
     const mates = [...others, ...claimed];
@@ -348,6 +448,7 @@ export function planOffBallSpot(situation: OffBallSituation): { target: CourtPoi
     const guard = guards.length ? Math.min(...guards.map((defender) => gap(defender, point))) : 12;
     let score = shotReturn(shot.quality, shot.points, situation.threeMakeLine) + Math.min(guard, 12) * 0.022 + Math.min(lane, 6) * 0.025
       - Math.max(0, 11 - mateGap) * 0.05 - Math.max(0, 12 - ballGap) * 0.045 - Math.max(0, ballGap - 30) * 0.02 - gap(point, here) * 0.006;
+    if (release) score += situation.spacesForBall! * situation.shot(players.map((other) => other.id === player.id ? marker : other.id === release.id ? release : other), defenders, release).quality / 100;
     if (option.cut) {
       // Cut only into open paint, and leave the lane to a driving teammate.
       const crowd = [...mates, ...guards].filter((body) => gap(body, point) < 4).length;

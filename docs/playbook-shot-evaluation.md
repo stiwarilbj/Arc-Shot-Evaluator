@@ -106,6 +106,23 @@ and without changing the run.
 - **Variety**: most of the seeded difference now goes into the first read after the
   drawing, when there is still time to recover from it.
 
+`aiVersion: 4` has the offense work for a make:
+
+- **Release forecasts**: Pro and Elite follow every defender through the 0.27 seconds
+  between starting a shot and letting it go, using their current speed, and judge the
+  look at the end of it. Before, a shot was judged by the space there was at the start,
+  so many that looked good enough were contested into misses.
+- **Patience** (Elite): a shot expected to finish below its make line waits while there's
+  time and a reasonable move is left. The line relaxes over the last fifth of the window,
+  which is now ten seconds and ten actions. A pass may go back to the same teammate after
+  three other actions.
+- **Finishes**: a driver can aim for either side of the rim, not only straight at it, and
+  can step around a defender from close range.
+- **Room for the ball** (Elite): a player without the ball also weighs how much their
+  spot helps the ball handler's own look.
+- **Crowds**: a drive that would sit between two defenders long enough to be stripped is
+  ruled out, and a dribbler already caught there passes, turns away, or shoots.
+
 A cutter can also reach back for a pass that trails them, so a thrown pass no longer
 ends a possession on the floor. `drawPossession` turns a finished run into arrows for
 **Keep as a new play**, adding a cut wherever a player drifted more than 4 feet between
@@ -114,18 +131,19 @@ side again and a flipped play uses the other one.
 
 Run `npm run test:playbook-ai` from `frontend/`. It checks that standard matches the
 original behavior, that the smarter levels replay exactly from a recording, that
-first- and second-version recordings still match stored fingerprints, that steals,
-paused reads, called screens, changed defenses, and kept possessions behave, and that
-better levels help their own team across all 24 starters.
+first-, second-, and third-version recordings still match stored fingerprints, that
+steals, strips, paused reads, called screens, changed defenses, and kept possessions
+behave, that each new side beats the one it replaced, and that better levels help their
+own team across all 24 starters.
 
 Each cell below is 288 simulated possessions: 24 starters, three schemes, and four
-coverages, with every player rated 3, one fixed seed, `aiVersion: 3`, and steals on. It
+coverages, with every player rated 3, one fixed seed, `aiVersion: 4`, and steals on. It
 shows average shot quality, the share of possessions that ended in a make, then the
-share that ended in a steal. These compare AI levels with each other; they do not
-predict real games.
+share that ended in a stolen pass or a strip. These compare AI levels with each other;
+they do not predict real games.
 
 | Offense | Standard defense | Pro defense | Elite defense |
 | --- | --- | --- | --- |
-| Standard | 43.0 · 3% · 0% | 40.9 · 1% · 3% | 40.2 · 1% · 5% |
-| Pro | 69.0 · 79% · 0% | 67.9 · 69% · 0% | 64.4 · 28% · 4% |
-| Elite | 68.6 · 77% · 0% | 68.1 · 72% · 1% | 63.4 · 34% · 3% |
+| Standard | 44.0 · 3% · 0% | 40.8 · 1% · 8% | 39.3 · 0% · 13% |
+| Pro | 70.0 · 84% · 0% | 67.3 · 51% · 3% | 64.5 · 33% · 5% |
+| Elite | 70.4 · 94% · 0% | 67.6 · 66% · 6% | 64.7 · 43% · 13% |
