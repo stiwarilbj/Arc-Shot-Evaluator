@@ -625,7 +625,7 @@ export default function FreezeFloor({ active }: { active: boolean }) {
     return () => document.removeEventListener("visibilitychange", hidden);
   }, [active]);
   useEffect(() => {
-    void loadSample(SAMPLES[0]);
+    void loadSample(SAMPLES[0], true);
     return () => {
       loadToken.current++;
     };
@@ -635,6 +635,7 @@ export default function FreezeFloor({ active }: { active: boolean }) {
     blob: Blob,
     savedRevision: string | null = null,
     sample = false,
+    first = false,
   ) {
     stop();
     revision.current++;
@@ -653,12 +654,15 @@ export default function FreezeFloor({ active }: { active: boolean }) {
     gesture.current = null;
     setMode("inspect");
     setBaselineKind(savedRevision !== null ? "saved" : sample ? "sample" : "unsaved");
-    setChooser(false);
-    setVideoChooser(false);
+    // The starting photo arrives by itself · A panel opened meanwhile stays open
+    if (!first) {
+      setChooser(false);
+      setVideoChooser(false);
+    }
     setError("");
     setCheck(false);
   }
-  async function loadSample(sample: Sample) {
+  async function loadSample(sample: Sample, first = false) {
     setVideoChooser(false);
     setVideoSource(null);
     forgetMoments();
@@ -690,7 +694,7 @@ export default function FreezeFloor({ active }: { active: boolean }) {
         reviewed: sample.anchors.length >= 4,
       };
       controller.current = null;
-      install(next, normalized.blob, null, true);
+      install(next, normalized.blob, null, true, first);
       setNotice(sample.note);
     } catch (e) {
       if (isCurrent()) setError(message(e));

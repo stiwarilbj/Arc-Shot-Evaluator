@@ -16,7 +16,7 @@ page.on("pageerror", (e) => errors.push(e.message));
 page.on("console", (e) => { if (["error", "warning"].includes(e.type())) warnings.push(e.text()); });
 page.on("request", (r) => { if (r.method() !== "GET") uploads.push(r.url()); });
 await page.addInitScript(() => {
-  const probe = window.imageLoading = { next: null, held: null, release: null, images: [], fetches: [], workers: 0 };
+  const probe = window.imageLoading = { next: sessionStorage.getItem("hold-first"), held: null, release: null, images: [], fetches: [], workers: 0 };
   function hold(stage, value, details = {}) {
     if (probe.next !== stage) return Promise.resolve(value);
     probe.next = null;
@@ -105,6 +105,22 @@ try {
   await expect(page).toHaveTitle(/Freeze Floor/);
   assert.match(page.url(), /#freeze-floor$/);
   await expect(page.locator(".ff-status")).toContainText("Alignment ready");
+
+  // A panel opened while the starting photo is still loading stays open
+  for (const [open, panel] of [["Choose photo", ".ff-samples"], ["Example videos", ".ff-video-samples"]]) {
+    await page.evaluate(() => sessionStorage.setItem("hold-first", "download"));
+    await page.reload();
+    await held("download");
+    await page.evaluate(() => sessionStorage.removeItem("hold-first"));
+    await page.getByRole("button", { name: open, exact: true }).click();
+    await expect(page.locator(panel)).toBeVisible();
+    await release();
+    await expect(page.locator(".ff-status")).toContainText("Alignment ready");
+    await expect(name()).toHaveValue(garden);
+    await expect(page.locator(panel)).toBeVisible();
+    await page.getByRole("button", { name: open, exact: true }).click();
+    await expect(page.locator(panel)).toHaveCount(0);
+  }
 
   await arm("download");
   await choose("Knicks at the Garden");
