@@ -9,6 +9,7 @@ import {
   type Alignment,
 } from "./geometry.ts";
 import { COURTS } from "./courts.ts";
+import { PlayerTags } from "./PlayerTags";
 import type { FloorProject, Point } from "./types.ts";
 export type SceneProps = {
   project: FloorProject;
@@ -17,6 +18,10 @@ export type SceneProps = {
   view: "photo" | "court";
   check: boolean;
   measurementCoverage?: boolean;
+  // Names where each player stands, on the photograph only
+  playerLabels?: boolean;
+  // How many pixels the photograph is shown at, so that labels stay readable
+  shownWidth?: number;
   selected?: string | null;
   hovered?: string | null;
   cursor?: Point | null;
@@ -429,6 +434,16 @@ export const FloorScene = forwardRef<SVGSVGElement, SceneProps>(
                 );
               })
             : null}
+          {photo && p.playerLabels ? (
+            <PlayerTags
+              project={p.project}
+              alignment={p.alignment}
+              shownWidth={p.shownWidth}
+              active={[p.selected, p.hovered]}
+              check={p.check}
+              cursor={p.cursor}
+            />
+          ) : null}
           {p.cursor
             ? (() => {
                 const q = fromImage(p.cursor!);

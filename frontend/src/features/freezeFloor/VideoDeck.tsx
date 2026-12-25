@@ -86,6 +86,9 @@ export function useVideoDeck({
     activeRef = useRef(active),
     shown = useRef<number | null>(null),
     wanted = useRef(false), // A chosen moment freezes on arrival
+    // The latest move asked for while a frame was being captured
+    queued = useRef<{ seconds: number; open: boolean } | null>(null),
+    travel = useRef<(seconds: number, open: boolean) => void>(() => {}),
     deltas = useRef<number[]>([]);
   callbacks.current = { onLive, onFrame };
   activeRef.current = active;
@@ -138,6 +141,7 @@ export function useVideoDeck({
         setTimeout(() => URL.revokeObjectURL(url), 30000);
       } else if (
         activeRef.current &&
+        !queued.current &&
         video.paused &&
         !video.seeking &&
         Math.abs(video.currentTime - frame.seconds) < 1e-4
@@ -155,6 +159,10 @@ export function useVideoDeck({
     } finally {
       capturingRef.current = false;
       if (alive.current) setCapturing(false);
+      const next = queued.current;
+      queued.current = null;
+      if (next && alive.current && element.current === video)
+        travel.current(next.seconds, next.open);
     }
   }, []);
   // Freeze the current picture once the player has rested on it
@@ -179,6 +187,7 @@ export function useVideoDeck({
     alive.current = !!file;
     shown.current = null;
     wanted.current = false;
+    queued.current = null;
     deltas.current = [];
     setReady(false);
     setLive(true);
@@ -262,11 +271,15 @@ export function useVideoDeck({
       return false;
     }
   };
-  const seek = (seconds: number) => {
+  travel.current = (seconds, open) => {
     const video = element.current,
       value = seekTime(seconds, durationRef.current);
-    if (!video || value === null || capturingRef.current) return;
-    wanted.current = false;
+    if (!video || value === null) return;
+    if (capturingRef.current) {
+      queued.current = { seconds, open };
+      return;
+    }
+    wanted.current = open;
     video.pause();
     if (Math.abs(video.currentTime - value) > 0.00001) {
       goLive();
@@ -303,11 +316,8 @@ export function useVideoDeck({
           );
       });
     },
-    seek,
-    open: (seconds) => {
-      seek(seconds);
-      wanted.current = true;
-    },
+    seek: (seconds) => travel.current(seconds, false),
+    open: (seconds) => travel.current(seconds, true),
     setRate: (value) => {
       setRateState(value);
       if (element.current) element.current.playbackRate = value;
@@ -385,11 +395,14 @@ export function VideoTransport({
   onClose: () => void;
 }) {
   const [draft, setDraft] = useState<string | null>(null),
+    // The text stands still while the field has focus, so a selection survives
+    [held, setHeld] = useState<string | null>(null),
     cancelled = useRef(false),
     off = !deck.ready || deck.capturing;
   const commit = () => {
     const value = draft;
     setDraft(null);
+    setHeld(null);
     if (cancelled.current) {
       cancelled.current = false;
       return;
@@ -476,9 +489,12 @@ export function VideoTransport({
           min={0}
           max={deck.duration}
           step={0.01}
-          value={draft ?? deck.position.toFixed(2)}
+          value={draft ?? held ?? deck.position.toFixed(2)}
           disabled={!deck.ready}
-          onFocus={() => deck.element.current?.pause()}
+          onFocus={(e) => {
+            setHeld(e.currentTarget.value);
+            deck.element.current?.pause();
+          }}
           onChange={(e) => setDraft(e.target.value)}
           onBlur={commit}
           onKeyDown={(e) => {

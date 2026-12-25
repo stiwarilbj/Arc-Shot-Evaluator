@@ -9,6 +9,7 @@ import * as courtSearch from "../frontend/src/features/freezeFloor/courtSearch.t
 import * as geometry from "../frontend/src/features/freezeFloor/geometry.ts";
 import * as people from "../frontend/src/features/freezeFloor/people.ts";
 import { COURT_MODEL, PERSON_MODEL } from "../frontend/src/features/freezeFloor/model.ts";
+import { courtSpot, loadPlayerLabels, placeLabels, playerSpot, savePlayerLabels } from "../frontend/src/features/freezeFloor/playerLabels.ts";
 import { newProject, validateProject, validResponse } from "../frontend/src/features/freezeFloor/types.ts";
 
 const { COURTS, COURT_TYPES, LINE_CLASSES, CENTER_X, courtMarks } = courts;
@@ -224,6 +225,71 @@ assert.equal(readFloor({ x: 25, y: 33 }).zone, "Above-the-arc three");
 assert.equal(readFloor({ x: 25, y: 26 }, "high-school").zone, "Above-the-arc three");
 assert.equal(readFloor({ x: -3, y: 26 }).zone, "Out of bounds");
 near(readFloor({ x: 25, y: 19 }).hoop, 13.75, 1e-9);
+
+// Player labels name the spot, left and right as seen facing the basket
+for (const [x, y, spot, type] of [
+  [25, 7, "Restricted area"], [25, 14, "Paint"], [25, 20.5, "Free-throw line"], [25, 25, "High post"],
+  [17, 19.5, "Left elbow"], [33.5, 18, "Right elbow"], [9, 12, "Left mid-range"], [42, 14, "Right mid-range"],
+  [8, 5, "Left baseline"], [41, 3, "Right baseline"], [1, 5, "Left corner"], [49, 9, "Right corner"],
+  [5, 22, "Left wing"], [44, 25, "Right wing"], [25, 31, "Top of the key"], [25, 40, "Near half court"],
+  [25, 49, "Near half court"], [25, 60, "Other half"], [-2, 20, "Left sideline"], [52, 20, "Right sideline"],
+  [25, -2, "Baseline"], [25, -9, "Off the court"], [70, 20, "Off the court"], [70, 60, "Off the court"],
+  [25, 26, "Top of the key", "high-school"], [2.5, 4, "Left corner", "fiba"],
+]) assert.equal(courtSpot({ x, y }, type), spot, `${type ?? "nba"} ${x}, ${y}`);
+for (const type of COURT_TYPES)
+  for (let x = -8; x <= 58; x += 2)
+    for (let y = -8; y <= 60; y += 2) assert.ok(courtSpot({ x, y }, type).length <= 16, type);
+{
+  // The spot needs a court, the number needs a confirmed overlay, and both need planted feet
+  const h = [0.02, 0, 0, 0, 1 / 47, 0, 0, 0, 1];
+  const ready = { h, inverse: invert(h), status: "ready", court: "nba", hull: [{ x: 0, y: 0 }, { x: 50, y: 0 }, { x: 50, y: 30 }, { x: 0, y: 30 }] };
+  const at = (x, y, status = "uncertain") => ({ image: { x: x / 50, y: y / 47 }, status });
+  const corner = at(1, 5.25);
+  assert.deepEqual(playerSpot({ units: "ft" }, ready, corner), { spot: "Left corner", distance: "24 ft", sure: true });
+  assert.deepEqual(playerSpot({ units: "m" }, ready, corner), { spot: "Left corner", distance: "7.3 m", sure: true });
+  assert.deepEqual(playerSpot({ units: "ft" }, { ...ready, status: "review" }, corner), { spot: "Left corner", distance: null, sure: true });
+  for (const status of ["hidden", "airborne"])
+    assert.deepEqual(playerSpot({ units: "ft" }, ready, at(1, 5.25, status)), { spot: "Left corner", distance: null, sure: false });
+  assert.deepEqual(playerSpot({ units: "ft" }, ready, at(25, 40)), { spot: "Near half court", distance: null, sure: false });
+  assert.deepEqual(playerSpot({ units: "ft" }, { ...ready, h: null, inverse: null }, corner), { spot: null, distance: null, sure: false });
+}
+{
+  const hit = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  const bounds = { w: 800, h: 450 }, label = { w: 130, h: 19 };
+  // A lone player's label sits centred right above the head
+  const lone = placeLabels([{ id: "a", body: { x: 300, y: 200, w: 40, h: 100 }, ...label }], bounds, 6).get("a");
+  assert.deepEqual(lone, { x: 255, y: 175, ...label });
+  // Ten bunched players, some at the edges, all keep a readable label in the picture
+  const crowd = Array.from({ length: 10 }, (_, i) => ({
+    id: String(i), body: { x: i < 2 ? i * 762 : 280 + (i % 4) * 34, y: i < 2 ? 2 : 170 + Math.floor(i / 4) * 30, w: 36, h: 95 }, ...label,
+  }));
+  const placed = [...placeLabels(crowd, bounds, 6)];
+  assert.equal(placed.length, 10);
+  for (const [id, rect] of placed) {
+    assert.ok(rect.x >= 0 && rect.y >= 0 && rect.x + rect.w <= 800 && rect.y + rect.h <= 450, id);
+    for (const [other, b] of placed) if (id < other) assert.ok(!hit(rect, b), `labels ${id} and ${other} overlap`);
+  }
+  assert.deepEqual([...placeLabels(crowd, bounds, 6)], placed, "the same frame always gives the same labels");
+  // Written distances are left uncovered
+  const written = { x: 250, y: 170, w: 140, h: 30, weight: 100 };
+  assert.ok(!hit(placeLabels([{ id: "a", body: { x: 300, y: 200, w: 40, h: 100 }, ...label }], bounds, 6, [written]).get("a"), written));
+}
+{
+  // The choice survives a visit, and blocked storage never breaks it
+  const store = new Map();
+  globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) };
+  assert.equal(loadPlayerLabels(), true, "labels start on");
+  savePlayerLabels(false);
+  assert.equal(loadPlayerLabels(), false);
+  savePlayerLabels(true);
+  assert.equal(loadPlayerLabels(), true);
+  assert.equal(store.size, 0);
+  const blocked = () => { throw Error("blocked"); };
+  globalThis.localStorage = { getItem: blocked, setItem: blocked, removeItem: blocked };
+  assert.equal(loadPlayerLabels(), true);
+  savePlayerLabels(false);
+  delete globalThis.localStorage;
+}
 
 // Resampling keeps colour, order, and padding
 {

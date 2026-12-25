@@ -69,6 +69,18 @@ Measurement coverage starts off and remains a view preference during the visit �
 
 The indicated range estimates sensitivity to point placement and residual landmark error · It is **not a calibrated confidence interval** and does not fully account for lens distortion, nonplanar floors, mistaken landmark meaning, or hidden feet
 
+## Player labels
+
+Every player on a photograph or paused frame carries a small label that says where they stand · Labels start on · Clear **Player labels** under the picture to hide them, and this browser remembers the choice until you turn them back on or clear its site data
+
+- **The number** matches the player’s marker, the overhead court, and the player list
+- **The spot** is one of Restricted area, Paint, Free-throw line, High post, Left or Right elbow, baseline, mid-range, corner, or wing, Top of the key, or Near half court · Left and right are seen facing the basket · People just past a line read Baseline or Left or Right sideline, and those farther away Other half or Off the court
+- **The distance** from the hoop, in feet or meters, appears once you confirm the overlay
+- **A question mark**, on a gray label, means that the spot is a rough guess: the feet are marked hidden or airborne, or the player stands outside the floor enclosed by the landmarks · No distance is shown
+- **A number alone** means that no court is matched yet, so the spot is unknown
+
+A label can only be as good as the alignment and the foot marker behind it · Moving either one updates it at once · Labels sit above the head, move aside when players bunch up, and turn see-through while you point at them, so you can still reach what is underneath · They never count as an edit · The PNG download includes them while they are on, but moving video never does
+
 ## Pause a video and inspect the court
 
 Open **Example videos** for four short, locally hosted clips, or **Upload video** for your own · The video plays in the photograph panel, beside the overhead court
