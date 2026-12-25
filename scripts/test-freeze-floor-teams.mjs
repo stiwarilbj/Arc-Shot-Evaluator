@@ -2,13 +2,14 @@ import assert from "node:assert/strict";
 import { mergeContactProposals } from "../frontend/src/features/freezeFloor/contactProposals.ts";
 import { hasProjectChanges } from "../frontend/src/features/freezeFloor/projectChanges.ts";
 import { findPeople } from "../frontend/src/features/freezeFloor/people.ts";
+import { LOOK_HEIGHT, LOOK_WIDTH, lookWindow } from "../frontend/src/features/freezeFloor/playerLook.ts";
 import { byTeam, joinColors, sidesAgainst, swapSides, teamSummary } from "../frontend/src/features/freezeFloor/teamList.ts";
 import { awayPaint, colorName, HOME_PAINT, isTeamColor, readUniforms, sortTeams, swapTeam, teamPaint, toLab } from "../frontend/src/features/freezeFloor/teams.ts";
 import { newProject, validateProject, validResponse } from "../frontend/src/features/freezeFloor/types.ts";
 
 const WOOD = [196, 150, 98], SKIN = [140, 92, 66], WHITE = [236, 236, 232], BLUE = [28, 52, 140], RED = [176, 24, 36],
   YELLOW = [240, 190, 30], BLACK = [22, 22, 24], NAVY = [18, 20, 34], GREEN = [16, 110, 60], GRAY = [128, 130, 132];
-const COURT = { width: 640, height: 640 };
+const COURT = { width: 640, height: 640 }, near = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, `${a} is near ${b}`);
 // People painted on a wooden floor · Shirt, shorts, and lower legs in known colors
 function picture(people, { light = 1 } = {}) {
   const { width, height } = COURT, data = new Uint8ClampedArray(width * height * 4);
@@ -34,12 +35,14 @@ const spot = (x, y) => ({ x: x / COURT.width, y: y / COURT.height });
 const bodies = (people) => people.map(({ x, y }) => ({
   shirt: [spot(x - 14, y - 60), spot(x + 14, y - 60), spot(x + 11, y), spot(x - 11, y)],
   shorts: [spot(x - 11, y), spot(x + 11, y), spot(x + 9, y + 44), spot(x - 9, y + 44)],
-  shins: [spot(x - 9, y + 44), spot(x + 9, y + 44), spot(x + 9, y + 88), spot(x - 9, y + 88)],
 }));
 const line = (list) => list.map((p, i) => ({ x: 45 + (i % 8) * 76, y: 120 + Math.floor(i / 8) * 205, ...p }));
+// What the player network would say · Teammates share numbers, opponents do not
+const seen = {}, kitOf = (shirt) => Array.from({ length: 16 }, (_, i) => (i === (seen[shirt] ??= Object.keys(seen).length) ? 2 : 0));
+const look = ({ shirt, player = 0.95, floor = 1, kit = kitOf(shirt) }) => ({ player, floor, kit });
 const sort = (list, options) => {
   const people = line(list);
-  return sortTeams(readUniforms(picture(people, options), bodies(people)));
+  return sortTeams(readUniforms(picture(people, options), bodies(people)), people.map(look));
 };
 const times = (n, p) => Array.from({ length: n }, () => p);
 const five = (shirt, shorts = shirt) => times(5, { shirt, shorts });
@@ -61,30 +64,55 @@ assert.deepEqual(sort([...five(BLUE), ...five(YELLOW)]), { teams: [...times(5, "
 assert.deepEqual(sort([...five(YELLOW), ...five(BLUE)]).teams, [...times(5, "home"), ...times(5, "away")]);
 // One colored team alone is not split in two
 assert.deepEqual(new Set(sort(five(RED)).teams), new Set(["away"]));
-// A referee, a coach, and someone in an odd color belong to neither side
+// Referees and coaches are not dressed to play, and an odd uniform matches neither side
+const REFEREE = { shirt: GRAY, shorts: BLACK, shins: BLACK, player: 0.05 }, COACH = { shirt: NAVY, shorts: BLACK, shins: BLACK, player: 0.02 };
 {
   const { teams } = sort([
-    ...times(4, { shirt: WHITE }), ...times(4, { shirt: BLUE }),
-    { shirt: GRAY, shorts: BLACK, shins: BLACK }, { shirt: NAVY, shorts: BLACK, shins: BLACK }, { shirt: [240, 120, 30] },
+    ...times(4, { shirt: WHITE }), ...times(4, { shirt: BLUE }), REFEREE, COACH, { shirt: [240, 120, 30] },
   ]);
   assert.deepEqual(teams, [...times(4, "home"), ...times(4, "away"), ...times(3, "other")]);
+  // Even in the very clothes of a team, someone who does not look like a player stays out
+  assert.equal(sort([...five(WHITE), ...five(BLACK), { shirt: BLACK, player: 0.05 }]).teams.at(-1), "other");
+  assert.equal(sort([...five(WHITE), ...five(BLACK), { shirt: WHITE, player: 0.05 }]).teams.at(-1), "other");
 }
-// Too few people, or a crowd dressed every which way, are left unsorted
+// A doubtful player joins only the same uniform, and only on the floor
+{
+  const last = (p) => sort([...five(WHITE), ...five(RED), { player: 0.25, ...p }]).teams.at(-1);
+  assert.equal(last({ shirt: RED }), "away");
+  assert.equal(last({ shirt: WHITE }), "home");
+  assert.equal(last({ shirt: GREEN, kit: kitOf(RED) }), "other");
+  assert.equal(last({ shirt: RED, floor: 0.1 }), "other");
+}
+// People on the floor show what the teams wear, whatever a bench full of others wears
+{
+  const { teams, colors } = sort([...times(3, { shirt: WHITE }), ...times(3, { shirt: BLUE }), ...times(8, { shirt: GREEN, floor: 0.05 })]);
+  assert.deepEqual(teams, [...times(3, "home"), ...times(3, "away"), ...times(8, "other")]);
+  assert.deepEqual(colors, { home: "white", away: "blue" });
+  // A teammate beside the floor still belongs to the team
+  assert.equal(sort([...five(WHITE), ...five(BLUE), { shirt: BLUE, floor: 0.05 }]).teams.at(-1), "away");
+}
+// Colors and the network each settle what the other cannot see
+{
+  const alike = kitOf(WHITE);
+  assert.deepEqual(sort([...times(4, { shirt: WHITE, kit: alike }), ...times(4, { shirt: BLUE, kit: alike })]).teams, [...times(4, "home"), ...times(4, "away")]);
+  assert.deepEqual(sort([...times(4, { shirt: NAVY, kit: kitOf(BLUE) }), ...times(4, { shirt: NAVY, shorts: NAVY, kit: kitOf(RED) })]).teams.map((t, i, all) => t === all[i < 4 ? 0 : 4]), times(8, true));
+  assert.equal(new Set(sort([...times(4, { shirt: NAVY, kit: kitOf(BLUE) }), ...times(4, { shirt: NAVY, kit: kitOf(RED) })]).teams).size, 2);
+}
+// Fewer than two players are left unsorted · A crowd never makes a team
+// Fans who only might be players are a crowd until one clear player is among them
+{
+  const fans = [...times(3, { shirt: BLUE, player: 0.7 }), ...times(3, { shirt: WHITE, player: 0.6 })];
+  assert.equal(sort(fans), null);
+  assert.deepEqual(sort([...fans, { shirt: BLUE }]).teams, [...times(3, "away"), ...times(3, "home"), "away"]);
+}
 assert.equal(sort([]), null);
 assert.equal(sort([{ shirt: WHITE }]), null);
-{
-  const [player] = line([{ shirt: WHITE }]), [uniform] = readUniforms(picture([player]), bodies([player]));
-  assert.ok(sortTeams(times(24, uniform)));
-  assert.equal(sortTeams(times(25, uniform)), null);
-}
-{
-  const wardrobe = [WHITE, RED, GREEN, YELLOW, BLACK, BLUE, GRAY, [220, 120, 180], [90, 40, 120], [240, 120, 30]];
-  assert.equal(sort(Array.from({ length: 20 }, (_, i) => ({ shirt: wardrobe[i % 10], shorts: wardrobe[(i * 3 + 1) % 10] }))), null);
-}
+assert.equal(sort([{ shirt: WHITE }, ...times(6, REFEREE)]), null);
+assert.equal(sort(times(20, COACH)), null);
 // A body outside the picture cannot be read and stays without a team
 {
   const people = line([...times(2, { shirt: WHITE }), ...times(2, { shirt: BLUE })]), away = { x: 4000, y: 4000 };
-  assert.deepEqual(sortTeams(readUniforms(picture(people), bodies([...people, away]))).teams, ["home", "home", "away", "away", undefined]);
+  assert.deepEqual(sortTeams(readUniforms(picture(people), bodies([...people, away])), [...people, { shirt: WHITE }].map(look)).teams, ["home", "home", "away", "away", undefined]);
 }
 
 // Color names and drawing colors · Only the home team is ever white
@@ -104,22 +132,71 @@ assert.deepEqual(["home", "away", "other", undefined].map(swapTeam), ["away", "h
 
 // Through the person reader · Numbers run home, then away, then neither side
 {
-  const people = line([{ shirt: BLUE }, { shirt: GRAY, shorts: BLACK, shins: BLACK }, { shirt: WHITE }, { shirt: BLUE }, { shirt: WHITE }]);
-  const rows = { values: new Float32Array(56 * people.length), n: people.length };
-  people.forEach(({ x, y }, row) => {
-    const set = (channel, value) => { rows.values[channel * people.length + row] = value; };
-    [x, y, 44, 190, 0.9 - row * 0.01].forEach((v, c) => set(c, v));
-    for (const [j, dx, dy] of [[5, -14, -60], [6, 14, -60], [11, -11, 0], [12, 11, 0], [13, -9, 44], [14, 9, 44], [15, -9, 88], [16, 9, 88]])
-      [x + dx, y + dy, 0.9].forEach((v, k) => set(5 + j * 3 + k, v));
-  });
-  const { contacts, teamColors } = await findPeople(picture(people), async () => rows, { closer: false });
+  const people = line([{ shirt: BLUE }, REFEREE, { shirt: WHITE }, { shirt: BLUE }, { shirt: WHITE }]);
+  const detect = (scores) => {
+    const rows = { values: new Float32Array(56 * people.length), n: people.length };
+    people.forEach(({ x, y }, row) => {
+      const set = (channel, value) => { rows.values[channel * people.length + row] = value; };
+      [x, y, 44, 190, scores?.[row] ?? 0.9 - row * 0.01].forEach((v, c) => set(c, v));
+      for (const [j, dx, dy] of [[5, -14, -60], [6, 14, -60], [11, -11, 0], [12, 11, 0], [13, -9, 44], [14, 9, 44], [15, -9, 88], [16, 9, 88]])
+        [x + dx, y + dy, 0.9].forEach((v, k) => set(5 + j * 3 + k, v));
+    });
+    return rows;
+  };
+  // Answers from what each cut-out shows, the way the network does
+  const inputs = [], looks = (change = {}) => async (input) => {
+    inputs.push(input);
+    const out = new Float32Array(input.count * 17), size = input.width * input.height;
+    for (let i = 0; i < input.count; i++) {
+      const at = (c) => input.data[(i * 3 + c) * size + Math.round(input.height * 0.36) * input.width + input.width / 2] * 255;
+      const near = [WHITE, BLUE, GRAY].map((c) => Math.hypot(at(0) - c[0], at(1) - c[1], at(2) - c[2])), k = near.indexOf(Math.min(...near));
+      out[i * 17] = change[k] ?? (k === 2 ? -3 : 3);
+      out[i * 17 + 1 + k] = 2;
+    }
+    return out;
+  };
+  const find = (rows, options) => findPeople(picture(people), async () => rows, { closer: false, look: looks(), ...options });
+  const rows = detect(), { contacts, teamColors, warnings } = await find(rows);
   assert.deepEqual(contacts.map((c) => c.team), ["home", "home", "away", "away", "other"]);
   assert.deepEqual(contacts.map((c) => c.label), ["1", "2", "3", "4", "5"]);
   assert.deepEqual(contacts.map((c) => Math.round(c.image.x * 640)), [people[2].x, people[4].x, people[0].x, people[3].x, people[1].x]);
   assert.deepEqual(teamColors, { home: "white", away: "blue" });
+  assert.deepEqual([inputs[0].count, inputs[0].width, inputs[0].height, inputs[0].data.length], [5, LOOK_WIDTH, LOOK_HEIGHT, 5 * 3 * LOOK_WIDTH * LOOK_HEIGHT]);
+  assert.ok(inputs[0].data.every((v) => v >= 0 && v <= 1));
+  assert.doesNotMatch(warnings.join(" "), /spectator|told apart/);
+  // Someone in a referee's clothes away from the floor is a spectator, and a player there is not
+  {
+    const result = await find(rows, { floor: () => 0.05 });
+    assert.deepEqual(result.contacts.map((c) => c.team), ["home", "home", "away", "away"]);
+    assert.match(result.warnings.join(" "), /1 spectator left out/);
+  }
+  // A faint person counts only when dressed to play
+  {
+    const faint = detect([0.9, 0.3, 0.9, 0.3, 0.9]);
+    assert.deepEqual((await find(faint)).contacts.map((c) => c.team), ["home", "home", "away", "away"]);
+    assert.equal((await find(faint, { look: undefined })).contacts.length, 3);
+    assert.equal((await find(faint, { look: looks({ 1: 0 }) })).contacts.length, 3);
+  }
+  // Faint shapes that turn out to be nobody leave an honest notice
+  assert.match((await find(detect([0.3, 0.3, 0.3, 0.3, 0.3]), { look: looks({ 0: 0, 1: 0, 2: 0 }) })).warnings.join(" "), /^No people found/);
+  // Without the player network everyone found is still shown, only without teams
+  for (const broken of [async () => { throw Error("Download failed"); }, async (i) => new Float32Array(i.count), async (i) => new Float32Array(i.count * 17).fill(NaN)]) {
+    const result = await find(rows, { look: broken });
+    assert.equal(result.contacts.length, 5);
+    assert.ok(result.contacts.every((c) => c.team === undefined));
+    assert.equal(result.teamColors, undefined);
+    assert.match(result.warnings.join(" "), /could not be told apart this time/);
+  }
   // With no joints the box still finds the uniform
   for (let j = 5; j < 15; j++) for (let row = 0; row < people.length; row++) rows.values[(7 + j * 3) * people.length + row] = 0;
-  assert.deepEqual((await findPeople(picture(people), async () => rows, { closer: false })).contacts.slice(0, 4).map((c) => c.team), ["home", "home", "away", "away"]);
+  assert.deepEqual((await find(rows)).contacts.slice(0, 4).map((c) => c.team), ["home", "home", "away", "away"]);
+}
+// A person is never stretched, whatever shape the box has
+for (const box of [[0.1, 0.1, 0.2, 0.9], [0.1, 0.4, 0.9, 0.5], [0, 0, 0.01, 0.02]]) {
+  const w = lookWindow(box, { width: 1000, height: 500 });
+  near(w.width / w.height, LOOK_WIDTH / LOOK_HEIGHT);
+  assert.ok(w.width >= (box[2] - box[0]) * 1000 * 1.19 && w.height >= (box[3] - box[1]) * 500 * 1.11);
+  near(w.left + w.width / 2, (box[0] + box[2]) * 500);
 }
 
 // Grouping, wording, and swapping
@@ -189,4 +266,4 @@ assert.equal(hasProjectChanges({ ...project, ...swapSides(project) }, project), 
   assert.equal(validResponse({ ...reply, teamColors: { away: "plaid" } }), false);
   assert.equal(validResponse({ ...reply, contacts: [{ ...person("1"), team: "guests" }] }), false);
 }
-console.log("Freeze Floor teams passed: white as home in bright and dim light, colored pairs, referees and staff, crowds, unreadable bodies, drawing colors, numbering by team, swaps, clip frames, repeated looks, and stored data");
+console.log("Freeze Floor teams passed: white as home in bright and dim light, colored pairs, referees and staff, doubtful players, benches, crowds, a missing player network, unreadable bodies, drawing colors, numbering by team, swaps, clip frames, repeated looks, and stored data");

@@ -2796,7 +2796,8 @@ export default function FreezeFloor({ active }: { active: boolean }) {
                 white, and away is drawn in its own color · When nobody wears
                 white, the lighter team is home · The arrows beside the team key
                 swap the sides, and the player list changes one player at a time ·
-                Gray means neither team, such as a referee
+                Gray means neither team, such as a referee or coach · Clear
+                spectators are left out
               </p>
               <p>
                 Confirm visible feet in the contact inspector · Numeric distances

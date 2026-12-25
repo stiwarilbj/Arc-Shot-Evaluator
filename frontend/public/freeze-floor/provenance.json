@@ -25,6 +25,32 @@
       "credits": "scripts/freeze-floor-court-model/credits.csv"
     }
   },
+  "playerModel": {
+    "file": "models/player-look.onnx",
+    "source": "Trained for this app · scripts/freeze-floor-player-model",
+    "onnxSha256": "f484a3fe816032ec557cb2e0925db2ce8e15773a799ed07765afa940b715738e",
+    "onnxBytes": 11552852,
+    "architecture": {
+      "backbone": "timm mobilenetv3_large_100 and mobilenetv3_small_100, joined",
+      "input": "people × 3 × 160 × 96 · RGB / 255 · one cut-out per person",
+      "output": "people × 17 · how much someone is dressed to play, then sixteen numbers that describe the uniform",
+      "weights": "16-bit, expanded to 32-bit when loaded"
+    },
+    "startingWeights": {
+      "source": "https://github.com/huggingface/pytorch-image-models",
+      "license": "Apache-2.0"
+    },
+    "training": {
+      "people": 2697,
+      "pictures": 461,
+      "openImagesPhotographs": 436,
+      "source": "https://storage.googleapis.com/openimages/web/index.html",
+      "license": "CC BY 2.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by/2.0/",
+      "credits": "scripts/freeze-floor-player-model/credits.csv",
+      "alsoUsed": "The game sample and frames of the video samples listed below"
+    }
+  },
   "validation": {
     "automaticAcceptance": false,
     "surveyedAccuracyBenchmark": "not-completed",

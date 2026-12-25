@@ -12,6 +12,15 @@ Training and export code: scripts/freeze-floor-court-model in the source reposit
 https://github.com/stiwarilbj/Arc-Shot-Evaluator
 Model digest and measured results: provenance.json
 
+Player model
+models/player-look.onnx was trained for this app
+Starting weights: timm mobilenetv3_large_100 and mobilenetv3_small_100 ImageNet weights — Ross Wightman and contributors — Apache License 2.0
+https://github.com/huggingface/pytorch-image-models
+Training photographs: Open Images V7 — each photograph Creative Commons Attribution 2.0
+Author, title and source page of every training photograph: scripts/freeze-floor-player-model/credits.csv in the source repository
+Also trained on the Knicks photograph and frames of the video examples credited below
+Training and export code: scripts/freeze-floor-player-model in the source repository
+
 The person-pose checkpoint is the existing local Ultralytics YOLO11n-pose asset — GNU Affero General Public License v3.0
 https://github.com/ultralytics/ultralytics
 

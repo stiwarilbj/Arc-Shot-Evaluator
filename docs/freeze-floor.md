@@ -6,7 +6,7 @@
 
 The linked editor, pause-and-inspect video player, manual alignment, contact correction, sensitivity-based distances, private project storage, and image downloads work on both frontend targets
 
-The court search and the player search run locally with bundled neural models · **Automatic alignment is experimental, requires your review of the overlay, and is not a validated measuring instrument**
+The court search, the player search, and the team sorting run locally with bundled neural models · **Automatic alignment is experimental, requires your review of the overlay, and is not a validated measuring instrument**
 
 Checked on 157 pictures that were kept out of training and judged by eye on 25 December 2026:
 
@@ -30,7 +30,7 @@ Three licensed real photographs are supplied · Two wide images open with manual
 3. Let the search finish · It looks for the painted lines, picks the court type, places landmarks where the lines are visible, and marks the players · **Strong match**, **Fair match**, or **Weak match** says how much of the visible paint the result explains, not how likely it is to be right · Green projected lines should sit on the painted lines of one half · A photo of the whole court opens on the half with more players, and **Other half** switches to the other basket until you move a landmark
 4. If the lines sit on the paint, choose **Overlay looks right** beside the status · If they are close but not exact, choose **Snap to lines** to pull the current alignment onto the paint in the picture · If the court type is wrong, pick it under **Court** and the search runs again for that type only · Otherwise correct the landmarks yourself: drag, nudge, enter pixel coordinates, reassign, exclude, delete, or add at least four well-spread ones · Avoid points on raised equipment, shadows, and advertisements
 5. Inspect each landmark’s **Fit mismatch** in working-image pixels and its **Leave-one-out court shift**, the RMS pixel movement across the supported court area after refitting without that accepted anchor · A large shift means the fit depends heavily on that point, not that it is necessarily wrong · With only four accepted landmarks, each is essential and omitting one cannot define a homography · **Select largest mismatch** highlights that anchor in the photograph without changing it · Then confirm the overlay · Conflicting enabled anchors prevent numeric measurements until corrected or excluded · **Alignment ready** records this manual review, not independent accuracy certification
-6. Expand **Player contacts** · Uncertain model contacts show whether the proposal used one or both ankle keypoints · Selecting a contact shows the detected ankles as cyan rings behind the player’s marker in both views · The marker sits between two planted feet, or under the lower foot when one is raised, and slightly below the ankle where the shoe meets the floor · Once a strong or fair court match exists, people more than about two feet outside the court are left out, and the notice says how many · **Mark uncertain feet as grounded** confirms every remaining marker at once after you have checked them · A contact row flags an ankle point that fell just outside its detected box but within the 5% allowance, and lists the photo edges the person touches · Older projects that stored only a yes/no edge warning remain readable
+6. Expand **Player contacts** · Uncertain model contacts show whether the proposal used one or both ankle keypoints · Selecting a contact shows the detected ankles as cyan rings behind the player’s marker in both views · The marker sits between two planted feet, or under the lower foot when one is raised, and slightly below the ankle where the shoe meets the floor · Once a strong or fair court match exists, people more than about two feet outside the court are left out · People who are neither dressed to play nor standing on court floor are left out of any picture as spectators · The notice says how many · **Mark uncertain feet as grounded** confirms every remaining marker at once after you have checked them · A contact row flags an ankle point that fell just outside its detected box but within the 5% allowance, and lists the photo edges the person touches · Older projects that stored only a yes/no edge warning remain readable
 7. Use **Measure distance** to choose two different floor points in either view · Selecting the same player or floor location twice keeps the first endpoint and asks for a different second endpoint · Selecting an existing pair in either order highlights that distance in both views and the list without adding another entry, even at the 20-distance limit · Hovering a person highlights the corresponding contact · A free-space cursor represents a floor-plane projection, not a position above the floor
 8. Point at the court, or select a player, to read the zone and the distance to the hoop above the overhead view · Distances appear once the overlay is confirmed and only inside the matched floor · Toggle **Measurement coverage** to show that boundary in both views · Toggle Paint, Corner areas, or Restricted area independently · Select feet or meters
 9. Save explicitly, or download the combined photograph/overhead PNG · Project titles and complete photo attribution wrap to measured lines, including long unspaced names and source URLs · Export height grows to fit the text without covering the views or measurement notes · No photo is uploaded
@@ -83,11 +83,11 @@ A label can only be as good as the alignment and the foot marker behind it · Mo
 
 ## Teams
 
-Players found on a photograph or paused frame are sorted into two teams by the color of their shirts and shorts
+Players found on a photograph or paused frame are sorted into two teams by their uniforms
 
 - **Home** wears white and is always drawn in white
 - **Away** is drawn in a color close to its uniform · Black, gray, and blue uniforms are all drawn in blue, so they show on the dark court
-- **Neither team**, in gray, is for people whose clothes match neither side, such as many referees and coaches
+- **Neither team**, in gray, is for people who are not dressed to play, such as referees, coaches, and photographers, and for anyone whose uniform matches neither side
 
 The colors appear on the player labels, on the foot markers in both views, and in the PNG download · A key beside Undo counts each side · Numbers run through the home team first, then the away team, and the player list is grouped the same way
 
@@ -99,21 +99,24 @@ When nobody wears white, the team in lighter uniforms is shown as home and a not
 - The team menu beside each name in **Player contacts** moves one player
 - Both can be undone, are saved with the project, and are kept when you search the picture again
 
-Players are left unsorted, without team colors, when fewer than two people can be read, or when the people found look like a crowd rather than two teams · Players you add by hand, and projects saved before teams existed, also start unsorted
+The search first judges who is dressed to play · The players standing on the court floor then show what each team wears, by the colors of their shirts and shorts and by a comparison of the whole uniform · Everyone else dressed to play joins the closer team, if it is close enough
 
-Checked by eye on 25 December 2026, on every player the app found:
+Players are left unsorted, without team colors, when fewer than two people are dressed to play, when nobody clearly is, or when the team model could not be loaded, which a notice reports · Players you add by hand, and projects saved before teams existed, also start unsorted
 
-| Pictures | Players on the right team | Others recognized as neither team |
-| --- | --- | --- |
-| Frames from the example videos and 19 photographs, used to tune the sorting | 239 of 251 | 32 of 36 |
-| 40 other photographs | 164 of 181 | 40 of 77 |
+Checked by eye on 25 December 2026 on 111 basketball photographs that were set aside from training and labeled before any sorting result was seen:
 
-Where neither team wears white, only the split between the teams was judged · The 40 photographs were labeled before the sorting ran on them, but a few rules were adjusted after seeing the results, so expect somewhat less on new pictures
+| Version | Players on the right team | Others put on a team by mistake | Pictures without a mistake |
+| --- | --- | --- | --- |
+| Current | 326 of 345 | 30 of 200 | 85 of 111 |
+| Previous, by clothing colors alone | 297 of 345 | 135 of 200 | 45 of 111 |
 
-- **Dark clothes beside the court** are the most common mistake · Coaches, staff, and spectators in black or navy often count as a dark away team
-- **Small, blurred, or half-hidden players**, colored light, and two teams in similar colors also cause mistakes
+The counts cover people the previous version already found · The current one left out 93 of the 200 others as spectators and none of the players, and found 21 more people, about 15 of them players · Where neither team wears white, only the split between the teams was judged · People who could not be judged by eye, players in unclear uniforms, and substitutes on the bench are not counted
 
-Sorting runs on your device as part of the same search and compares clothing colors only · It does not identify anyone
+- **Cheerleaders, photographers in bibs, and children in gym clothes** can look dressed to play · They are the most common mistake now
+- **Players in warm-ups or T-shirts, and dark, blurred, or half-hidden players**, can be taken for bystanders
+- **Two teams in similar colors** and colored light still cause mistakes
+
+Sorting runs on your device as part of the same search · It asks whether someone is dressed to play and in which uniform, and never who they are
 
 ## Pause a video and inspect the court
 
@@ -174,7 +177,9 @@ Court-to-image fitting uses normalized DLT and SVD through pinned `ml-matrix` 6.
 - Court model: a compact network trained for this app, about 6 million parameters and 12 MB · For every small patch of the picture it answers whether that is court floor, which painted line runs through it, and where on the court it lies · Input is RGB with a 512-pixel long side
 - The app then looks for the one camera view of the six court types that explains those answers, pulls it onto the detected lines, and sharpens it on the paint in the picture itself · When the court fills only part of a photograph, a second closer look follows · With too little agreement the app reports that no reliable lines were found instead of guessing · NBA and FIBA courts differ by about 2%, so when another type fits nearly as well the notice names it
 - Person model: the existing local YOLO11n pose ONNX asset at 640 pixels square, with neutral 114 letterbox padding · A matched court says how tall a player should look, so distant players get up to six closer looks · Ankles suggest contacts and never establish grounding
-- Training used courts drawn by a program and photographs from [Open Images V7](https://storage.googleapis.com/openimages/web/index.html) · None of the supplied sample photographs, clips, or test photographs were used for training · The code, the reviewed court views, and every photo credit are in [`scripts/freeze-floor-court-model`](../scripts/freeze-floor-court-model/README.md)
+- Player model: two compact networks trained for this app and joined in one file, about 6 million parameters and 12 MB · It sees each person found, cut out at 96 by 160 pixels, says how much they are dressed to play, and describes the uniform in sixteen numbers that are close for teammates and far apart for opponents · Outside a matched court, a faint detection counts only when this model finds someone dressed to play · If it cannot be loaded, players and court still appear, without teams
+- The court model learned from courts drawn by a program and photographs from [Open Images V7](https://storage.googleapis.com/openimages/web/index.html) · None of the supplied sample photographs, clips, or test photographs were used for its training · The code, the reviewed court views, and every photo credit are in [`scripts/freeze-floor-court-model`](../scripts/freeze-floor-court-model/README.md)
+- The player model learned from 2,697 people labeled by eye in 436 Open Images photographs and 25 pictures supplied with Freeze Floor · The code, the labels, and every photo credit are in [`scripts/freeze-floor-player-model`](../scripts/freeze-floor-player-model/README.md)
 - Person scores and used ankle keypoint confidences must lie in 0–1 · Out-of-range values are skipped and counted by category in a review warning, while valid proposals remain available · An invalid ankle is excluded before the contact midpoint is calculated; a remaining valid ankle can still produce an uncertain one-ankle proposal · Structural or nonfinite tensor failures retain the existing recoverable-error behavior
 - Downloads are bounded by actual received bytes and SHA-256 checked · Valid cache hits are reused without rewriting · A corrupt, oversized, or interrupted cached model is removed and triggers one fresh download that bypasses the HTTP cache · The fresh copy must pass the same byte limit and checksum checks before caching · A failed fresh copy stops without another automatic attempt, and cancellation never triggers recovery
 - A model request stops after 30 seconds without received data, including while waiting for response headers · Each nonempty chunk restarts that deadline, so a steady slow download can continue · A stalled stream is released with a download-specific retry message · Checksum work and inference do not use this inactivity deadline, and completed or cancelled requests leave no active download timer
@@ -206,7 +211,7 @@ Hosted and downloaded libraries belong to different browser origins · Browser d
 
 ## Reproduce and finish validation
 
-The court model’s training and export code lives in [`scripts/freeze-floor-court-model`](../scripts/freeze-floor-court-model/README.md) · It is never called at startup, build, or deployment
+The training and export code lives in [`scripts/freeze-floor-court-model`](../scripts/freeze-floor-court-model/README.md) and [`scripts/freeze-floor-player-model`](../scripts/freeze-floor-player-model/README.md) · It is never called at startup, build, or deployment
 
 ```sh
 pnpm --dir frontend test:freeze-floor
@@ -227,7 +232,7 @@ pnpm --dir frontend build
 VITE_DEPLOY_TARGET=github-pages pnpm --dir frontend build
 ```
 
-The team checks, part of `test:freeze-floor`, sort painted figures in known uniforms · The proposal and video browser tests cover the team colors, swaps, and corrections in the app
+The team checks, part of `test:freeze-floor`, sort painted figures in known uniforms, with referees, benches, and a missing model · The proposal and video browser tests cover the team colors, swaps, and corrections in the app
 
 The video test pauses, scrubs, steps, and replays a real clip, and checks that each inspected frame keeps its own corrections and never searches twice
 

@@ -25,7 +25,7 @@ import {
 } from "../frontend/src/features/freezeFloor/types.ts";
 import { readImageHeader } from "../frontend/src/features/freezeFloor/images.ts";
 import { SAMPLES } from "../frontend/src/features/freezeFloor/samples.ts";
-import { COURT_MODEL } from "../frontend/src/features/freezeFloor/model.ts";
+import { COURT_MODEL, PLAYER_MODEL } from "../frontend/src/features/freezeFloor/model.ts";
 import { mergeContactProposals } from "../frontend/src/features/freezeFloor/contactProposals.ts";
 import { hasProjectChanges } from "../frontend/src/features/freezeFloor/projectChanges.ts";
 import { readFileSync } from "node:fs";
@@ -693,14 +693,49 @@ for (const s of SAMPLES) {
   if (s.id !== "closeup") assert.equal(align(s.anchors, true).status, "ready");
   else assert.equal(align(s.anchors, true).status, "insufficient");
 }
-const bytes = readFileSync(
-  new URL("../frontend/public/" + COURT_MODEL.file, import.meta.url),
+const models = JSON.parse(
+  readFileSync(
+    new URL("../frontend/public/freeze-floor/provenance.json", import.meta.url),
+    "utf8",
+  ),
 );
-assert.ok(bytes.length <= COURT_MODEL.bytes);
-assert.equal(
-  createHash("sha256").update(bytes).digest("hex"),
-  COURT_MODEL.sha256,
-);
+for (const [model, record] of [
+  [COURT_MODEL, models.model],
+  [PLAYER_MODEL, models.playerModel],
+]) {
+  const bytes = readFileSync(
+    new URL("../frontend/public/" + model.file, import.meta.url),
+  );
+  assert.ok(bytes.length <= model.bytes);
+  assert.equal(
+    createHash("sha256").update(bytes).digest("hex"),
+    model.sha256,
+    "a new model file needs its new checksum",
+  );
+  assert.equal(record.onnxSha256, model.sha256, "the record names this file");
+  assert.equal(record.onnxBytes, bytes.length);
+  assert.ok(model.file.endsWith(record.file));
+}
+// Every training photograph has a credit
+{
+  const folder = new URL("./freeze-floor-player-model/", import.meta.url),
+    people = JSON.parse(readFileSync(new URL("people.json", folder), "utf8")),
+    credits = new Set(
+      readFileSync(new URL("credits.csv", folder), "utf8")
+        .split("\n")
+        .map((row) => row.split(",")[0]),
+    );
+  for (const [name, group] of Object.entries(people)) {
+    assert.ok(
+      credits.has(name) || /^(game|kobe-warmup-|mad-ants-)/.test(name),
+      `${name} is credited`,
+    );
+    for (const [label, left, top, right, bottom] of group)
+      assert.ok(/^[hapo]$/.test(label) && left < right && top < bottom);
+  }
+  assert.equal(models.playerModel.training.people, Object.values(people).flat().length);
+  assert.equal(models.playerModel.training.pictures, Object.keys(people).length);
+}
 // Seeded perspective sweeps preserve independent geometry, including four-point fits.
 let seed = 91842;
 const random = () =>

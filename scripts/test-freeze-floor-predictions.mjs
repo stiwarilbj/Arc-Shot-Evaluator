@@ -8,13 +8,13 @@ import * as courtFit from "../frontend/src/features/freezeFloor/courtFit.ts";
 import * as courtSearch from "../frontend/src/features/freezeFloor/courtSearch.ts";
 import * as geometry from "../frontend/src/features/freezeFloor/geometry.ts";
 import * as people from "../frontend/src/features/freezeFloor/people.ts";
-import { COURT_MODEL, PERSON_MODEL } from "../frontend/src/features/freezeFloor/model.ts";
+import { COURT_MODEL, PERSON_MODEL, PLAYER_MODEL } from "../frontend/src/features/freezeFloor/model.ts";
 import { courtSpot, loadPlayerLabels, placeLabels, playerSpot, savePlayerLabels } from "../frontend/src/features/freezeFloor/playerLabels.ts";
 import { newProject, validateProject, validResponse } from "../frontend/src/features/freezeFloor/types.ts";
 
 const { COURTS, COURT_TYPES, LINE_CLASSES, CENTER_X, courtMarks } = courts;
 const { fitCourt } = courtFit;
-const { NET_CHANNELS, resample, searchCourt, courtWindow, courtArea } = courtSearch;
+const { NET_CHANNELS, resample, searchCourt, courtWindow, courtArea, floorNear } = courtSearch;
 const { anchorsFromFit, fitLevel, snapToPaint } = autoAnchors;
 const { align, alignProject, invert, project, LANDMARKS, landmarksFor, readFloor } = geometry;
 const near = (a, b, t, what) => assert.ok(Math.abs(a - b) <= t, `${what ?? ""} ${a} is not within ${t} of ${b}`);
@@ -331,6 +331,18 @@ for (const type of COURT_TYPES)
   await assert.rejects(searchCourt(pixels, async () => new Float32Array(5)), /Invalid court predictions/);
   await assert.rejects(searchCourt(pixels, async (i) => new Float32Array((i.width * i.height * NET_CHANNELS) / 16).fill(NaN)), /Invalid court/);
 }
+// How much floor shows at someone's feet · The best of every look counts
+{
+  const view = camera(VIEWS["sideline broadcast"]), width = 1280, height = 720, seen = maps(view, "nba", width, height, 512),
+    at = (x, y) => { const [u, v] = place(view, x, y); return { x: u, y: v }; },
+    empty = { ...seen, floor: seen.floor.map(() => 0) };
+  assert.ok(floorNear([seen], at(25, 15), 150) > 0.9);
+  assert.ok(floorNear([empty, seen], at(25, 15), 150) > 0.9);
+  assert.equal(floorNear([empty], at(25, 15), 150), 0);
+  assert.equal(floorNear([seen], { x: 640, y: 5 }, 40), 0, "the far stands show no floor");
+  assert.equal(floorNear([seen], { x: -900, y: 300 }, 100), 0, "feet beyond the look are unknown");
+  assert.equal(floorNear([], at(25, 15), 150), 0);
+}
 
 // People · Decoding, floor points, closer looks, and people away from the court
 function output(count) {
@@ -428,7 +440,9 @@ const source = stripTypeScriptTypes(readFileSync(new URL(
   .replaceAll("import.meta.env.BASE_URL", '"/"');
 const script = new Script(source, { filename: "inference.worker.ts" });
 const viewH = camera({ ...VIEWS["sideline broadcast"], width: 1280, height: 720 });
-function start({ courtOutput, personOutput, failGraphics = false }) {
+// Everyone is dressed to play in one uniform, unless a test says otherwise
+const alike = ({ dims }) => Float32Array.from({ length: dims[0] * 17 }, (_, i) => (i % 17 ? 0 : 3));
+function start({ courtOutput, personOutput, playerOutput = alike, failGraphics = false, missing = "" }) {
   const messages = [], created = [], released = [], closed = [], downloads = [];
   let live = 0;
   class ImageBitmap {
@@ -445,10 +459,14 @@ function start({ courtOutput, personOutput, failGraphics = false }) {
     postMessage: (message) => messages.push(structuredClone(message)),
   };
   script.runInContext(createContext({
-    self, URL, Float32Array, Error, RangeError, ImageBitmap, COURT_MODEL, PERSON_MODEL,
+    self, URL, Float32Array, Error, RangeError, ImageBitmap, COURT_MODEL, PERSON_MODEL, PLAYER_MODEL,
     ...autoAnchors, ...courts, ...courtFit, ...courtSearch, ...geometry, ...people,
     wasmUrl: "wasm", wasmMjs: "runtime",
-    checkedAsset: async (url) => { downloads.push(url); return url; },
+    checkedAsset: async (url) => {
+      downloads.push(url);
+      if (missing && url.includes(missing)) throw Error("Model download failed");
+      return url;
+    },
     OffscreenCanvas: class {
       constructor(width, height) { Object.assign(this, { width, height }); }
       getContext() {
@@ -465,14 +483,17 @@ function start({ courtOutput, personOutput, failGraphics = false }) {
       env: { wasm: {} }, Tensor,
       InferenceSession: {
         create: async (url, { executionProviders: [provider] }) => {
-          created.push(`${url.includes(COURT_MODEL.file) ? "court" : "person"} ${provider}`);
+          const kind = [[COURT_MODEL, "court"], [PERSON_MODEL, "person"], [PLAYER_MODEL, "player"]].find(([m]) => url.includes(m.file))[1];
+          created.push(`${kind} ${provider}`);
           return {
             inputNames: ["images"], outputNames: ["output"],
             run: async ({ images }) => {
               if (failGraphics && provider === "webgpu") throw Error("Device lost");
-              return { output: new Tensor("float32", ...(url.includes(COURT_MODEL.file)
-                ? [courtOutput(images), [1, 13, images.dims[2] / 4, images.dims[3] / 4]]
-                : [personOutput(images).values, [1, 56, personOutput(images).n]])) };
+              return { output: new Tensor("float32", ...{
+                court: () => [courtOutput(images), [1, 13, images.dims[2] / 4, images.dims[3] / 4]],
+                person: () => [personOutput(images).values, [1, 56, personOutput(images).n]],
+                player: () => [playerOutput(images), [images.dims[0], 17]],
+              }[kind]()) };
             },
             release: async () => { released.push(url); },
           };
@@ -539,12 +560,12 @@ const courtMaps = raw(maps(viewH, "high-school", 1280, 720, 512)),
   assert.equal(result.contacts.length, 2, "people beyond the court are left out");
   assert.match(result.warnings.join(" "), /off the court left out/);
   assert.equal(result.otherHalf, undefined, "one visible half offers no other");
-  assert.deepEqual(w.created, ["court webgpu", "person webgpu"]);
-  // The next paused frame reuses both models
+  assert.deepEqual(w.created, ["court webgpu", "person webgpu", "player webgpu"]);
+  // The next paused frame reuses every model
   result = await w.send();
   assert.equal(result.court, "high-school");
-  assert.equal(w.created.length, 2);
-  assert.equal(w.downloads.length, 2);
+  assert.equal(w.created.length, 3);
+  assert.equal(w.downloads.length, 3);
   assert.doesNotMatch(result.warnings.join(" "), /nearly as well/, "a clear court type names no rival");
   result = await w.send({ court: "nba" });
   assert.ok(!result.court || result.court === "nba", "a picked court type is respected");
@@ -618,8 +639,25 @@ const courtMaps = raw(maps(viewH, "high-school", 1280, 720, 512)),
   const w = start({ courtOutput: () => courtMaps, personOutput: crowd, failGraphics: true }), result = await w.send();
   assert.equal(result.type, "result");
   assert.equal(result.provider, "wasm");
-  assert.deepEqual(w.created, ["court webgpu", "court wasm", "person webgpu", "person wasm"]);
-  assert.equal(w.released.length, 2, "failed graphics sessions are released");
+  assert.deepEqual(w.created, ["court webgpu", "court wasm", "person webgpu", "person wasm", "player webgpu", "player wasm"]);
+  assert.equal(w.released.length, 3, "failed graphics sessions are released");
+}
+{
+  // The player model sees upright cut-outs · Losing it costs the teams, never the people or the court
+  const shapes = [], playerOutput = (images) => { shapes.push([...images.dims]); return alike(images); };
+  let result = await start({ courtOutput: () => courtMaps, personOutput: crowd, playerOutput }).send();
+  assert.deepEqual(shapes, [[2, 3, 160, 96]]);
+  assert.ok(result.contacts.every((c) => c.team), "both players are sorted");
+  assert.ok(result.teamColors);
+  for (const broken of [{ missing: PLAYER_MODEL.file }, { playerOutput: (images) => alike(images).fill(NaN) }]) {
+    result = await start({ courtOutput: () => courtMaps, personOutput: crowd, ...broken }).send();
+    assert.equal(result.type, "result");
+    assert.equal(result.contacts.length, 2);
+    assert.ok(result.contacts.every((c) => !c.team));
+    assert.equal(result.teamColors, undefined);
+    assert.ok(result.anchors.length >= 6);
+    assert.match(result.warnings.join(" "), /could not be told apart this time/);
+  }
 }
 for (const bad of [NaN, Infinity, -Infinity]) {
   // Broken player output keeps the court · A broken court is an error
@@ -636,4 +674,4 @@ for (const bad of [NaN, Infinity, -Infinity]) {
 // Older saves keep the NBA half court and the first landmark names
 assert.equal(align([], false).court, "nba");
 assert.deepEqual(LANDMARKS.slice(0, 2).map((l) => l.id), ["baseline-left", "corner-left"]);
-console.log("Freeze Floor recognition checks passed: every court type from three cameras, paint sharpening, snapping, landmark round trips, evidence levels, closer looks, people on and off the court, both halves of a full court, model reuse, graphics fallback, and strict outputs");
+console.log("Freeze Floor recognition checks passed: every court type from three cameras, paint sharpening, snapping, landmark round trips, evidence levels, closer looks, people on and off the court, both halves of a full court, model reuse, a missing player model, graphics fallback, and strict outputs");
