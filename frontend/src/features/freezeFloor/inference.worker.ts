@@ -13,6 +13,7 @@ import {
   playerHeight,
 } from "./people.ts";
 import { showsOtherHalf, turnFit, type Pixels } from "./courtFit.ts";
+import type { TeamColors } from "./teams.ts";
 import type {
   Anchor,
   Contact,
@@ -190,6 +191,7 @@ self.onmessage = async (e: MessageEvent<InferenceRequest>) => {
         `The lines fit these markings nearly as well: ${COURTS[close].label} · Pick the type under Court if you know it`,
       );
     let contacts: Contact[] = [],
+      teamColors: TeamColors | undefined,
       provider = courtModel.provider;
     try {
       if (!loaded.has(PERSON_MODEL.file))
@@ -235,6 +237,7 @@ self.onmessage = async (e: MessageEvent<InferenceRequest>) => {
         },
       );
       contacts = people.contacts;
+      teamColors = people.teamColors;
       warnings.push(...people.warnings);
       if (personModel.provider === "wasm") provider = "wasm";
     } catch (e) {
@@ -260,6 +263,7 @@ self.onmessage = async (e: MessageEvent<InferenceRequest>) => {
       anchors,
       ...(otherHalf.length ? { otherHalf } : {}),
       contacts,
+      ...(teamColors ? { teamColors } : {}),
       provider,
       warnings: warnings.slice(0, 10),
       ...(recognition && fit ? { court: fit.court, recognition } : {}),

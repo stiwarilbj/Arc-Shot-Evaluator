@@ -1,3 +1,4 @@
+import { swapTeam } from "./teams.ts";
 import { nextContactLabel, type Contact, type FloorProject } from "./types.ts";
 
 type ImageSize = Pick<FloorProject, "width" | "height">;
@@ -36,6 +37,8 @@ export function mergeContactProposals(
   existing: Contact[],
   proposals: Contact[],
   image: ImageSize,
+  // Uniform colors already settled which side is which
+  sidesKnown = false,
 ) {
   if (
     !Number.isFinite(image.width) ||
@@ -59,30 +62,48 @@ export function mergeContactProposals(
   ) =>
     other.possible &&
     (other.overlap === undefined || winner.overlap! - other.overlap < 0.15);
+  const matched = proposals.map((_, i) => {
+    const [match, ...more] = candidates[i];
+    return match !== undefined &&
+      !more.length &&
+      claims[match] === 1 &&
+      !pairs[i].some((e, j) => j !== match && competes(pairs[i][match], e)) &&
+      !pairs.some((row, k) => k !== i && competes(pairs[i][match], row[match]))
+      ? match
+      : undefined;
+  });
+  // Without colors to go by, teams swapped by hand show in the matched players
+  const agreement = matched.reduce((sum: number, match, i) => {
+    const mine = match === undefined ? undefined : existing[match].team,
+      theirs = proposals[i].team;
+    if (!mine || !theirs || mine === "other" || theirs === "other") return sum;
+    return sum + (mine === theirs ? 1 : -1);
+  }, 0);
+  const swapped = !sidesKnown && agreement < 0;
+  if (swapped)
+    proposals = proposals.map((c) =>
+      c.team ? { ...c, team: swapTeam(c.team) } : c,
+    );
   const contacts = [...existing];
   const resolved: (Contact | undefined)[] = [];
   const review = new Set<string>();
   let omitted = 0;
   for (const [i, proposal] of proposals.entries()) {
-    const matches = candidates[i];
-    const match = matches[0];
-    if (
-      matches.length === 1 &&
-      claims[match] === 1 &&
-      !pairs[i].some((e, j) => j !== match && competes(pairs[i][match], e)) &&
-      !pairs.some((row, k) => k !== i && competes(pairs[i][match], row[match]))
-    ) {
+    const match = matched[i];
+    if (match !== undefined) {
       // Keep the original identity, corrected location, and grounding status
       // while preserving the first source ankle evidence for the retained contact
       const previous = existing[match];
       const addAnkles = proposal.proposalAnkles && !previous.proposalAnkles;
       const addEdges = proposal.boxImageEdges?.length && !previous.boxImageEdges;
+      const addTeam = !!proposal.team && !previous.team;
       const addAnkleMarginReview =
         proposal.proposalAnkleOutsideBoxWithinMargin === true &&
         previous.proposalAnkleOutsideBoxWithinMargin !== true;
-      if (addAnkles || addEdges || addAnkleMarginReview) {
+      if (addAnkles || addEdges || addAnkleMarginReview || addTeam) {
         const updated = {
           ...previous,
+          ...(addTeam ? { team: proposal.team } : {}),
           ...(addAnkles
             ? {
                 proposalAnkles: proposal.proposalAnkles,
@@ -151,5 +172,5 @@ export function mergeContactProposals(
     warnings.push(
       `${omitted} player proposal${omitted === 1 ? "" : "s"} could not be added · 40-contact limit reached · Existing contacts and corrections kept · Remove spectators, then retry automatic proposals or add missing players manually`,
     );
-  return { contacts, warnings };
+  return { contacts, warnings, swapped };
 }

@@ -29,6 +29,16 @@ import {
   Sparkles,
 } from "lucide-react";
 import { FloorScene } from "./FloorScene";
+import { TeamDot, TeamKey } from "./TeamKey";
+import {
+  byTeam,
+  joinColors,
+  sidesAgainst,
+  swapSides,
+  TEAM_NAMES,
+  teamSummary,
+} from "./teamList.ts";
+import type { Team, TeamColors } from "./teams.ts";
 import { loadPlayerLabels, savePlayerLabels } from "./playerLabels.ts";
 import {
   alignProject,
@@ -248,6 +258,8 @@ export default function FreezeFloor({ active }: { active: boolean }) {
   // Inspected moments live only while their video stays open
   const moments = useRef(new Map<string, Moment>()),
     openMoment = useRef<string | null>(null),
+    // Which side each uniform was on in the last inspected frame
+    clipTeams = useRef<TeamColors | null>(null),
     [momentList, setMomentList] = useState<DeckMoment[]>([]),
     // A court type picked by hand applies to retries and later video frames
     [courtChoice, setCourtChoice] = useState<CourtType | null>(null),
@@ -411,6 +423,7 @@ export default function FreezeFloor({ active }: { active: boolean }) {
       value = historyRef.current,
       picture = imageRef.current;
     if (!key || !value || !picture || !value.present.videoFrame) return;
+    clipTeams.current = value.present.teamColors ?? clipTeams.current;
     moments.current.set(key, {
       seconds: value.present.videoFrame.seconds,
       history: value,
@@ -430,6 +443,7 @@ export default function FreezeFloor({ active }: { active: boolean }) {
   function forgetMoments() {
     moments.current.clear();
     openMoment.current = null;
+    clipTeams.current = null;
     setMomentList([]);
   }
   function leaveMoment() {
@@ -493,6 +507,9 @@ export default function FreezeFloor({ active }: { active: boolean }) {
   }
   function update(fn: (p: FloorProject) => FloorProject) {
     if (current.current) commit(fn(current.current));
+  }
+  function swapTeams() {
+    update((p) => ({ ...p, ...swapSides(p) }));
   }
   function undo() {
     stop();
@@ -945,17 +962,29 @@ export default function FreezeFloor({ active }: { active: boolean }) {
               )
               .slice(0, 64 - kept.length),
         anchors = mine ? projectValue.anchors : [...kept, ...found];
-      const merged = mergeContactProposals(
-        projectValue.contacts,
-        result.contacts,
-        projectValue,
-      );
+      // A swap by hand holds for later searches and the clip's next frames
+      const earlier =
+          projectValue.teamColors ??
+          (projectValue.videoFrame ? clipTeams.current : null),
+        facing = sidesAgainst(result.teamColors, earlier),
+        sides = facing === "swapped" ? swapSides(result) : result,
+        merged = mergeContactProposals(
+          projectValue.contacts,
+          sides.contacts,
+          projectValue,
+          !!facing,
+        );
       const next: FloorProject = {
         ...projectValue,
         anchors,
         contacts: merged.contacts,
         reviewed: mine ? projectValue.reviewed : false,
       };
+      if (sides.teamColors)
+        next.teamColors = joinColors(
+          projectValue.teamColors,
+          (merged.swapped ? swapSides(sides) : sides).teamColors,
+        );
       if (!mine) {
         if (result.court) next.court = result.court;
         if (found.length && result.recognition)
@@ -996,6 +1025,7 @@ export default function FreezeFloor({ active }: { active: boolean }) {
               ? `${COURTS[result.court].short} court lines found`
               : "",
           `${players} player${players === 1 ? "" : "s"} found`,
+          teamSummary(next),
           ...result.warnings,
           ...merged.warnings,
           result.provider === "wasm" ? "CPU processing" : "WebGPU processing",
@@ -2116,6 +2146,13 @@ export default function FreezeFloor({ active }: { active: boolean }) {
               ))}
             </div>
             <div className="ff-history">
+              {live ? null : (
+                <TeamKey
+                  contacts={p.contacts}
+                  colors={p.teamColors}
+                  onSwap={swapTeams}
+                />
+              )}
               <button
                 aria-label="Undo floor edit"
                 disabled={live || !history?.past.length}
@@ -2532,94 +2569,136 @@ export default function FreezeFloor({ active }: { active: boolean }) {
                     </button>
                   </div>
                   <div className="ff-items">
-                    {p.contacts.map((c) => (
-                      <div
-                        key={c.id}
-                        className={selected === c.id ? "ff-item-selected" : ""}
+                    {byTeam(p.contacts).map(([team, group]) => (
+                      <section
+                        key={team ?? "unsorted"}
+                        className="ff-team-group"
+                        aria-label={
+                          team ? `${TEAM_NAMES[team]} players` : "Players"
+                        }
                       >
-                        <button
-                          onClick={() => {
-                            setSelected(c.id);
-                            setCursor(c.image);
-                          }}
-                        >
-                          Player {c.label}
-                        </button>
-                        {c.status === "uncertain" &&
-                        c.proposalAnkleKeypointCount ? (
-                          <span className="ff-contact-evidence" role="note">
-                            Model · {c.proposalAnkleKeypointCount} ankle keypoint
-                            {c.proposalAnkleKeypointCount === 1 ? "" : "s"}
-                          </span>
+                        {team || group.length < p.contacts.length ? (
+                          <h4>
+                            <TeamDot team={team} colors={p.teamColors} />
+                            {team ? TEAM_NAMES[team] : "Not sorted"}{" "}
+                            <span>{group.length}</span>
+                          </h4>
                         ) : null}
-                        {c.status === "uncertain" &&
-                        c.proposalAnkleOutsideBoxWithinMargin ? (
-                          <span
-                            className="ff-contact-edge"
-                            role="note"
-                            title="At least one ankle point landed just outside the detected person box but within the 5% allowance · Check the contact position"
+                        {group.map((c) => (
+                          <div
+                            key={c.id}
+                            className={selected === c.id ? "ff-item-selected" : ""}
                           >
-                            Ankle just outside box · review position
-                          </span>
-                        ) : null}
-                        {c.boxImageEdges?.length || c.boxTouchesImageEdge ? (
-                          <span
-                            className="ff-contact-edge"
-                            role="note"
-                            title={
-                              c.boxImageEdges?.includes("bottom")
-                                ? "The detected box reaches the bottom photo edge · Check whether the shoes are cropped"
-                                : "The detected box reaches a photo edge · Check whether the feet are visible"
-                            }
-                          >
-                            Photo edge{c.boxImageEdges?.length === 1 ? "" : "s"} · {c.boxImageEdges?.length
-                              ? c.boxImageEdges.join(", ")
-                              : "side unavailable"}
-                            {c.boxImageEdges?.includes("bottom")
-                              ? " · shoes may be cropped"
-                              : " · review feet"}
-                          </span>
-                        ) : null}
-                        <select
-                          aria-label={`Player ${c.label} contact status`}
-                          value={c.status}
-                          onChange={(e) =>
-                            update((p) => ({
-                              ...p,
-                              contacts: p.contacts.map((x) =>
-                                x.id === c.id
-                                  ? {
-                                      ...x,
-                                      status: e.target.value as Contact["status"],
-                                    }
-                                  : x,
-                              ),
-                            }))
-                          }
-                        >
-                          {["uncertain", "grounded", "hidden", "airborne"].map(
-                            (s) => (
-                              <option key={s}>{s}</option>
-                            ),
-                          )}
-                        </select>
-                        <button
-                          aria-label={`Remove player ${c.label}`}
-                          onClick={() =>
-                            update((p) => ({
-                              ...p,
-                              contacts: p.contacts.filter((x) => x.id !== c.id),
-                              measurements: p.measurements.filter(
-                                (m) =>
-                                  m.a.contactId !== c.id &&
-                                  m.b.contactId !== c.id,
-                              ),
-                            }))
-                          }
-                        >
-                          <X size={14} />
-                        </button>
-                      </div>
+                            <button
+                              onClick={() => {
+                                setSelected(c.id);
+                                setCursor(c.image);
+                              }}
+                            >
+                              Player {c.label}
+                            </button>
+                            {c.status === "uncertain" &&
+                            c.proposalAnkleKeypointCount ? (
+                              <span className="ff-contact-evidence" role="note">
+                                Model · {c.proposalAnkleKeypointCount} ankle keypoint
+                                {c.proposalAnkleKeypointCount === 1 ? "" : "s"}
+                              </span>
+                            ) : null}
+                            {c.status === "uncertain" &&
+                            c.proposalAnkleOutsideBoxWithinMargin ? (
+                              <span
+                                className="ff-contact-edge"
+                                role="note"
+                                title="At least one ankle point landed just outside the detected person box but within the 5% allowance · Check the contact position"
+                              >
+                                Ankle just outside box · review position
+                              </span>
+                            ) : null}
+                            {c.boxImageEdges?.length || c.boxTouchesImageEdge ? (
+                              <span
+                                className="ff-contact-edge"
+                                role="note"
+                                title={
+                                  c.boxImageEdges?.includes("bottom")
+                                    ? "The detected box reaches the bottom photo edge · Check whether the shoes are cropped"
+                                    : "The detected box reaches a photo edge · Check whether the feet are visible"
+                                }
+                              >
+                                Photo edge{c.boxImageEdges?.length === 1 ? "" : "s"} · {c.boxImageEdges?.length
+                                  ? c.boxImageEdges.join(", ")
+                                  : "side unavailable"}
+                                {c.boxImageEdges?.includes("bottom")
+                                  ? " · shoes may be cropped"
+                                  : " · review feet"}
+                              </span>
+                            ) : null}
+                            <select
+                              aria-label={`Player ${c.label} team`}
+                              value={c.team ?? ""}
+                              onChange={(e) =>
+                                update((p) => ({
+                                  ...p,
+                                  contacts: p.contacts.map((x) =>
+                                    x.id === c.id
+                                      ? { ...x, team: e.target.value as Team }
+                                      : x,
+                                  ),
+                                }))
+                              }
+                            >
+                              {c.team ? null : (
+                                <option value="" disabled>
+                                  Team
+                                </option>
+                              )}
+                              {(["home", "away", "other"] as const).map((team) => (
+                                <option key={team} value={team}>
+                                  {TEAM_NAMES[team]}
+                                </option>
+                              ))}
+                            </select>
+                            <select
+                              aria-label={`Player ${c.label} contact status`}
+                              value={c.status}
+                              onChange={(e) =>
+                                update((p) => ({
+                                  ...p,
+                                  contacts: p.contacts.map((x) =>
+                                    x.id === c.id
+                                      ? {
+                                          ...x,
+                                          status: e.target.value as Contact["status"],
+                                        }
+                                      : x,
+                                  ),
+                                }))
+                              }
+                            >
+                              {["uncertain", "grounded", "hidden", "airborne"].map(
+                                (s) => (
+                                  <option key={s}>{s}</option>
+                                ),
+                              )}
+                            </select>
+                            <button
+                              aria-label={`Remove player ${c.label}`}
+                              onClick={() =>
+                                update((p) => ({
+                                  ...p,
+                                  contacts: p.contacts.filter((x) => x.id !== c.id),
+                                  measurements: p.measurements.filter(
+                                    (m) =>
+                                      m.a.contactId !== c.id &&
+                                      m.b.contactId !== c.id,
+                                  ),
+                                }))
+                              }
+                            >
+                              <X size={14} />
+                            </button>
+                          </div>
+                        ))}
+                      </section>
                     ))}
                   </div>
                   {selectedContact ? (
@@ -2627,8 +2706,8 @@ export default function FreezeFloor({ active }: { active: boolean }) {
                       {selectedContact.proposalAnkles?.length ? (
                         <p className="ff-contact-evidence-note" role="note">
                           {selectedContact.proposalAnkles.length === 2
-                            ? "Cyan rings show the detected ankles · The orange point estimates the floor between two planted feet, or under the lower foot mid-stride"
-                            : "The cyan ring shows the detected ankle · The orange point estimates the floor just below it"}
+                            ? "Cyan rings show the detected ankles · The player’s marker estimates the floor between two planted feet, or under the lower foot mid-stride"
+                            : "The cyan ring shows the detected ankle · The player’s marker estimates the floor just below it"}
                         </p>
                       ) : null}
                       <div className="ff-coordinate-fields">
@@ -2711,6 +2790,13 @@ export default function FreezeFloor({ active }: { active: boolean }) {
                 facing the basket · The distance to the hoop appears once the
                 overlay is confirmed · A question mark means a rough guess,
                 because the feet are hidden or outside the matched floor
+              </p>
+              <p>
+                Teams are sorted by uniform · Home wears white and is drawn
+                white, and away is drawn in its own color · When nobody wears
+                white, the lighter team is home · The arrows beside the team key
+                swap the sides, and the player list changes one player at a time ·
+                Gray means neither team, such as a referee
               </p>
               <p>
                 Confirm visible feet in the contact inspector · Numeric distances

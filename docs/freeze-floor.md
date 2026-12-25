@@ -30,7 +30,7 @@ Three licensed real photographs are supplied · Two wide images open with manual
 3. Let the search finish · It looks for the painted lines, picks the court type, places landmarks where the lines are visible, and marks the players · **Strong match**, **Fair match**, or **Weak match** says how much of the visible paint the result explains, not how likely it is to be right · Green projected lines should sit on the painted lines of one half · A photo of the whole court opens on the half with more players, and **Other half** switches to the other basket until you move a landmark
 4. If the lines sit on the paint, choose **Overlay looks right** beside the status · If they are close but not exact, choose **Snap to lines** to pull the current alignment onto the paint in the picture · If the court type is wrong, pick it under **Court** and the search runs again for that type only · Otherwise correct the landmarks yourself: drag, nudge, enter pixel coordinates, reassign, exclude, delete, or add at least four well-spread ones · Avoid points on raised equipment, shadows, and advertisements
 5. Inspect each landmark’s **Fit mismatch** in working-image pixels and its **Leave-one-out court shift**, the RMS pixel movement across the supported court area after refitting without that accepted anchor · A large shift means the fit depends heavily on that point, not that it is necessarily wrong · With only four accepted landmarks, each is essential and omitting one cannot define a homography · **Select largest mismatch** highlights that anchor in the photograph without changing it · Then confirm the overlay · Conflicting enabled anchors prevent numeric measurements until corrected or excluded · **Alignment ready** records this manual review, not independent accuracy certification
-6. Expand **Player contacts** · Uncertain model contacts show whether the proposal used one or both ankle keypoints · Selecting a contact shows the detected ankles as cyan rings behind the orange marker in both views · The marker sits between two planted feet, or under the lower foot when one is raised, and slightly below the ankle where the shoe meets the floor · Once a strong or fair court match exists, people more than about two feet outside the court are left out, and the notice says how many · **Mark uncertain feet as grounded** confirms every remaining marker at once after you have checked them · A contact row flags an ankle point that fell just outside its detected box but within the 5% allowance, and lists the photo edges the person touches · Older projects that stored only a yes/no edge warning remain readable
+6. Expand **Player contacts** · Uncertain model contacts show whether the proposal used one or both ankle keypoints · Selecting a contact shows the detected ankles as cyan rings behind the player’s marker in both views · The marker sits between two planted feet, or under the lower foot when one is raised, and slightly below the ankle where the shoe meets the floor · Once a strong or fair court match exists, people more than about two feet outside the court are left out, and the notice says how many · **Mark uncertain feet as grounded** confirms every remaining marker at once after you have checked them · A contact row flags an ankle point that fell just outside its detected box but within the 5% allowance, and lists the photo edges the person touches · Older projects that stored only a yes/no edge warning remain readable
 7. Use **Measure distance** to choose two different floor points in either view · Selecting the same player or floor location twice keeps the first endpoint and asks for a different second endpoint · Selecting an existing pair in either order highlights that distance in both views and the list without adding another entry, even at the 20-distance limit · Hovering a person highlights the corresponding contact · A free-space cursor represents a floor-plane projection, not a position above the floor
 8. Point at the court, or select a player, to read the zone and the distance to the hoop above the overhead view · Distances appear once the overlay is confirmed and only inside the matched floor · Toggle **Measurement coverage** to show that boundary in both views · Toggle Paint, Corner areas, or Restricted area independently · Select feet or meters
 9. Save explicitly, or download the combined photograph/overhead PNG · Project titles and complete photo attribution wrap to measured lines, including long unspaced names and source URLs · Export height grows to fit the text without covering the views or measurement notes · No photo is uploaded
@@ -76,10 +76,44 @@ Every player on a photograph or paused frame carries a small label that says whe
 - **The number** matches the player’s marker, the overhead court, and the player list
 - **The spot** is one of Restricted area, Paint, Free-throw line, High post, Left or Right elbow, baseline, mid-range, corner, or wing, Top of the key, or Near half court · Left and right are seen facing the basket · People just past a line read Baseline or Left or Right sideline, and those farther away Other half or Off the court
 - **The distance** from the hoop, in feet or meters, appears once you confirm the overlay
-- **A question mark**, on a gray label, means that the spot is a rough guess: the feet are marked hidden or airborne, or the player stands outside the floor enclosed by the landmarks · No distance is shown
+- **A question mark**, on a label with a dashed outline, means that the spot is a rough guess: the feet are marked hidden or airborne, or the player stands outside the floor enclosed by the landmarks · No distance is shown
 - **A number alone** means that no court is matched yet, so the spot is unknown
 
 A label can only be as good as the alignment and the foot marker behind it · Moving either one updates it at once · Labels sit above the head, move aside when players bunch up, and turn see-through while you point at them, so you can still reach what is underneath · They never count as an edit · The PNG download includes them while they are on, but moving video never does
+
+## Teams
+
+Players found on a photograph or paused frame are sorted into two teams by the color of their shirts and shorts
+
+- **Home** wears white and is always drawn in white
+- **Away** is drawn in a color close to its uniform · Black, gray, and blue uniforms are all drawn in blue, so they show on the dark court
+- **Neither team**, in gray, is for people whose clothes match neither side, such as many referees and coaches
+
+The colors appear on the player labels, on the foot markers in both views, and in the PNG download · A key beside Undo counts each side · Numbers run through the home team first, then the away team, and the player list is grouped the same way
+
+When nobody wears white, the team in lighter uniforms is shown as home and a notice says so · White means the uniform, not who is hosting the game
+
+**When the guess is wrong**
+
+- The arrows beside the key swap home and away · In a video, frames you inspect afterwards keep that choice, while frames already inspected keep theirs
+- The team menu beside each name in **Player contacts** moves one player
+- Both can be undone, are saved with the project, and are kept when you search the picture again
+
+Players are left unsorted, without team colors, when fewer than two people can be read, or when the people found look like a crowd rather than two teams · Players you add by hand, and projects saved before teams existed, also start unsorted
+
+Checked by eye on 25 December 2026, on every player the app found:
+
+| Pictures | Players on the right team | Others recognized as neither team |
+| --- | --- | --- |
+| Frames from the example videos and 19 photographs, used to tune the sorting | 239 of 251 | 32 of 36 |
+| 40 other photographs | 164 of 181 | 40 of 77 |
+
+Where neither team wears white, only the split between the teams was judged · The 40 photographs were labeled before the sorting ran on them, but a few rules were adjusted after seeing the results, so expect somewhat less on new pictures
+
+- **Dark clothes beside the court** are the most common mistake · Coaches, staff, and spectators in black or navy often count as a dark away team
+- **Small, blurred, or half-hidden players**, colored light, and two teams in similar colors also cause mistakes
+
+Sorting runs on your device as part of the same search and compares clothing colors only · It does not identify anyone
 
 ## Pause a video and inspect the court
 
@@ -105,7 +139,7 @@ Only the selected clip downloads · Downloads are size-bounded and checksum-veri
 
 The arrow buttons, or the comma and period keys inside the video controls, step one frame · The step starts at 1/30 second and adjusts to the clip’s own frame spacing once it has played briefly, in browsers that report it · Playback speed offers 0.1×, 0.25×, 0.5×, 1×, and 2×, plus looping · Audio stays muted
 
-Every frame gets its own landmarks, contacts, and review, because a moving camera invalidates an earlier alignment · Only a court type you picked by hand, the units, and the region toggles carry over · When two court types fit a frame almost equally, the type found on the clip’s other inspected frames decides · Turn **Auto-inspect** off to pause without searching, then choose **Inspect this frame** when you want it · The search runs on paused frames only, never during playback
+Every frame gets its own landmarks, contacts, and review, because a moving camera invalidates an earlier alignment · Only a court type you picked by hand, a home and away swap, the units, and the region toggles carry over · When two court types fit a frame almost equally, the type found on the clip’s other inspected frames decides · Turn **Auto-inspect** off to pause without searching, then choose **Inspect this frame** when you want it · The search runs on paused frames only, never during playback
 
 Up to 40 inspected frames stay in memory while the video is open · The oldest untouched ones are dropped first, and corrected ones are never dropped · Closing the video asks before discarding corrections on other frames · The original video is not stored in the project library · Navigation and hidden tabs pause playback, and returning never resumes it automatically
 
@@ -192,6 +226,8 @@ node scripts/test-freeze-floor-failures.mjs
 pnpm --dir frontend build
 VITE_DEPLOY_TARGET=github-pages pnpm --dir frontend build
 ```
+
+The team checks, part of `test:freeze-floor`, sort painted figures in known uniforms · The proposal and video browser tests cover the team colors, swaps, and corrections in the app
 
 The video test pauses, scrubs, steps, and replays a real clip, and checks that each inspected frame keeps its own corrections and never searches twice
 

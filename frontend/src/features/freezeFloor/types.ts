@@ -1,4 +1,5 @@
 import { isCourtType, type CourtType } from "./courts.ts";
+import { isTeam, isTeamColor, type Team, type TeamColors } from "./teams.ts";
 export type Point = { x: number; y: number };
 export const FLOOR_POINT = "floor-point";
 export type PhotoEdge = "top" | "bottom" | "left" | "right";
@@ -24,6 +25,8 @@ export type Contact = {
   proposalAnkles?: Point[];
   proposalAnkleOutsideBoxWithinMargin?: boolean;
   boxImageEdges?: PhotoEdge[];
+  // Which side their uniform matched, or the side a person picked
+  team?: Team;
   // Kept for older saved projects that recorded only whether any edge was touched
   boxTouchesImageEdge?: boolean;
 };
@@ -57,6 +60,8 @@ export type FloorProject = {
   // Projects saved before court types existed used the NBA half court
   court?: CourtType;
   recognition?: Recognition;
+  // The uniform colors the teams were sorted by
+  teamColors?: TeamColors;
   attribution?: Attribution;
   videoFrame?: VideoFrameSource;
   updatedAt: string;
@@ -175,6 +180,7 @@ export function validateProject(v: unknown): v is FloorProject {
         text(c.label, 40) &&
         imagePoint(c.image) &&
         ["uncertain", "grounded", "hidden", "airborne"].includes(c.status) &&
+        (c.team === undefined || isTeam(c.team)) &&
         (c.proposalAnkleKeypointCount === undefined ||
           c.proposalAnkleKeypointCount === 1 ||
           c.proposalAnkleKeypointCount === 2) &&
@@ -222,6 +228,15 @@ export function validateProject(v: unknown): v is FloorProject {
   if (p.videoFrame !== undefined && !validVideoFrameSource(p.videoFrame))
     return false;
   if (p.court !== undefined && !isCourtType(p.court)) return false;
+  if (
+    p.teamColors !== undefined &&
+    (!p.teamColors ||
+      typeof p.teamColors !== "object" ||
+      ![p.teamColors.home, p.teamColors.away].every(
+        (c) => c === undefined || isTeamColor(c),
+      ))
+  )
+    return false;
   if (
     p.recognition !== undefined &&
     (!p.recognition ||
@@ -303,6 +318,7 @@ export type InferenceResponse = {
       warnings: string[];
       court?: CourtType;
       recognition?: Recognition;
+      teamColors?: TeamColors;
     }
 );
 export function validResponse(v: unknown): v is InferenceResponse {
@@ -331,6 +347,7 @@ export function validResponse(v: unknown): v is InferenceResponse {
         anchors,
         contacts: r.contacts,
         ...(r.court === undefined ? {} : { court: r.court }),
+        ...(r.teamColors === undefined ? {} : { teamColors: r.teamColors }),
         ...(r.recognition === undefined ? {} : { recognition: r.recognition }),
       }),
   );

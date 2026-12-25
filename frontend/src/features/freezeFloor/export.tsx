@@ -4,6 +4,8 @@ import { alignProject, measure, measurementPointSupport } from "./geometry.ts";
 import type { FloorProject } from "./types.ts";
 import { videoTime } from "./video.ts";
 import { COURTS } from "./courts.ts";
+import { TEAM_NAMES, teamCount } from "./teamList.ts";
+import { teamPaint } from "./teams.ts";
 const escape = (s: string) =>
   s.replace(
     /[&<>"']/g,
@@ -134,12 +136,24 @@ export async function exportPng(
       return `<text x="30" y="${notesY + i * 22}" fill="#d4dcdd" font-size="16">${escape(r.value === undefined ? `Measurement ${i + 1} withheld · ${reason}` : `Approx ${r.value.toFixed(1)} ${p.units} · Estimated range ${r.low!.toFixed(1)}–${r.high!.toFixed(1)} ${p.units} · ${limitedMessage ?? "Sensitivity estimate, not a confidence interval"}`)}</text>`;
     })
     .join("");
+  // Which color is which team, once anyone is sorted
+  const teams = (["home", "away"] as const).filter((t) =>
+      teamCount(p.contacts, t),
+    ),
+    key = teams
+      .map((t, i) => {
+        const x = width - 30 - (teams.length - i) * 110,
+          y = 102 + titleExtra;
+        return `<circle cx="${x}" cy="${y - 5}" r="7" fill="${teamPaint(t, p.teamColors)}"/><text x="${x + 14}" y="${y}" font-size="16" fill="white">${TEAM_NAMES[t]} ${teamCount(p.contacts, t)}</text>`;
+      })
+      .join("");
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" font-family="Arial,sans-serif">
     <rect width="100%" height="100%" fill="#101516"/>
     <text id="ff-export-title" font-size="28" fill="#f8f5ee">${textLines(titleLines, 40, 34)}</text>
     <text x="30" y="${72 + titleExtra}" font-size="16" fill="#b3bdbe">${escape(COURTS[alignment.court].label)} half-court · ${escape(alignment.reason)}</text>
     <text x="30" y="${102 + titleExtra}" font-size="16" fill="white">Photograph${p.videoFrame ? ` · Video still ${videoTime(p.videoFrame.seconds)}` : ""}</text>
     <text x="${left + 45}" y="${102 + titleExtra}" font-size="16" fill="white">Overhead court</text>
+    ${key}
     ${scene("photo", 30, Math.min(left, (photoH * p.width) / p.height), photoH)}
     ${scene("court", left + 45, right, (right * 51) / 54)}
     ${notes}
