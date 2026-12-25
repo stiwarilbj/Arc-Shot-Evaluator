@@ -239,9 +239,50 @@
   width: 17px;
   height: 17px;
 }
+.ff-team-dot {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  /* White stays visible on the light theme */
+  box-shadow: 0 0 0 1.5px #111719;
+}
+.ff-team-dot:not([data-team="home"], [data-team="away"]) {
+  border: 1.5px dashed var(--muted);
+  box-shadow: none;
+}
+.ff-team-key {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.ff-team-key span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.ff-history .ff-team-key {
+  margin-right: 8px;
+}
+.ff-team-group h4 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0 2px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.ff-team-group h4 span {
+  color: var(--muted);
+  font-weight: 400;
+}
 .ff-history {
   margin-left: auto;
   display: flex;
+  align-items: center;
   gap: 6px;
 }
 .ff-history button {
@@ -485,7 +526,8 @@
   margin: 12px 0;
   scrollbar-width: thin;
 }
-.ff-items > div {
+.ff-items > div,
+.ff-team-group > div {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -1022,6 +1064,10 @@
     margin: 0;
     padding: 0 0 8px;
   }
+  .freeze-floor-app-shell .ff-team-key {
+    gap: 9px;
+    font-size: 12px;
+  }
   .freeze-floor-app-shell .ff-region-toggles {
     width: auto;
     order: 0;
@@ -1117,5 +1163,25 @@
 @media (min-width: 640px) and (min-height: 600px) and (max-height: 760px) {
   .freeze-floor-app-shell .ff-details {
     max-height: 108px;
+  }
+}
+/* Narrow windows give the checkboxes their own row, and scroll before the picture vanishes */
+@media (min-width: 640px) and (min-height: 600px) and (max-width: 900px) {
+  .freeze-floor-app-shell .ff-controls {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .freeze-floor-app-shell .ff-region-toggles {
+    grid-column: 1 / -1;
+    order: 1;
+  }
+  .freeze-floor-app-shell .freeze-floor {
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+  .freeze-floor-app-shell .ff-split {
+    min-height: 190px;
+  }
+  .freeze-floor-app-shell .freeze-floor[data-video] .ff-split {
+    min-height: 290px;
   }
 }

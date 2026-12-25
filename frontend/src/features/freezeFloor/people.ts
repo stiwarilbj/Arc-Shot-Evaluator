@@ -10,6 +10,13 @@ import { CENTER_X, COURTS } from "./courts.ts";
 import { resample, type Window } from "./courtSearch.ts";
 import { invert, project } from "./geometry.ts";
 import {
+  readUniforms,
+  sortTeams,
+  teamRank,
+  type Body,
+  type TeamColors,
+} from "./teams.ts";
+import {
   id,
   nextContactLabel,
   type Contact,
@@ -21,6 +28,7 @@ export const PERSON_SIZE = 640;
 export const PERSON_CHANNELS = 56;
 export const MAX_PEOPLE = 40;
 const ANKLE_KEYPOINT_CONFIDENCE = 0.5,
+  BODY_KEYPOINT_CONFIDENCE = 0.3,
   PERSON_CONFIDENCE = 0.4,
   // A matched court rules out the crowd, so fainter players can count there
   COURT_PERSON_CONFIDENCE = 0.25;
@@ -33,6 +41,7 @@ type Candidate = {
   box: Box;
   score: number;
   ankles: Point[];
+  body: Body;
   outside: boolean;
   edges: PhotoEdge[];
 };
@@ -189,12 +198,43 @@ export function readPeople(
       tally.anklesOutside++;
       continue;
     }
+    // Shoulders, hips, and knees frame the uniform · A box alone is a rough guide
+    const joint = (j: number) => {
+        const p = map(at(5 + j * 3, i), at(6 + j * 3, i));
+        return at(7 + j * 3, i) >= BODY_KEYPOINT_CONFIDENCE &&
+          Number.isFinite(p.x) &&
+          Number.isFinite(p.y)
+          ? p
+          : null;
+      },
+      [ls, rs, lh, rh, lk, rk, la, ra] = [5, 6, 11, 12, 13, 14, 15, 16].map(
+        joint,
+      ),
+      row = (v: number): [Point, Point] => [
+        {
+          x: box[0] + (box[2] - box[0]) * 0.3,
+          y: box[1] + (box[3] - box[1]) * v,
+        },
+        {
+          x: box[0] + (box[2] - box[0]) * 0.7,
+          y: box[1] + (box[3] - box[1]) * v,
+        },
+      ],
+      [chestLeft, chestRight] = ls && rs ? [ls, rs] : row(0.2),
+      [hipLeft, hipRight] = lh && rh ? [lh, rh] : row(0.5),
+      [kneeLeft, kneeRight] = lk && rk ? [lk, rk] : row(0.75),
+      [footLeft, footRight] = la && ra ? [la, ra] : row(0.95);
     found.push({
       look,
       order: look * 1e5 + i,
       box,
       score,
       ankles,
+      body: {
+        shirt: [chestLeft, chestRight, hipRight, hipLeft],
+        shorts: [hipLeft, hipRight, kneeRight, kneeLeft],
+        shins: [kneeLeft, kneeRight, footRight, footLeft],
+      },
       outside: beyond(0, 0),
       edges: touches.flatMap(([edge, hit]) => (hit ? [edge] : [])),
     });
@@ -380,7 +420,9 @@ export async function findPeople(
     onCourt?: (foot: Point, height: number) => boolean;
     closer?: boolean;
   } = {},
-): Promise<{ contacts: Contact[]; warnings: string[]; tally: Tally }> {
+): Promise<{ contacts: Contact[]; warnings: string[]; tally: Tally;
+  teamColors?: TeamColors;
+}> {
   const tally: Tally = {
       people: 0,
       ankles: 0,
@@ -463,10 +505,25 @@ export async function findPeople(
     kept.push({ candidate: c, foot });
   }
   const contacts: Contact[] = [];
-  for (const { candidate: c, foot } of kept)
+  const sorted = sortTeams(
+    readUniforms(
+      pixels,
+      kept.map(({ candidate }) => candidate.body),
+    ),
+  );
+  // Numbers run through the home team, then the away team, then everyone else
+  const order = kept
+    .map((_, i) => i)
+    .sort(
+      (a, b) => teamRank(sorted?.teams[a]) - teamRank(sorted?.teams[b]) || a - b,
+    );
+  for (const i of order) {
+    const { candidate: c, foot } = kept[i],
+      team = sorted?.teams[i];
     contacts.push({
       id: id(),
       label: nextContactLabel(contacts),
+      ...(team ? { team } : {}),
       image: foot,
       status: "uncertain",
       box: c.box,
@@ -476,6 +533,7 @@ export async function findPeople(
       boxImageEdges: c.edges,
       boxTouchesImageEdge: c.edges.length > 0,
     });
+  }
   const warnings: string[] = [],
     plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
   if (offCourt)
@@ -488,7 +546,7 @@ export async function findPeople(
     );
   if (repeated)
     warnings.push(
-      `Near-duplicate review · ${repeated} overlapping person ${plural(repeated, "candidate was", "candidates were")} skipped beside ${plural(doubtful.size, "Player", "Players")} ${[...doubtful].map((i) => contacts[i].label).join(", ")} · Check for a nearby player the detector may have missed`,
+      `Near-duplicate review · ${repeated} overlapping person ${plural(repeated, "candidate was", "candidates were")} skipped beside ${plural(doubtful.size, "Player", "Players")} ${[...doubtful].map((i) => contacts[order.indexOf(i)].label).join(", ")} · Check for a nearby player the detector may have missed`,
     );
   if (!tally.boxes)
     warnings.push("No people found · Add player contacts by hand");
@@ -503,5 +561,10 @@ export async function findPeople(
     warnings.push(
       `Photo-edge review · ${plural(bottom.length, "Player", "Players")} ${bottom.map((c) => c.label).join(", ")} ${plural(bottom.length, "reaches", "reach")} the bottom edge and may have cropped shoes`,
     );
-  return { contacts, warnings, tally };
+  return {
+    contacts,
+    warnings,
+    tally,
+    ...(sorted ? { teamColors: sorted.colors } : {}),
+  };
 }

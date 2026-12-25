@@ -10,6 +10,8 @@ import {
 } from "./geometry.ts";
 import { COURTS } from "./courts.ts";
 import { PlayerTags } from "./PlayerTags";
+import { teamPaint } from "./teams.ts";
+import { TEAM_NAMES } from "./teamList.ts";
 import type { FloorProject, Point } from "./types.ts";
 export type SceneProps = {
   project: FloorProject;
@@ -296,6 +298,10 @@ export const FloorScene = forwardRef<SVGSVGElement, SceneProps>(
             if (!q) return null;
             const active = c.id === p.selected || c.id === p.hovered,
               uncertain = c.status !== "grounded",
+              // White for the home team, the other side's own color for the away team
+              paint = teamPaint(c.team, p.project.teamColors),
+              dash = uncertain ? `${2 * unit} ${2 * unit}` : undefined,
+              reach = r * (active ? 2 : 1.5) * (paint && !photo ? 1.3 : 1),
               ankleEvidence = c.proposalAnkles
                 ?.map(fromImage)
                 .filter((point): point is Point => point !== null) ?? [];
@@ -303,6 +309,7 @@ export const FloorScene = forwardRef<SVGSVGElement, SceneProps>(
               <g
                 key={c.id}
                 data-contact={c.id}
+                data-team={c.team}
                 opacity={c.status === "hidden" ? 0.65 : 1}
               >
                 {photo && active && c.box ? (
@@ -363,24 +370,42 @@ export const FloorScene = forwardRef<SVGSVGElement, SceneProps>(
                     ))}
                   </g>
                 ) : null}
-                <circle
-                  cx={q.x}
-                  cy={q.y}
-                  r={r * (active ? 2 : 1.5)}
-                  fill={active ? colors.orange : colors.ink}
-                  stroke={uncertain ? colors.muted : colors.orange}
-                  strokeWidth={1.4 * unit}
-                  strokeDasharray={
-                    uncertain ? `${2 * unit} ${2 * unit}` : undefined
-                  }
-                />
+                {paint ? (
+                  <>
+                    <circle
+                      cx={q.x}
+                      cy={q.y}
+                      r={reach + 1.6 * unit}
+                      fill={colors.ink}
+                      stroke={active ? colors.orange : paint}
+                      strokeWidth={(active ? 1.8 : 1.2) * unit}
+                      strokeDasharray={dash}
+                    />
+                    <circle cx={q.x} cy={q.y} r={reach} fill={paint} />
+                  </>
+                ) : (
+                  <circle
+                    cx={q.x}
+                    cy={q.y}
+                    r={reach}
+                    fill={active ? colors.orange : colors.ink}
+                    stroke={
+                      uncertain || c.team ? colors.muted : colors.orange
+                    }
+                    strokeWidth={1.4 * unit}
+                    strokeDasharray={dash}
+                  />
+                )}
                 <text
-                  x={q.x + 8 * unit}
+                  x={q.x + (paint ? (photo ? 9.5 : 11.5) : 8) * unit}
                   y={q.y + 3 * unit}
                   fontSize={11 * unit}
                   fontWeight="700"
                   fill={
-                    active ? "#fff" : uncertain ? colors.muted : colors.orange
+                    active
+                      ? "#fff"
+                      : (paint ??
+                        (uncertain || c.team ? colors.muted : colors.orange))
                   }
                   stroke={colors.ink}
                   strokeWidth={2 * unit}
@@ -390,7 +415,7 @@ export const FloorScene = forwardRef<SVGSVGElement, SceneProps>(
                   {c.label}
                   {uncertain ? " ?" : ""}
                 </text>
-                <title>{`Player ${c.label} · ${c.status}`}</title>
+                <title>{`Player ${c.label}${c.team ? ` · ${TEAM_NAMES[c.team]}` : ""} · ${c.status}`}</title>
               </g>
             );
           })}

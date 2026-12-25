@@ -6,6 +6,7 @@ import {
   textWidth,
   type Rect,
 } from "./playerLabels.ts";
+import { teamPaint } from "./teams.ts";
 import type { FloorProject, Point } from "./types.ts";
 const colors = {
   orange: "#f27b43",
@@ -23,7 +24,14 @@ export function PlayerTags(p: {
   check: boolean;
   cursor?: Point | null;
 }) {
-  const { width: w, height: h, contacts, measurements, units } = p.project,
+  const {
+      width: w,
+      height: h,
+      contacts,
+      measurements,
+      units,
+      teamColors,
+    } = p.project,
     anchors = p.check ? p.project.anchors : null;
   const shown = p.shownWidth || (800 * w) / Math.max(w, h),
     // One screen pixel in picture units · Phones get slightly smaller text
@@ -47,6 +55,8 @@ export function PlayerTags(p: {
       };
       return {
         id: c.id,
+        team: c.team,
+        paint: teamPaint(c.team, teamColors),
         at,
         name,
         text,
@@ -94,7 +104,7 @@ export function PlayerTags(p: {
       ...dots,
     ]);
     return spots.map((s) => ({ ...s, rect: placed.get(s.id)! }));
-  }, [contacts, measurements, anchors, units, p.alignment, w, h, pixel, size]);
+  }, [contacts, measurements, anchors, units, teamColors, p.alignment, w, h, pixel, size]);
   const aim = p.cursor ? { x: p.cursor.x * w, y: p.cursor.y * h } : null;
   const isActive = (id: string) => p.active.includes(id);
   // The chosen player's label comes last, on top of its neighbours
@@ -104,7 +114,7 @@ export function PlayerTags(p: {
   return (
     <g data-player-labels pointerEvents="none" fontFamily="Arial,sans-serif">
       {/* Every stem runs behind the tags, from a tag to the head, or up to the feet */}
-      {drawn.map(({ id, body, rect }) => {
+      {drawn.map(({ id, body, rect, paint }) => {
         const middle = body.x + body.w / 2,
           below = rect.y > body.y + body.h / 2,
           x = Math.max(
@@ -120,14 +130,16 @@ export function PlayerTags(p: {
             y1={y}
             x2={middle}
             y2={end}
-            stroke={isActive(id) ? colors.orange : colors.text}
+            stroke={isActive(id) ? colors.orange : (paint ?? colors.text)}
             strokeWidth={(isActive(id) ? 1.8 : 1.2) * pixel}
             strokeOpacity={0.85}
           />
         ) : null;
       })}
-      {drawn.map(({ id, at, name, text, badgeWidth, textEnd, rect }) => {
-        const active = isActive(id),
+      {drawn.map((label) => {
+        const { id, team, paint, at, name, text, badgeWidth, textEnd, rect } =
+            label,
+          active = isActive(id),
           baseline = rect.y + rect.h / 2 + size * 0.36,
           under =
             !!aim &&
@@ -140,6 +152,7 @@ export function PlayerTags(p: {
             key={id}
             data-player-label={id}
             data-sure={at.sure}
+            data-team={team}
             // Pointing at the floor behind a tag makes the tag see-through
             opacity={under ? 0.2 : 1}
           >
@@ -152,7 +165,11 @@ export function PlayerTags(p: {
               fill={colors.ink}
               fillOpacity={0.9}
               stroke={
-                active ? colors.orange : text && !at.sure ? colors.muted : "none"
+                active
+                  ? colors.orange
+                  : text && !at.sure
+                    ? (paint ?? colors.muted)
+                    : "none"
               }
               strokeWidth={(active ? 1.8 : 1) * pixel}
               strokeDasharray={
@@ -165,7 +182,9 @@ export function PlayerTags(p: {
               width={badgeWidth}
               height={rect.h}
               rx={rect.h * 0.28}
-              fill={at.sure ? colors.orange : colors.muted}
+              fill={
+                paint ?? (at.sure && !team ? colors.orange : colors.muted)
+              }
             />
             <text
               x={rect.x + badgeWidth / 2}

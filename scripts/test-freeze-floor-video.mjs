@@ -45,7 +45,8 @@ await context.addInitScript((fixtures) => {
           type: "result", imageId: r.imageId, jobId: r.jobId, revision: r.revision,
           court, recognition: { level: "fair", score: 0.71 },
           anchors: fixtures[court].map((a, i) => ({ id: `a${n}-${i}`, landmark: a.landmark, image: { x: a.x, y: a.y + window.shift }, enabled: true, origin: "model", confidence: 0.7, error: 0.001 })),
-          contacts: [0.4, 0.6].map((x, i) => ({ id: `c${n}-${i}`, label: String(i + 1), image: { x, y: 0.5 }, status: "uncertain", box: [x - 0.03, 0.3, x + 0.03, 0.51] })),
+          contacts: [0.4, 0.6].map((x, i) => ({ id: `c${n}-${i}`, label: String(i + 1), image: { x, y: 0.5 }, status: "uncertain", team: ["home", "away"][i], box: [x - 0.03, 0.3, x + 0.03, 0.51] })),
+          teamColors: { home: "white", away: "blue" },
           provider: "wasm", warnings: [],
         } }); }, window.delay);
       },
@@ -152,11 +153,21 @@ try {
   await toggle.check();
   await expect(labels).toHaveCount(2);
 
+  // The home team is white, the other side is colored, and nothing shows while playing
+  const sides = () => page.locator(".ff-photo [data-contact]").evaluateAll((all) => all.map((g) => [g.dataset.team, [...g.querySelectorAll(":scope > circle")].at(-1).getAttribute("fill")].join(" ")));
+  const teams = page.getByRole("group", { name: "Teams", exact: true });
+  assert.deepEqual(await sides(), ["home #ffffff", "away #5aa2ff"]);
+  await expect(teams).toContainText("Home 1");
+  // A swap by hand carries to the frames inspected after it
+  await button("Swap home and away").click();
+  assert.deepEqual(await sides(), ["away #5aa2ff", "home #ffffff"]);
+
   // Stepping inspects the next frame · Coming back restores the earlier work
   await button("Next frame").click();
   await settled(3);
   await expect(page.locator(".ff-measurements")).toHaveCount(0);
   await expect(reviewed).toHaveCount(1);
+  assert.deepEqual(await sides(), ["away #5aa2ff", "home #ffffff"]);
   const stepped = await video.evaluate((v) => v.currentTime);
   assert.ok(stepped > at && stepped - at < 0.21, "one step is one frame");
   await reviewed.click();
@@ -193,6 +204,7 @@ try {
   // still plays replaces it instead of adding to it
   await button("Play video").click();
   await expect(labels).toHaveCount(0);
+  await expect(teams).toHaveCount(0);
   await seconds.fill("2");
   await seconds.press("Enter");
   await expect(labels).toHaveCount(2);
@@ -259,6 +271,8 @@ try {
   assert.equal(saved.length, 1);
   assert.ok(saved[0].videoFrame.seconds > 0);
   assert.equal(saved[0].court, "fiba");
+  assert.deepEqual(saved[0].teamColors, { home: "blue", away: "white" });
+  assert.deepEqual(saved[0].contacts.map((c) => c.team), ["away", "home"]);
   assert.equal(saved[0].attribution.creator, VIDEO_SAMPLES[0].attribution.creator);
 
   // Searching a saved frame again keeps its place in the library
@@ -312,5 +326,5 @@ try {
   await expect.poll(() => video.evaluate((v) => v.paused)).toBe(true);
   assert.deepEqual(errors, []);
   assert.deepEqual(uploads, []);
-  console.log("Freeze Floor video inspection passed: play and pause in the stage, matching still, per-frame court and players, measuring, stepping, returning to earlier moments, court choice, cancellation, manual inspection, saving, unsaved protection, mobile, and leaving the workspace");
+  console.log("Freeze Floor video inspection passed: play and pause in the stage, matching still, per-frame court and players, team colors and swaps that carry across frames, measuring, stepping, returning to earlier moments, court choice, cancellation, manual inspection, saving, unsaved protection, mobile, and leaving the workspace");
 } finally { await browser.close(); }
