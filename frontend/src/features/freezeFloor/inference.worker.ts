@@ -1,9 +1,14 @@
 import * as ort from "onnxruntime-web/webgpu";
-import { COURT_MODEL, PERSON_MODEL } from "./model.ts";
+import { COURT_MODEL, PERSON_MODEL, PLAYER_MODEL } from "./model.ts";
 import { checkedAsset } from "./checkedAsset.ts";
 import { anchorsFromFit, recognitionOf } from "./autoAnchors.ts";
 import { COURTS, isCourtType } from "./courts.ts";
-import { courtArea, searchCourt, type NetInput } from "./courtSearch.ts";
+import {
+  courtArea,
+  floorNear,
+  searchCourt,
+  type NetInput,
+} from "./courtSearch.ts";
 import {
   busierHalf,
   courtFilter,
@@ -26,7 +31,10 @@ ort.env.wasm.numThreads = 1;
 import wasmUrl from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url";
 import wasmMjs from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.mjs?url";
 ort.env.wasm.wasmPaths = { wasm: wasmUrl, mjs: wasmMjs };
-type Asset = typeof COURT_MODEL | typeof PERSON_MODEL;
+type Asset =
+  | typeof COURT_MODEL
+  | typeof PERSON_MODEL
+  | typeof PLAYER_MODEL;
 type Loaded = {
   data: Uint8Array;
   session: ort.InferenceSession;
@@ -69,9 +77,15 @@ async function run(
   data: Float32Array,
   width: number,
   height: number,
+  count = 1,
 ): Promise<{ data: Float32Array; dims: readonly number[] }> {
   const once = async () => {
-    const tensor = new ort.Tensor("float32", data, [1, 3, height, width]);
+    const tensor = new ort.Tensor("float32", data, [
+      count,
+      3,
+      height,
+      width,
+    ]);
     let outputs: Record<string, ort.Tensor> | undefined;
     try {
       outputs = await value.session.run({
@@ -158,7 +172,7 @@ self.onmessage = async (e: MessageEvent<InferenceRequest>) => {
       type: "progress",
       message: `Finding the court lines · ${processor(courtModel.provider)}`,
     });
-    const { fit, close } = await searchCourt(
+    const { fit, close, views } = await searchCourt(
       pixels,
       async (input: NetInput) => {
         const out = await run(
@@ -234,6 +248,32 @@ self.onmessage = async (e: MessageEvent<InferenceRequest>) => {
           region: fit && recognition ? courtArea(fit, pixels) : null,
           playerHeight: fit && recognition ? playerHeight(fit, pixels) : null,
           onCourt,
+          floor: (foot, height) =>
+            floorNear(
+              views,
+              { x: foot.x * pixels.width, y: foot.y * pixels.height },
+              height * pixels.height,
+            ),
+          look: async (input) => {
+            if (!loaded.has(PLAYER_MODEL.file))
+              send({
+                type: "progress",
+                message: "Downloading and checking the team model",
+              });
+            const playerModel = await model(PLAYER_MODEL);
+            send({
+              type: "progress",
+              message: `Sorting the teams · ${processor(playerModel.provider)}`,
+            });
+            const out = await run(
+              playerModel,
+              input.data,
+              input.width,
+              input.height,
+              input.count,
+            );
+            return out.data;
+          },
         },
       );
       contacts = people.contacts;

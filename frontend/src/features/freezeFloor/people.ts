@@ -9,11 +9,13 @@ import {
 import { CENTER_X, COURTS } from "./courts.ts";
 import { resample, type Window } from "./courtSearch.ts";
 import { invert, project } from "./geometry.ts";
+import { playerLooks, type LookRun } from "./playerLook.ts";
 import {
   readUniforms,
   sortTeams,
   teamRank,
   type Body,
+  type Look,
   type TeamColors,
 } from "./teams.ts";
 import {
@@ -31,7 +33,13 @@ const ANKLE_KEYPOINT_CONFIDENCE = 0.5,
   BODY_KEYPOINT_CONFIDENCE = 0.3,
   PERSON_CONFIDENCE = 0.4,
   // A matched court rules out the crowd, so fainter players can count there
-  COURT_PERSON_CONFIDENCE = 0.25;
+  // Elsewhere someone this faint must also be dressed to play
+  FAINT_CONFIDENCE = 0.25,
+  FAINT_PLAYER = 0.6,
+  // Neither dressed to play nor on the floor means a spectator
+  SPECTATOR = 0.1,
+  OFF_FLOOR = 0.2,
+  MAX_LOOKED = 80;
 export type PersonOutput = { values: Float32Array; n: number };
 export type PersonRun = (input: Float32Array) => Promise<PersonOutput>;
 type Box = [number, number, number, number];
@@ -180,7 +188,7 @@ export function readPeople(
         : [];
     });
     if (!ankles.length) {
-      tally.withoutAnkles++;
+      if (score >= PERSON_CONFIDENCE) tally.withoutAnkles++;
       continue;
     }
     // Allow a small 5% of box size for keypoint and box edge disagreement
@@ -207,9 +215,7 @@ export function readPeople(
           ? p
           : null;
       },
-      [ls, rs, lh, rh, lk, rk, la, ra] = [5, 6, 11, 12, 13, 14, 15, 16].map(
-        joint,
-      ),
+      [ls, rs, lh, rh, lk, rk] = [5, 6, 11, 12, 13, 14].map(joint),
       row = (v: number): [Point, Point] => [
         {
           x: box[0] + (box[2] - box[0]) * 0.3,
@@ -222,8 +228,7 @@ export function readPeople(
       ],
       [chestLeft, chestRight] = ls && rs ? [ls, rs] : row(0.2),
       [hipLeft, hipRight] = lh && rh ? [lh, rh] : row(0.5),
-      [kneeLeft, kneeRight] = lk && rk ? [lk, rk] : row(0.75),
-      [footLeft, footRight] = la && ra ? [la, ra] : row(0.95);
+      [kneeLeft, kneeRight] = lk && rk ? [lk, rk] : row(0.75);
     found.push({
       look,
       order: look * 1e5 + i,
@@ -233,7 +238,6 @@ export function readPeople(
       body: {
         shirt: [chestLeft, chestRight, hipRight, hipLeft],
         shorts: [hipLeft, hipRight, kneeRight, kneeLeft],
-        shins: [kneeLeft, kneeRight, footRight, footLeft],
       },
       outside: beyond(0, 0),
       edges: touches.flatMap(([edge, hit]) => (hit ? [edge] : [])),
@@ -418,9 +422,16 @@ export async function findPeople(
     playerHeight?: number | null; // Expected, in photo pixels
     // Keeps people standing on or beside the court once it is known
     onCourt?: (foot: Point, height: number) => boolean;
+    // How much court floor shows around the feet, from 0 to 1
+    floor?: (foot: Point, height: number) => number;
+    // Tells players from everyone else, and one team from the other
+    look?: LookRun;
     closer?: boolean;
   } = {},
-): Promise<{ contacts: Contact[]; warnings: string[]; tally: Tally;
+): Promise<{
+  contacts: Contact[];
+  warnings: string[];
+  tally: Tally;
   teamColors?: TeamColors;
 }> {
   const tally: Tally = {
@@ -431,7 +442,8 @@ export async function findPeople(
       anklesOutside: 0,
     },
     whole = { left: 0, top: 0, width: pixels.width, height: pixels.height },
-    candidates: Candidate[] = [];
+    candidates: Candidate[] = [],
+    sure = options.onCourt ? FAINT_CONFIDENCE : PERSON_CONFIDENCE;
   let looks = 0;
   const look = async (window: Window) => {
     const { data } = personInput(pixels, window);
@@ -442,28 +454,30 @@ export async function findPeople(
         pixels,
         tally,
         looks++,
-        options.onCourt ? COURT_PERSON_CONFIDENCE : PERSON_CONFIDENCE,
+        options.look ? FAINT_CONFIDENCE : sure,
       ),
     );
   };
   await look(whole);
   if (options.closer !== false)
     for (const window of closerWindows(
-      candidates,
+      candidates.filter((c) => c.score >= sure),
       pixels,
       options.region ?? null,
       options.playerHeight,
     ))
       await look(window);
   candidates.sort((a, b) => b.score - a.score || a.order - b.order);
-  const kept: { candidate: Candidate; foot: Point }[] = [],
-    doubtful = new Set<number>();
+  type Found = { candidate: Candidate; foot: Point };
+  const kept: Found[] = [],
+    doubtful = new Set<Found>();
   let repeated = 0,
     offCourt = 0,
-    full = false;
+    spectators = 0,
+    unsorted = false;
   for (const c of candidates) {
     const foot = footPoint(c.ankles, c.box),
-      same = kept.flatMap((k, i) => {
+      same = kept.flatMap((k) => {
         const shared = overlap(k.candidate.box, c.box),
           union = size(k.candidate.box) + size(c.box) - shared,
           inside = shared / Math.min(size(k.candidate.box), size(c.box)),
@@ -473,7 +487,7 @@ export async function findPeople(
           ),
           tall = (c.box[3] - c.box[1]) * pixels.height;
         return shared / union > 0.45 || (inside > 0.8 && gap < tall * 0.12)
-          ? [{ i, twin: gap < tall * 0.12 }]
+          ? [{ k, twin: gap < tall * 0.12 }]
           : [];
       });
     if (same.length) {
@@ -481,8 +495,8 @@ export async function findPeople(
       // and a second look often draws one person's box or stride differently
       const rivals = same.filter(
         (s) =>
-          kept[s.i].candidate.look === c.look &&
-          kept[s.i].candidate.score < c.score * 1.5,
+          s.k.candidate.look === c.look &&
+          s.k.candidate.score < c.score * 1.5,
       );
       if (
         c.score >= PERSON_CONFIDENCE &&
@@ -490,7 +504,7 @@ export async function findPeople(
         !same.some((s) => s.twin)
       ) {
         repeated++;
-        rivals.forEach((s) => doubtful.add(s.i));
+        rivals.forEach((s) => doubtful.add(s.k));
       }
       continue;
     }
@@ -498,27 +512,56 @@ export async function findPeople(
       if (c.score >= PERSON_CONFIDENCE) offCourt++;
       continue;
     }
-    if (kept.length === MAX_PEOPLE) {
-      full = true;
-      break;
-    }
+    if (kept.length === MAX_LOOKED) break;
     kept.push({ candidate: c, foot });
   }
+  let seen: Look[] | null = null;
+  if (options.look)
+    try {
+      seen = await playerLooks(
+        pixels,
+        kept.map(({ candidate }) => candidate.box),
+        options.look,
+      );
+    } catch {
+      // Everyone found is still worth showing, only without teams
+      unsorted = true;
+    }
+  const people = kept
+    .map((k, i) => ({
+      ...k,
+      k,
+      ...(seen?.[i] ?? { player: 1, kit: [] }),
+      floor:
+        options.floor?.(k.foot, k.candidate.box[3] - k.candidate.box[1]) ?? 1,
+    }))
+    .filter(({ candidate, player, floor }) => {
+      if (candidate.score < sure) return seen && player >= FAINT_PLAYER;
+      if (player >= SPECTATOR || floor >= OFF_FLOOR) return true;
+      spectators++;
+      return false;
+    });
+  const full = people.length > MAX_PEOPLE;
+  // Players matter most when not everyone fits
+  if (full) people.sort((a, b) => b.player - a.player).splice(MAX_PEOPLE);
   const contacts: Contact[] = [];
-  const sorted = sortTeams(
-    readUniforms(
-      pixels,
-      kept.map(({ candidate }) => candidate.body),
-    ),
-  );
+  const sorted = seen
+    ? sortTeams(
+        readUniforms(
+          pixels,
+          people.map(({ candidate }) => candidate.body),
+        ),
+        people,
+      )
+    : null;
   // Numbers run through the home team, then the away team, then everyone else
-  const order = kept
+  const order = people
     .map((_, i) => i)
     .sort(
       (a, b) => teamRank(sorted?.teams[a]) - teamRank(sorted?.teams[b]) || a - b,
     );
   for (const i of order) {
-    const { candidate: c, foot } = kept[i],
+    const { candidate: c, foot } = people[i],
       team = sorted?.teams[i];
     contacts.push({
       id: id(),
@@ -540,21 +583,32 @@ export async function findPeople(
     warnings.push(
       `${offCourt} ${plural(offCourt, "person", "people")} standing off the court left out`,
     );
+  if (spectators)
+    warnings.push(
+      `${spectators} ${plural(spectators, "spectator", "spectators")} left out`,
+    );
+  if (unsorted && contacts.length)
+    warnings.push(
+      "Teams could not be told apart this time · Try again, or pick each player's team by hand",
+    );
   if (full)
     warnings.push(
       `More people were found than the ${MAX_PEOPLE}-contact limit · Remove spectators and add missing court players manually`,
     );
-  if (repeated)
+  const marked = order.flatMap((i, at) =>
+    doubtful.has(people[i].k) ? [contacts[at].label] : [],
+  );
+  if (marked.length)
     warnings.push(
-      `Near-duplicate review · ${repeated} overlapping person ${plural(repeated, "candidate was", "candidates were")} skipped beside ${plural(doubtful.size, "Player", "Players")} ${[...doubtful].map((i) => contacts[order.indexOf(i)].label).join(", ")} · Check for a nearby player the detector may have missed`,
+      `Near-duplicate review · ${repeated} overlapping person ${plural(repeated, "candidate was", "candidates were")} skipped beside ${plural(marked.length, "Player", "Players")} ${marked.join(", ")} · Check for a nearby player the detector may have missed`,
     );
-  if (!tally.boxes)
-    warnings.push("No people found · Add player contacts by hand");
-  else if (!contacts.length && offCourt)
-    warnings.push("Nobody stands on the court in this picture");
-  else if (!contacts.length && tally.withoutAnkles)
+  if (!contacts.length)
     warnings.push(
-      "People were found but no visible feet · Add player contacts by hand",
+      offCourt + spectators
+        ? "Nobody stands on the court in this picture"
+        : tally.withoutAnkles
+          ? "People were found but no visible feet · Add player contacts by hand"
+          : "No people found · Add player contacts by hand",
     );
   const bottom = contacts.filter((c) => c.boxImageEdges?.includes("bottom"));
   if (bottom.length)

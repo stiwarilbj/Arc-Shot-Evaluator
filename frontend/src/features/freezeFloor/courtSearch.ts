@@ -185,6 +185,32 @@ export function courtWindow(m: CourtMaps, pixels: Pixels): Window | null {
     ? { left, top, width: right - left, height: bottom - top }
     : null;
 }
+/** How much court floor the network saw around someone's feet, from 0 to 1 */
+export function floorNear(
+  views: CourtMaps[],
+  foot: { x: number; y: number }, // Photo pixels
+  height: number, // The person's height in photo pixels
+) {
+  let best = 0;
+  for (const m of views) {
+    const seen: number[] = [];
+    for (let down = -3; down <= 5; down++)
+      for (let side = -6; side <= 6; side++) {
+        const x = Math.round(
+            (foot.x + side * 0.05 * height - m.left) / m.cell - 0.5,
+          ),
+          y = Math.round(
+            (foot.y + down * 0.02 * height - m.top) / m.cell - 0.5,
+          );
+        if (x >= 0 && y >= 0 && x < m.width && y < m.height)
+          seen.push(m.floor[y * m.width + x]);
+      }
+    // Shoes and shadows hide part of the floor, so most of it is enough
+    seen.sort((a, b) => a - b);
+    best = Math.max(best, seen[Math.floor(seen.length * 0.7)] ?? 0);
+  }
+  return best;
+}
 // Where people on the court can appear · The visible floor plus a body's height
 export function courtArea(fit: CourtFit, pixels: Pixels): Window | null {
   const xs: number[] = [],
@@ -214,6 +240,7 @@ export type CourtSearch = {
   fit: CourtFit | null;
   close: CourtType | null; // Another court type that explains the lines as well
   looks: number;
+  views: CourtMaps[]; // What the network saw, from the widest look to the closest
 };
 const rank = { strong: 3, fair: 2, weak: 1 } as const;
 // NBA and FIBA courts differ by about 2% · A near tie goes to the common one,
@@ -239,7 +266,7 @@ export async function searchCourt(
     found: CourtFit[] = [];
   const first = await look(pixels, whole, LONG_SIDE, run);
   found.push(...fitCourt(first, pixels, only));
-  let looks = 1;
+  const views = [first];
   const window = courtWindow(first, pixels),
     strong = found[0] && fitLevel(found[0]) === "strong";
   // A closer look helps when the court fills only part of the picture
@@ -250,11 +277,12 @@ export async function searchCourt(
   ) {
     const second = await look(pixels, window, LONG_SIDE, run);
     found.push(...fitCourt(second, pixels, only));
-    looks++;
+    views.push(second);
   }
   found.sort((a, b) => worth(b, likely) - worth(a, likely));
   const best = found[0];
-  if (!best || !fitLevel(best)) return { fit: null, close: null, looks };
+  if (!best || !fitLevel(best))
+    return { fit: null, close: null, looks: views.length, views };
   const rival = found.find((f) => f.court !== best.court);
   return {
     fit: best,
@@ -264,6 +292,7 @@ export async function searchCourt(
       worth(best, likely) - worth(rival, likely) < 0.02
         ? rival.court
         : null,
-    looks,
+    looks: views.length,
+    views,
   };
 }

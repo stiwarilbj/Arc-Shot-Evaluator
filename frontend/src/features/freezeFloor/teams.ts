@@ -6,7 +6,7 @@ import type { Point } from "./types.ts";
 export type Lab = { l: number; a: number; b: number };
 // Left top, right top, right bottom, left bottom of a garment, in photo fractions
 export type Quad = [Point, Point, Point, Point];
-export type Body = { shirt: Quad; shorts: Quad; shins: Quad };
+export type Body = { shirt: Quad; shorts: Quad };
 
 const linear = Array.from({ length: 256 }, (_, i) => {
   const v = i / 255;
@@ -94,29 +94,20 @@ const average = (colors: Lab[]): Lab => ({
 });
 
 export type Uniform = {
-  // How white the shirt, the shorts, and the lower legs are, from 0 to 1
-  white: [number, number, number];
+  // How white the shirt and the shorts are, from 0 to 1
+  white: [number, number];
   shirt: Lab | null;
   shorts: Lab | null;
-  shins: Lab | null;
 };
 export function readUniforms(pixels: Pixels, bodies: Body[]): Uniform[] {
   const cloth = bodies.map((b) => [
       sample(pixels, b.shirt, 0.08, 0.92),
       sample(pixels, b.shorts, 0.05, 0.6),
-      ...[0, 1].map((leg) =>
-        sample(
-          pixels,
-          [b.shins[leg], b.shins[leg], b.shins[3 - leg], b.shins[3 - leg]],
-          0.15,
-          0.85,
-        ),
-      ),
     ]),
     tint = (c: Lab) => Math.max(0, chroma(c) - 8),
     // Light differs between pictures, so white means close to the brightest cloth
     bright = cloth
-      .flatMap(([shirt, shorts]) => [...shirt, ...shorts])
+      .flat(2)
       .map((c) => c.l - tint(c))
       .sort((a, b) => a - b),
     top = Math.max(40, bright[Math.floor(bright.length * 0.95)] ?? 0),
@@ -129,11 +120,10 @@ export function readUniforms(pixels: Pixels, bodies: Body[]): Uniform[] {
           ),
         ),
       );
-  return cloth.map(([shirt, shorts, left, right]) => ({
-    white: [whiteness(shirt), whiteness(shorts), whiteness([...left, ...right])],
+  return cloth.map(([shirt, shorts]) => ({
+    white: [whiteness(shirt), whiteness(shorts)],
     shirt: typical(shirt),
     shorts: typical(shorts),
-    shins: typical([...left, ...right]),
   }));
 }
 
@@ -194,8 +184,7 @@ export const teamPaint = (team: Team | undefined, colors?: TeamColors) =>
   team === "home" ? HOME_PAINT : team === "away" ? awayPaint(colors) : null;
 
 // Shirts and shorts count alike · Arms and numbers often hide a shirt
-const CAP = 36,
-  REACH = 28;
+const CAP = 36;
 // Shade weakens a strong color, so strong and very strong count as close
 const soften = (c: Lab) => {
   const strength = chroma(c),
@@ -209,27 +198,6 @@ const unlike = (p: Uniform, q: Uniform) => {
       (d) => d !== null,
     );
   return parts.length ? mean(parts) : CAP;
-};
-// Dark all the way to the shoes, where players show skin or socks
-const trousers = ({ shorts, shins }: Uniform) =>
-  !!shorts &&
-  !!shins &&
-  shorts.l < 20 &&
-  chroma(shorts) < 10 &&
-  shins.l < 22 &&
-  chroma(shins) < 11;
-// Trousers under a lighter shirt · Referees and staff
-function official(u: Uniform) {
-  const { shirt, shorts, white } = u;
-  if (!shirt || !shorts || white[1] > 0.05) return false;
-  if (white[0] > 0.3 && shorts.l < 45 && (chroma(shorts) < 14 || white[0] > 0.6))
-    return true;
-  return trousers(u) && shirt.l - shorts.l > 12;
-}
-const cool = (c: Lab | null) => {
-  if (!c) return 0;
-  const hue = ((Math.atan2(c.b, c.a) * 180) / Math.PI + 360) % 360;
-  return hue > 15 && hue < 100 ? 0 : chroma(c);
 };
 // The name most garments agree on · Arms, faces, and shade say little
 function teamColor(uniforms: Uniform[]): TeamColor {
@@ -249,129 +217,105 @@ function teamColor(uniforms: Uniform[]): TeamColor {
 }
 const median = (v: number[]) =>
   [...v].sort((a, b) => a - b)[Math.floor(v.length / 2)] ?? 0;
+
+/** What the player network and the court say about someone */
+export type Look = {
+  player: number; // How much someone is dressed to play, from 0 to 1
+  kit: number[]; // Teammates get similar numbers here and opponents do not
+};
+export type Standing = Look & { floor: number }; // Court floor near the feet, 0 to 1
+const DRESSED = 0.5,
+  // Without one clear player, a picture shows a crowd and not a game
+  CERTAIN = 0.85,
+  ON_FLOOR = 0.25,
+  // Someone doubtful joins only a side they match closely
+  MAYBE = 0.15,
+  REACH = 42,
+  CLOSE = 18,
+  // A second side must explain the picture this much better than one alone
+  SECOND = 20,
+  SECOND_EACH = 2,
+  // Shirts and shorts this white make a white team
+  WHITE = 0.4;
+type Person = { i: number; u: Uniform; white: number } & Standing;
+// Colors and the network each miss some uniforms the other gets right
+const clash = (p: Person, q: Person) =>
+  unlike(p.u, q.u) +
+  5 * Math.min(8, p.kit.reduce((s, v, i) => s + (v - q.kit[i]) ** 2, 0));
 /** Splits people into home, away, and those who match neither team */
 export function sortTeams(
   uniforms: Uniform[],
+  people: Standing[],
 ): { teams: (Team | undefined)[]; colors: TeamColors } | null {
-  const readable = uniforms.flatMap((u, i) =>
-    u.shirt || u.shorts ? [{ i, u, w: 0 }] : [],
-  );
-  // One court never holds more people than this in a game
-  if (readable.length < 2 || readable.length > 24) return null;
-  for (const p of readable)
-    // Bright floor around someone in a strong color is not a white uniform
-    p.w =
-      ((p.u.white[0] + p.u.white[1]) / 2) *
-      (cool(p.u.shirt) + cool(p.u.shorts) > 50 ? 0.2 : 1);
-  const staff = readable.filter((p) => official(p.u)),
-    // When most people dress that way they are the team
-    players =
-      staff.length * 2 > readable.length
-        ? readable
-        : readable.filter((p) => !staff.includes(p));
-  // The split that leaves both sides most alike in how white they are
-  const order = [...players].sort((a, b) => b.w - a.w);
-  let cut = 0,
-    most = 0;
-  for (let k = 1; k < order.length; k++) {
-    const gap =
-      mean(order.slice(0, k).map((p) => p.w)) -
-      mean(order.slice(k).map((p) => p.w));
-    const spread = gap * gap * k * (order.length - k);
-    if (spread > most) {
-      most = spread;
-      cut = k;
-    }
-  }
-  const high = median(order.slice(0, cut).map((p) => p.w)),
-    low = median(order.slice(cut).map((p) => p.w));
-  let home: typeof players = [];
-  if (median(order.map((p) => p.w)) > 0.35 && low > 0.35) home = players;
-  else if (high > 0.4 && high - low > 0.25) {
-    // White seen from the side reads low, so the line sits just above the others
-    const scatter = median(order.slice(cut).map((p) => Math.abs(p.w - low))),
-      line = low + Math.min((high - low) * 0.35, scatter + 0.08);
-    home = players.filter((p) => p.w > line);
-  }
-  const white = home.length > 0;
-  let rest = players.filter((p) => !home.includes(p));
-  // A few dark suits beside a colored team are not part of it
-  const dressed = rest.filter((p) => !trousers(p.u));
-  if (
-    dressed.length * 2 > rest.length &&
-    teamColor(dressed.map((p) => p.u)) !== "black"
-  )
-    rest = dressed;
-  const total = (centers: Uniform[], group: typeof players) =>
-    group.reduce(
-      (s, p) => s + Math.min(REACH, ...centers.map((c) => unlike(c, p.u))),
-      0,
-    );
-  let centers: Uniform[] = [],
+  const readable = uniforms.flatMap((u, i): Person[] =>
+      u.shirt || u.shorts
+        ? [{ ...people[i], i, u, white: (u.white[0] + u.white[1]) / 2 }]
+        : [],
+    ),
+    dressed = readable.filter((p) => p.player >= DRESSED),
+    standing = dressed.filter((p) => p.floor >= ON_FLOOR),
+    // Players clearly on the court show what the teams wear
+    clear = standing.length > 1 ? standing : dressed;
+  if (dressed.length < 2 || !dressed.some((p) => p.player >= CERTAIN))
+    return null;
+  // One player stands for each side · The picks leave everyone else closest
+  const apartFrom = clear.map((p) =>
+      clear.map((q) => Math.min(REACH, clash(p, q))),
+    ),
+    total = (d: number[]) => d.reduce((s, x) => s + x, 0);
+  let picks: Person[] = [],
     least = Infinity;
-  for (const [k, p] of rest.entries()) {
-    const alone = total([p.u], rest);
-    if (alone < least) {
-      least = alone;
-      centers = [p.u];
+  const consider = (cost: number, chosen: Person[]) => {
+    if (cost < least) {
+      least = cost;
+      picks = chosen;
     }
-    // Two colored teams, when neither wears white
-    if (!white)
-      for (const q of rest.slice(k + 1)) {
-        const both = total([p.u, q.u], rest) + REACH / 2;
-        if (both < least) {
-          least = both;
-          centers = [p.u, q.u];
-        }
-      }
-  }
-  const groups = centers.map((): typeof players => []);
-  let strangers = 0;
-  for (const p of rest) {
-    const d = centers.map((c) => unlike(c, p.u)),
-      k = d.indexOf(Math.min(...d));
-    if (d[k] < REACH) groups[k].push(p);
-    else strangers++;
-  }
-  if (groups.length === 2) {
-    const light = (g: typeof players) =>
-      mean(
-        g.flatMap(({ u }) => [u.shirt, u.shorts].flatMap((c) => (c ? [c.l] : []))),
+  };
+  clear.forEach((p, a) => {
+    consider(total(apartFrom[a]), [p]);
+    for (let b = a + 1; b < clear.length; b++)
+      consider(
+        total(apartFrom[a].map((d, i) => Math.min(d, apartFrom[b][i]))) +
+          SECOND +
+          SECOND_EACH * clear.length,
+        [p, clear[b]],
       );
-    groups.sort((a, b) => light(a) - light(b));
-    home = groups.pop()!;
+  });
+  const sides = picks.map((p) => [p]);
+  for (const p of readable) {
+    if (picks.includes(p)) continue;
+    const d = picks.map((pick) => clash(pick, p)),
+      k = d.indexOf(Math.min(...d)),
+      reach =
+        p.player >= DRESSED
+          ? REACH
+          : p.player >= MAYBE && p.floor >= ON_FLOOR
+            ? CLOSE
+            : 0;
+    if (d[k] < reach) sides[k].push(p);
   }
-  const away = groups[0] ?? [];
-  // More people than a game holds, dressed less alike than a team, is a crowd
-  // Staff already set aside say nothing either way
-  if (readable.length > 13) {
-    const sorted = [home, away].filter((g) => g.length > 1),
-      spread =
-        sorted.reduce(
-          (s, g) =>
-            s +
-            Math.min(
-              ...g.map((c) => g.reduce((t, p) => t + unlike(c.u, p.u), 0)),
-            ),
-          0,
-        ) / sorted.reduce((s, g) => s + g.length - 1, 0);
-    if (
-      !(spread < 13) ||
-      strangers > (home.length + away.length) * 0.35
-    )
-      return null;
+  // White is home · Without white, the lighter side is
+  const white = (side: Person[]) => median(side.map((p) => p.white)),
+    light = (side: Person[]) =>
+      mean(
+        side.flatMap(({ u }) => [u.shirt, u.shorts].flatMap((c) => (c ? [c.l] : []))),
+      );
+  if (sides.length === 1) {
+    if (white(sides[0]) <= WHITE) sides.unshift([]);
+  } else {
+    const [p, q] = sides,
+      whiter = white(p) - white(q);
+    if (Math.abs(whiter) > 0.12 ? whiter < 0 : light(p) < light(q)) sides.reverse();
   }
   const teams = uniforms.map((): Team | undefined => undefined),
     colors: TeamColors = {};
   for (const p of readable) teams[p.i] = "other";
-  for (const [team, group] of [
-    ["home", home],
-    ["away", away],
-  ] as const) {
-    if (!group.length) continue;
-    for (const p of group) teams[p.i] = team;
-    colors[team] =
-      team === "home" && white ? "white" : teamColor(group.map((p) => p.u));
-  }
+  sides.forEach((side, k) => {
+    if (!side.length) return;
+    const team = TEAMS[k];
+    for (const p of side) teams[p.i] = team;
+    colors[team as "home" | "away"] =
+      k === 0 && white(side) > WHITE ? "white" : teamColor(side.map((p) => p.u));
+  });
   return { teams, colors };
 }
