@@ -1,11 +1,8 @@
+/** Court network trained for this app · See scripts/freeze-floor-court-model */
 export const COURT_MODEL = {
-  file: "freeze-floor/models/court-keypoints.onnx",
-  sha256: "225c308008d25edf243f0f246b70900c564529105480562456015a916338e621",
+  file: "freeze-floor/models/court-view.onnx",
+  sha256: "0771712e33bb4b9afeba258cfedcf28521c0fc12db16632d4f5b3a5b3d08126f",
   bytes: 16 * 1024 * 1024,
-  source:
-    "https://huggingface.co/koppolusameer/yolo11n-basketball-court-keypoints",
-  revision: "6cb899251439982067a81baa225b33f45f335981",
-  slots: 48,
 } as const;
 export const PERSON_MODEL = {
   file: "jumper/models/person-detector.onnx",

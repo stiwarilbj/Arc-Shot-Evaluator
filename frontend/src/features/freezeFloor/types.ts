@@ -1,4 +1,6 @@
+import { isCourtType, type CourtType } from "./courts.ts";
 export type Point = { x: number; y: number };
+export const FLOOR_POINT = "floor-point";
 export type PhotoEdge = "top" | "bottom" | "left" | "right";
 export type Anchor = {
   id: string;
@@ -7,6 +9,10 @@ export type Anchor = {
   enabled: boolean;
   origin: "model" | "manual" | "sample";
   confidence: number;
+  // Court feet of an unnamed point on a painted line
+  floor?: Point;
+  // How far the fitted view sat from the paint, as a fraction of the photo
+  error?: number;
 };
 export type Contact = {
   id: string;
@@ -29,6 +35,11 @@ export type Attribution = {
   license: string;
   url: string;
 };
+// What the automatic court search reported for the current anchors
+export type Recognition = {
+  level: "strong" | "fair" | "weak";
+  score: number;
+};
 export type VideoFrameSource = { seconds: number; duration: number };
 export type FloorProject = {
   version: 1;
@@ -43,6 +54,9 @@ export type FloorProject = {
   reviewed: boolean;
   units: "ft" | "m";
   regions: { paint: boolean; corners: boolean; restricted: boolean };
+  // Projects saved before court types existed used the NBA half court
+  court?: CourtType;
+  recognition?: Recognition;
   attribution?: Attribution;
   videoFrame?: VideoFrameSource;
   updatedAt: string;
@@ -90,6 +104,14 @@ const LANDMARK_IDS = new Set([
   "three-right",
   "half-left",
   "half-right",
+  "three-top",
+  "wing-left",
+  "wing-right",
+  "circle-top",
+  "center-top",
+  "half-center",
+  "restricted-top",
+  FLOOR_POINT,
 ]);
 const unique = (v: { id: string }[]) =>
   new Set(v.map((x) => x.id)).size === v.length;
@@ -129,7 +151,16 @@ export function validateProject(v: unknown): v is FloorProject {
         ["manual", "model", "sample"].includes(a.origin) &&
         finite(a.confidence) &&
         a.confidence >= 0 &&
-        a.confidence <= 1,
+        a.confidence <= 1 &&
+        (a.landmark === FLOOR_POINT
+          ? point(a.floor) &&
+            a.floor.x >= -5 &&
+            a.floor.x <= 55 &&
+            a.floor.y >= -5 &&
+            a.floor.y <= 50
+          : a.floor === undefined) &&
+        (a.error === undefined ||
+          (finite(a.error) && a.error >= 0 && a.error <= 0.1)),
     ) ||
     !unique(p.anchors)
   )
@@ -190,6 +221,16 @@ export function validateProject(v: unknown): v is FloorProject {
     return false;
   if (p.videoFrame !== undefined && !validVideoFrameSource(p.videoFrame))
     return false;
+  if (p.court !== undefined && !isCourtType(p.court)) return false;
+  if (
+    p.recognition !== undefined &&
+    (!p.recognition ||
+      !["strong", "fair", "weak"].includes(p.recognition.level) ||
+      !finite(p.recognition.score) ||
+      p.recognition.score < 0 ||
+      p.recognition.score > 1)
+  )
+    return false;
   if (
     p.attribution &&
     (!text(p.attribution.title, 250) ||
@@ -240,6 +281,10 @@ export type InferenceRequest = {
   jobId: string;
   revision: number;
   image: ImageBitmap;
+  // Restricts the search to a court type the person picked
+  court?: CourtType;
+  // Breaks near ties · Other frames of the same clip already showed this court
+  likely?: CourtType;
 };
 export type InferenceResponse = {
   imageId: string;
@@ -251,9 +296,13 @@ export type InferenceResponse = {
   | {
       type: "result";
       anchors: Anchor[];
+      // Landmarks for the other basket, when a full court is in view
+      otherHalf?: Anchor[];
       contacts: Contact[];
       provider: "webgpu" | "wasm";
       warnings: string[];
+      court?: CourtType;
+      recognition?: Recognition;
     }
 );
 export function validResponse(v: unknown): v is InferenceResponse {
@@ -275,9 +324,14 @@ export function validResponse(v: unknown): v is InferenceResponse {
     !r.warnings.every((s) => text(s, 1000))
   )
     return false;
-  return validateProject({
-    ...newProject(1, 1, "response"),
-    anchors: r.anchors,
-    contacts: r.contacts,
-  });
+  return [r.anchors, ...(r.otherHalf === undefined ? [] : [r.otherHalf])].every(
+    (anchors) =>
+      validateProject({
+        ...newProject(1, 1, "response"),
+        anchors,
+        contacts: r.contacts,
+        ...(r.court === undefined ? {} : { court: r.court }),
+        ...(r.recognition === undefined ? {} : { recognition: r.recognition }),
+      }),
+  );
 }

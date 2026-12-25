@@ -1,3 +1,4 @@
+import type { CourtType } from "./courts.ts";
 import type { Anchor, Attribution, Contact } from "./types.ts";
 export type Sample = {
   id: string;
@@ -7,6 +8,7 @@ export type Sample = {
   anchors: Anchor[];
   contacts: Contact[];
   note: string;
+  court?: CourtType;
 };
 const anchors = (
   coords: [string, number, number][],

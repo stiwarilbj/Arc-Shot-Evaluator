@@ -5,9 +5,10 @@ import {
   project,
   measure,
   measurementPointSupport,
-  LANDMARKS,
+  anchorLabel,
   type Alignment,
 } from "./geometry.ts";
+import { COURTS } from "./courts.ts";
 import type { FloorProject, Point } from "./types.ts";
 export type SceneProps = {
   project: FloorProject;
@@ -22,6 +23,8 @@ export type SceneProps = {
   pending?: Point | null;
   highlightedMeasurement?: string | null;
   editing?: boolean;
+  // The paused video itself shows through until the still has decoded
+  overVideo?: boolean;
   onPointerDown?: (e: PointerEvent<SVGSVGElement>) => void;
   onPointerMove?: (e: PointerEvent<SVGSVGElement>) => void;
   onPointerUp?: (e: PointerEvent<SVGSVGElement>) => void;
@@ -60,7 +63,9 @@ export const FloorScene = forwardRef<SVGSVGElement, SceneProps>(
         .filter((q): q is Point => !!q)
         .map((q) => `${q.x.toFixed(3)},${q.y.toFixed(3)}`)
         .join(" ");
-    const regions = regionPolygons(),
+    const type = p.project.court ?? "nba",
+      hoop = COURTS[type].basket,
+      regions = regionPolygons(type),
       r = 3.3 * unit;
     const coverageVertices = p.alignment.hull.map(mapped);
     const coverage =
@@ -82,7 +87,7 @@ export const FloorScene = forwardRef<SVGSVGElement, SceneProps>(
         aria-label={
           photo
             ? "Basketball photograph with editable floor contacts and landmarks"
-            : "NBA half-court with projected floor contacts"
+            : `${COURTS[p.project.court ?? "nba"].short} half-court with projected floor contacts`
         }
         tabIndex={p.editing ? 0 : undefined}
         onPointerDown={p.onPointerDown}
@@ -105,7 +110,9 @@ export const FloorScene = forwardRef<SVGSVGElement, SceneProps>(
           </clipPath>
         </defs>
         <g clipPath={`url(#ff-clip-${p.view})`}>
-          <rect width={w} height={h} fill={colors.ink} />
+          {photo && p.overVideo ? null : (
+            <rect width={w} height={h} fill={colors.ink} />
+          )}
           {photo && p.imageUrl ? (
             <image
               href={p.imageUrl}
@@ -155,7 +162,7 @@ export const FloorScene = forwardRef<SVGSVGElement, SceneProps>(
                     />
                   ))
                 : null}
-              {p.project.regions.restricted ? (
+              {p.project.regions.restricted && regions.restricted.length ? (
                 <polygon
                   points={points(regions.restricted)}
                   fill={colors.orange}
@@ -163,7 +170,7 @@ export const FloorScene = forwardRef<SVGSVGElement, SceneProps>(
                 />
               ) : null}
               {!photo || p.check
-                ? courtLines().map((line, i) => (
+                ? courtLines(type).map((line, i) => (
                     <polyline
                       key={i}
                       points={points(line)}
@@ -179,7 +186,7 @@ export const FloorScene = forwardRef<SVGSVGElement, SceneProps>(
                   <path d="M24 6H30" stroke={colors.line} strokeWidth=".2" />
                   <circle
                     cx="27"
-                    cy="7.25"
+                    cy={2 + hoop}
                     r=".75"
                     fill="none"
                     stroke={colors.orange}
@@ -416,8 +423,7 @@ export const FloorScene = forwardRef<SVGSVGElement, SceneProps>(
                       L{i + 1}
                     </text>
                     <title>
-                      {LANDMARKS.find((l) => l.id === a.landmark)?.label ??
-                        a.landmark}
+                      {anchorLabel(a, type)}
                     </title>
                   </g>
                 );

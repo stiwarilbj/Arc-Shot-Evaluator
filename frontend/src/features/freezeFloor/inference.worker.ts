@@ -1,107 +1,118 @@
 import * as ort from "onnxruntime-web/webgpu";
 import { COURT_MODEL, PERSON_MODEL } from "./model.ts";
 import { checkedAsset } from "./checkedAsset.ts";
-import { LANDMARKS, align } from "./geometry.ts";
+import { anchorsFromFit, recognitionOf } from "./autoAnchors.ts";
+import { COURTS, isCourtType } from "./courts.ts";
+import { courtArea, searchCourt, type NetInput } from "./courtSearch.ts";
 import {
-  id,
-  nextContactLabel,
-  type Anchor,
-  type Contact,
-  type InferenceRequest,
-  type InferenceResponse,
-  type PhotoEdge,
-  type Point,
+  busierHalf,
+  courtFilter,
+  findPeople,
+  PERSON_CHANNELS,
+  PERSON_SIZE,
+  playerHeight,
+} from "./people.ts";
+import { showsOtherHalf, turnFit, type Pixels } from "./courtFit.ts";
+import type {
+  Anchor,
+  Contact,
+  InferenceRequest,
+  InferenceResponse,
+  Point,
 } from "./types.ts";
 ort.env.wasm.numThreads = 1;
 // Vite serves the runtime from its pinned package, on the same origin.
 import wasmUrl from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url";
 import wasmMjs from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.mjs?url";
 ort.env.wasm.wasmPaths = { wasm: wasmUrl, mjs: wasmMjs };
-async function session(asset: typeof COURT_MODEL | typeof PERSON_MODEL) {
+type Asset = typeof COURT_MODEL | typeof PERSON_MODEL;
+type Loaded = {
+  data: Uint8Array;
+  session: ort.InferenceSession;
+  provider: "webgpu" | "wasm";
+};
+// Paused video frames reuse the loaded models until the page lets them go
+const loaded = new Map<string, Loaded>();
+async function model(asset: Asset): Promise<Loaded> {
+  const ready = loaded.get(asset.file);
+  if (ready) return ready;
   const url = new URL(
-    `${import.meta.env.BASE_URL}${asset.file}`,
-    self.location.origin,
-  ).href;
-  const data = await checkedAsset(url, asset);
+      `${import.meta.env.BASE_URL}${asset.file}`,
+      self.location.origin,
+    ).href,
+    data = await checkedAsset(url, asset);
+  let value: Loaded;
   try {
-    return {
+    value = {
       data,
       session: await ort.InferenceSession.create(data, {
         executionProviders: ["webgpu"],
       }),
-      provider: "webgpu" as "webgpu" | "wasm",
+      provider: "webgpu",
     };
   } catch {
-    return {
+    value = {
       data,
       session: await ort.InferenceSession.create(data, {
         executionProviders: ["wasm"],
       }),
-      provider: "wasm" as "webgpu" | "wasm",
+      provider: "wasm",
     };
   }
+  loaded.set(asset.file, value);
+  return value;
 }
+// One pass through a model · A graphics failure falls back to the processor
 async function run(
-  model: Awaited<ReturnType<typeof session>>,
-  tensor: ort.Tensor,
-  attach: (session: ort.InferenceSession | undefined) => void,
-) {
-  attach(model.session);
+  value: Loaded,
+  data: Float32Array,
+  width: number,
+  height: number,
+): Promise<{ data: Float32Array; dims: readonly number[] }> {
+  const once = async () => {
+    const tensor = new ort.Tensor("float32", data, [1, 3, height, width]);
+    let outputs: Record<string, ort.Tensor> | undefined;
+    try {
+      outputs = await value.session.run({
+        [value.session.inputNames[0]]: tensor,
+      });
+      const out = outputs[value.session.outputNames[0]];
+      if (!(out?.data instanceof Float32Array))
+        throw new RangeError(
+          "Invalid model predictions · Align by hand or retry",
+        );
+      return { data: out.data.slice(), dims: [...out.dims] };
+    } finally {
+      tensor.dispose();
+      if (outputs) for (const t of Object.values(outputs)) t.dispose();
+    }
+  };
   try {
-    return await model.session.run({ [model.session.inputNames[0]]: tensor });
+    return await once();
   } catch (error) {
-    if (model.provider === "wasm") throw error;
-    await model.session.release();
-    attach(undefined);
-    model.session = await ort.InferenceSession.create(model.data, {
+    if (value.provider === "wasm" || error instanceof RangeError) throw error;
+    await value.session.release().catch(() => {});
+    value.session = await ort.InferenceSession.create(value.data, {
       executionProviders: ["wasm"],
     });
-    model.provider = "wasm";
-    attach(model.session);
-    return await model.session.run({ [model.session.inputNames[0]]: tensor });
+    value.provider = "wasm";
+    return once();
   }
 }
-function input(image: ImageBitmap) {
-  const canvas = new OffscreenCanvas(640, 640),
-    ctx = canvas.getContext("2d", { willReadFrequently: true })!;
-  const scale = Math.min(640 / image.width, 640 / image.height),
-    w = Math.max(1, Math.round(image.width * scale)),
-    h = Math.max(1, Math.round(image.height * scale)),
-    x = Math.round((640 - w) / 2 - 0.1),
-    y = Math.round((640 - h) / 2 - 0.1);
-  ctx.fillStyle = "rgb(114,114,114)";
-  ctx.fillRect(0, 0, 640, 640);
-  ctx.drawImage(image, x, y, w, h);
-  const rgba = ctx.getImageData(0, 0, 640, 640).data,
-    rgb = new Float32Array(3 * 640 * 640);
-  for (let i = 0; i < 640 * 640; i++)
-    for (let c = 0; c < 3; c++) rgb[c * 640 * 640 + i] = rgba[i * 4 + c] / 255;
+function read(image: ImageBitmap): Pixels {
+  const canvas = new OffscreenCanvas(image.width, image.height),
+    context = canvas.getContext("2d", { willReadFrequently: true });
+  if (!context) throw Error("This browser could not read the picture");
+  context.drawImage(image, 0, 0);
   return {
-    tensor: new ort.Tensor("float32", rgb, [1, 3, 640, 640]),
-    contentBounds: { left: x, top: y, right: x + w, bottom: y + h },
-    map: (px: number, py: number) => ({ x: (px - x) / w, y: (py - y) / h }),
+    data: context.getImageData(0, 0, image.width, image.height).data,
+    width: image.width,
+    height: image.height,
+    channels: 4,
   };
 }
-function output(t: ort.Tensor, channels: number) {
-  if (
-    !t ||
-    t.dims.length !== 3 ||
-    t.dims[0] !== 1 ||
-    t.dims[1] !== channels ||
-    t.dims[2] < 1 ||
-    t.dims[2] > 20000 ||
-    !(t.data instanceof Float32Array) ||
-    t.data.length !== channels * t.dims[2] ||
-    !t.data.every(Number.isFinite)
-  )
-    throw Error("Invalid model predictions · Use manual alignment or retry");
-  return { values: t.data, n: t.dims[2] };
-}
-const valid = (p: { x: number; y: number }) =>
-  p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1;
-const validConfidence = (value: number) =>
-  Number.isFinite(value) && value >= 0 && value <= 1;
-const ANKLE_KEYPOINT_CONFIDENCE = 0.5;
+const processor = (p: Loaded["provider"]) =>
+  p === "wasm" ? "CPU" : "WebGPU";
 type Payload<R = InferenceResponse> = R extends InferenceResponse
   ? Omit<R, "imageId" | "jobId" | "revision">
   : never;
@@ -118,6 +129,8 @@ self.onmessage = async (e: MessageEvent<InferenceRequest>) => {
     !(r.image instanceof ImageBitmap) ||
     r.image.width > 2048 ||
     r.image.height > 2048 ||
+    (r.court !== undefined && !isCourtType(r.court)) ||
+    (r.likely !== undefined && !isCourtType(r.likely)) ||
     busy
   ) {
     if (r?.image instanceof ImageBitmap) r.image.close();
@@ -131,348 +144,135 @@ self.onmessage = async (e: MessageEvent<InferenceRequest>) => {
       jobId: r.jobId,
       revision: r.revision,
     });
-  let tensor: ort.Tensor | undefined;
-  let current: ort.InferenceSession | undefined;
-  let values: Record<string, ort.Tensor> | undefined;
   try {
-    send({
-      type: "progress",
-      message:
-        "Downloading and checking court model · First use can take a moment",
-    });
-    const feed = input(r.image);
-    tensor = feed.tensor;
-    const court = await session(COURT_MODEL);
-    current = court.session;
-    send({
-      type: "progress",
-      message: `Finding floor landmarks · ${court.provider === "wasm" ? "CPU fallback" : "WebGPU"}`,
-    });
-    values = await run(court, tensor, (s) => {
-      current = s;
-    });
-    const raw = output(values[court.session.outputNames[0]], 149);
-    let rejectedCourtPredictions = 0,
-      rejectedLandmarkConfidences = 0,
-      rejectedPersonPredictions = 0,
-      rejectedAnkleConfidences = 0;
-    let best = -1,
-      score = 0.2;
-    for (let i = 0; i < raw.n; i++) {
-      const confidence = raw.values[4 * raw.n + i];
-      if (!validConfidence(confidence)) {
-        rejectedCourtPredictions++;
-        continue;
-      }
-      if (confidence > score) {
-        score = confidence;
-        best = i;
-      }
-    }
-    const alternatives: Anchor[][] = [[], []];
-    if (best >= 0)
-      for (const landmark of LANDMARKS)
-        for (const slot of landmark.slots) {
-          const c = raw.values[(7 + slot * 3) * raw.n + best];
-          if (!validConfidence(c)) {
-            rejectedLandmarkConfidences++;
-            continue;
-          }
-          const p = feed.map(
-            raw.values[(5 + slot * 3) * raw.n + best],
-            raw.values[(6 + slot * 3) * raw.n + best],
-          );
-          if (c >= 0.45 && valid(p))
-            alternatives[slot < 24 ? 0 : 1].push({
-              id: id(),
-              landmark: landmark.id,
-              image: p,
-              enabled: true,
-              origin: "model",
-              confidence: c,
-            });
-        }
-    alternatives.sort((a, b) => {
-      const aa = align(a),
-        bb = align(b);
-      return bb.inliers.length - aa.inliers.length || b.length - a.length;
-    });
-    const anchors = alternatives[0];
-    Object.values(values).forEach((t) => t.dispose());
-    values = undefined;
-    await current.release();
-    current = undefined;
-    const warnings = [
-      "Automatic alignment has not passed the independent real-photo benchmark · Review all proposed landmarks",
-    ];
-    let contacts: Contact[] = [],
-      provider = court.provider;
-    try {
+    if (!loaded.has(COURT_MODEL.file))
       send({
         type: "progress",
         message:
-          "Finding people and possible ankle contacts · Grounding still needs your review",
+          "Downloading and checking the court model · First use can take a moment",
       });
-      const person = await session(PERSON_MODEL);
-      current = person.session;
-      values = await run(person, tensor, (s) => {
-        current = s;
-      });
-      if (person.provider === "wasm") provider = "wasm";
-      const raw = output(values[person.session.outputNames[0]], 56);
-      const candidates: {
-        modelIndex: number;
-        box: [number, number, number, number];
-        score: number;
-        foot: { x: number; y: number };
-        proposalAnkles: Point[];
-        proposalAnkleKeypointCount: 1 | 2;
-        proposalAnkleOutsideBoxWithinMargin: boolean;
-        boxImageEdges: PhotoEdge[];
-      }[] = [];
-      let rejectedAnkleProposals = 0,
-        personBoxesWithoutAnkles = 0,
-        validPersonBoxes = 0;
-      for (let i = 0; i < raw.n; i++) {
-        const score = raw.values[4 * raw.n + i];
-        if (!validConfidence(score)) {
-          rejectedPersonPredictions++;
-          continue;
-        }
-        if (score < 0.4) continue;
-        const x = raw.values[i],
-          y = raw.values[raw.n + i],
-          w = raw.values[2 * raw.n + i],
-          h = raw.values[3 * raw.n + i];
-        const content = feed.contentBounds;
-        if (w <= 0 || h <= 0) continue;
-        const left = x - w / 2,
-          top = y - h / 2,
-          right = x + w / 2,
-          bottom = y + h / 2,
-          overlapWidth = Math.min(right, content.right) - Math.max(left, content.left),
-          overlapHeight = Math.min(bottom, content.bottom) - Math.max(top, content.top);
-        // Require at least one model pixel on each axis and 5% of the box area.
-        if (
-          overlapWidth < 1 ||
-          overlapHeight < 1 ||
-          (overlapWidth * overlapHeight) / (w * h) < 0.05
-        )
-          continue;
-        if (
-          x < content.left ||
-          x > content.right ||
-          y < content.top ||
-          y > content.bottom
-        )
-          continue;
-        const boxImageEdges: PhotoEdge[] = [];
-        if (top <= content.top) boxImageEdges.push("top");
-        if (bottom >= content.bottom) boxImageEdges.push("bottom");
-        if (left <= content.left) boxImageEdges.push("left");
-        if (right >= content.right) boxImageEdges.push("right");
-        const tl = feed.map(left, top),
-          br = feed.map(right, bottom),
-          box: [number, number, number, number] = [
-            Math.max(0, tl.x),
-            Math.max(0, tl.y),
-            Math.min(1, br.x),
-            Math.min(1, br.y),
-          ];
-        if (box[2] <= box[0] || box[3] <= box[1]) continue;
-        validPersonBoxes++;
-        const ankles = [15, 16].flatMap((j) => {
-          const confidence = raw.values[(7 + j * 3) * raw.n + i];
-          if (!validConfidence(confidence)) {
-            rejectedAnkleConfidences++;
-            return [];
-          }
-          const p = feed.map(
-            raw.values[(5 + j * 3) * raw.n + i],
-            raw.values[(6 + j * 3) * raw.n + i],
-          );
-          return (
-            confidence >= ANKLE_KEYPOINT_CONFIDENCE &&
-            valid(p)
-          )
-            ? [p]
-            : [];
-        });
-        if (!ankles.length) {
-          personBoxesWithoutAnkles++;
-          continue;
-        }
-        const boxWidth = box[2] - box[0],
-          boxHeight = box[3] - box[1],
-          // Allow a small 5% of box size for keypoint/box edge disagreement.
-          marginX = boxWidth * 0.05,
-          marginY = boxHeight * 0.05;
-        if (
-          ankles.some(
-            (p) =>
-              p.x < box[0] - marginX ||
-              p.x > box[2] + marginX ||
-              p.y < box[1] - marginY ||
-              p.y > box[3] + marginY,
-          )
-        ) {
-          rejectedAnkleProposals++;
-          continue;
-        }
-        const proposalAnkleOutsideBoxWithinMargin = ankles.some(
-          (p) =>
-            p.x < box[0] ||
-            p.x > box[2] ||
-            p.y < box[1] ||
-            p.y > box[3],
+    const pixels = read(r.image),
+      courtModel = await model(COURT_MODEL);
+    send({
+      type: "progress",
+      message: `Finding the court lines · ${processor(courtModel.provider)}`,
+    });
+    const { fit, close } = await searchCourt(
+      pixels,
+      async (input: NetInput) => {
+        const out = await run(
+          courtModel,
+          input.data,
+          input.width,
+          input.height,
         );
-        candidates.push({
-          modelIndex: i,
-          box,
-          score,
-          proposalAnkles: ankles,
-          proposalAnkleKeypointCount: ankles.length === 1 ? 1 : 2,
-          proposalAnkleOutsideBoxWithinMargin,
-          boxImageEdges,
-          foot: {
-            x: ankles.reduce((s, p) => s + p.x, 0) / ankles.length,
-            y: Math.max(...ankles.map((p) => p.y)),
-          },
-        });
-      }
-      candidates.sort(
-        (a, b) => b.score - a.score || a.modelIndex - b.modelIndex,
+        return out.data;
+      },
+      r.court,
+      r.likely,
+    );
+    const landmarks = (f: typeof fit) =>
+      f ? anchorsFromFit(f, pixels.width, pixels.height) : [];
+    let anchors: Anchor[] = landmarks(fit),
+      otherHalf: Anchor[] = [];
+    const recognition = fit && anchors.length ? recognitionOf(fit) : null,
+      warnings: string[] = [];
+    if (!recognition)
+      warnings.push(
+        "No reliable court lines found in this picture · Place four floor landmarks by hand, or pick the court type and try again",
       );
-      let overlapSuppressedCandidates = 0;
-      const overlapReviewContacts = new Map<string, Contact>();
-      for (const c of candidates) {
-        const overlappingContacts = contacts.filter((k) => {
-          const b = k.box!,
-            a = c.box,
-            inter =
-              Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])) *
-              Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
-          return (
-            inter /
-              ((a[2] - a[0]) * (a[3] - a[1]) +
-                (b[2] - b[0]) * (b[3] - b[1]) -
-                inter) >
-            0.45
-          );
+    else if (recognition.level === "weak")
+      warnings.push(
+        "Only a little of the court could be matched · Check the overlay closely before using it",
+      );
+    if (recognition && close)
+      warnings.push(
+        `The lines fit these markings nearly as well: ${COURTS[close].label} · Pick the type under Court if you know it`,
+      );
+    let contacts: Contact[] = [],
+      provider = courtModel.provider;
+    try {
+      if (!loaded.has(PERSON_MODEL.file))
+        send({
+          type: "progress",
+          message: "Downloading and checking the player model",
         });
-        if (overlappingContacts.length > 0) {
-          overlapSuppressedCandidates++;
-          overlappingContacts.forEach((contact) =>
-            overlapReviewContacts.set(contact.id, contact),
+      const personModel = await model(PERSON_MODEL);
+      send({
+        type: "progress",
+        message: `Finding players and their feet · ${processor(personModel.provider)}`,
+      });
+      // A trusted court view tells players from the crowd
+      const onCourt =
+        fit && recognition && recognition.level !== "weak"
+          ? courtFilter(fit, pixels)
+          : undefined;
+      const people = await findPeople(
+        pixels,
+        async (input) => {
+          const { data, dims } = await run(
+            personModel,
+            input,
+            PERSON_SIZE,
+            PERSON_SIZE,
           );
-          continue;
-        }
-        if (contacts.length === 40) {
-          warnings.push(
-            "More people were found than the 40-contact limit · Remove spectators and add missing court players manually",
-          );
-          break;
-        }
-        contacts.push({
-          id: id(),
-          label: nextContactLabel(contacts),
-          image: c.foot,
-          status: "uncertain",
-          box: c.box,
-          proposalAnkles: c.proposalAnkles,
-          proposalAnkleKeypointCount: c.proposalAnkleKeypointCount,
-          proposalAnkleOutsideBoxWithinMargin:
-            c.proposalAnkleOutsideBoxWithinMargin,
-          boxImageEdges: c.boxImageEdges,
-          boxTouchesImageEdge: c.boxImageEdges.length > 0,
-        });
-      }
-      if (overlapSuppressedCandidates > 0) {
-        const players = [...overlapReviewContacts.values()]
-          .map((contact) => `Player ${contact.label}`)
-          .join(", ");
-        warnings.push(
-          `Near-duplicate review · ${overlapSuppressedCandidates} person candidate${overlapSuppressedCandidates === 1 ? " was" : "s were"} skipped across overlapping accepted contacts ${players} · Check for a nearby player the detector may have missed`,
-        );
-      }
-      if (rejectedAnkleProposals > 0) {
-        warnings.push(
-          `${rejectedAnkleProposals} ankle proposal${rejectedAnkleProposals === 1 ? " was" : "s were"} rejected because at least one predicted ankle fell outside the accompanying person box (5% size margin) · Review contacts manually`,
-        );
-      }
-      if (personBoxesWithoutAnkles > 0) {
-        warnings.push(
-          `${personBoxesWithoutAnkles} valid person box${personBoxesWithoutAnkles === 1 ? " had" : "es had"} no usable ankle keypoint at confidence ${ANKLE_KEYPOINT_CONFIDENCE} or higher · Review the photo and add any missing court players manually`,
-        );
-      }
-      if (validPersonBoxes === 0) {
-        warnings.push(
-          "No usable person boxes detected · None passed confidence and photo-boundary checks · Add player contacts manually",
-        );
-      }
-      const edgeContacts = contacts.filter((c) => c.boxTouchesImageEdge);
-      if (edgeContacts.length > 0) {
-        const bottomEdges = edgeContacts.filter((c) =>
-          c.boxImageEdges?.includes("bottom"),
-        ).length;
-        warnings.push(
-          `Photo-edge review · ${edgeContacts.length} contact box${edgeContacts.length === 1 ? " touches" : "es touch"} the photo boundary · ${bottomEdges} reach the bottom edge and may crop shoes · Exact sides appear in each contact row`,
-        );
-      }
+          if (
+            dims.length !== 3 ||
+            dims[0] !== 1 ||
+            dims[1] !== PERSON_CHANNELS ||
+            dims[2] < 1 ||
+            dims[2] > 20000 ||
+            data.length !== PERSON_CHANNELS * dims[2] ||
+            !data.every(Number.isFinite)
+          )
+            throw new RangeError("Invalid player predictions");
+          return { values: data, n: dims[2] };
+        },
+        {
+          region: fit && recognition ? courtArea(fit, pixels) : null,
+          playerHeight: fit && recognition ? playerHeight(fit, pixels) : null,
+          onCourt,
+        },
+      );
+      contacts = people.contacts;
+      warnings.push(...people.warnings);
+      if (personModel.provider === "wasm") provider = "wasm";
     } catch (e) {
       warnings.push(
         e instanceof Error && e.name === "TimeoutError"
           ? `Player proposals unavailable · ${e.message}`
-          : "Player proposals unavailable · Add contacts manually",
+          : "Player proposals unavailable · Add contacts by hand",
       );
     }
-    const rejectedConfidences = [
-      [rejectedCourtPredictions, "court prediction"],
-      [rejectedLandmarkConfidences, "floor landmark confidence"],
-      [rejectedPersonPredictions, "person prediction"],
-      [rejectedAnkleConfidences, "ankle keypoint confidence"],
-    ] as const;
-    const skipped = rejectedConfidences
-      .filter(([count]) => count > 0)
-      .map(([count, label]) =>
-        `${count} ${label}${count === 1 ? "" : "s"}`,
+    // A whole court in view can be read from either basket
+    if (fit && recognition && showsOtherHalf(fit)) {
+      otherHalf = landmarks(turnFit(fit));
+      const busier = busierHalf(
+        fit,
+        contacts.map((c) => c.image),
+        pixels,
       );
-    if (skipped.length)
-      warnings.push(
-        `Model confidence review · Skipped ${skipped.join(", ")} outside 0–1 · Valid proposals kept · Review landmarks and contacts`,
-      );
-    send({ type: "result", anchors, contacts, provider, warnings } as Payload);
+      if (otherHalf.length && busier !== fit)
+        [anchors, otherHalf] = [otherHalf, anchors];
+    }
+    send({
+      type: "result",
+      anchors,
+      ...(otherHalf.length ? { otherHalf } : {}),
+      contacts,
+      provider,
+      warnings: warnings.slice(0, 10),
+      ...(recognition && fit ? { court: fit.court, recognition } : {}),
+    });
   } catch (e) {
     send({
       type: "error",
       message:
         e instanceof Error
-          ? e.message
+          ? e.message.slice(0, 1000)
           : "Automatic alignment interrupted · Manual landmarks remain available",
     });
   } finally {
-    try {
-      if (values)
-        for (const t of Object.values(values)) {
-          try {
-            t.dispose();
-          } catch {
-            // Continue releasing the remaining resources
-          }
-        }
-    } catch {
-      // A damaged output map must not block the other cleanup steps
-    }
-    try {
-      tensor?.dispose();
-    } catch {
-      // Continue cleanup even if tensor disposal fails
-    }
-    try {
-      await current?.release();
-    } catch {
-      // Continue cleanup even if the inference session cannot release
-    }
     try {
       r.image.close();
     } catch {

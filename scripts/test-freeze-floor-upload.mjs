@@ -6,7 +6,7 @@ const require = createRequire(
 const { chromium, expect } = require("@playwright/test");
 const browser = await chromium.launch({
   executablePath:
-    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
   headless: true,
   args: process.env.FREEZE_FLOOR_CPU
     ? ["--disable-webgpu", "--disable-gpu"]
@@ -64,7 +64,28 @@ const recovered = await page.evaluate(async (asset) => {
   return { digest, sentinel: await sentinel?.text() };
 }, COURT_MODEL);
 expect(recovered).toEqual({ digest: COURT_MODEL.sha256, sentinel: "keep" });
+// The empty arena shot is matched on its own, with landmarks to correct
+await expect(page.locator(".ff-status")).toContainText("Check alignment");
+await expect(page.locator(".ff-notice")).toContainText("court lines found");
+// The arena shows a whole court · Either half can be inspected, and Undo returns
+const markers = () => page.locator(".ff-photo>svg circle").evaluateAll((all) => all.map((c) => c.getAttribute("cx")).join(" "));
+const half = page.getByRole("button", { name: "Other half", exact: true });
+await expect(half).toBeVisible();
+const firstHalf = await markers();
+expect(firstHalf.length).toBeGreaterThan(20);
+await half.click();
+await expect(page.locator(".ff-notice")).toContainText("Showing the other half");
+await expect(page.locator(".ff-status")).toContainText("Check alignment");
+expect(await markers()).not.toBe(firstHalf);
+await half.click();
+await expect.poll(markers).toBe(firstHalf);
+await page.getByRole("button", { name: "Undo floor edit", exact: true }).click();
+await page.getByRole("button", { name: "Undo floor edit", exact: true }).click();
+await expect.poll(markers).toBe(firstHalf);
 // Remove automatic proposals to exercise manual alignment independently.
+const inspector = page.locator("details", { hasText: "Correct alignment & player contacts" });
+if (!(await inspector.evaluate((d) => d.open))) await inspector.locator("summary").first().click();
+expect(await page.getByRole("button", { name: /^Delete landmark / }).count()).toBeGreaterThan(3);
 while (await page.getByRole("button", { name: /^Delete landmark / }).count())
   await page
     .getByRole("button", { name: /^Delete landmark / })

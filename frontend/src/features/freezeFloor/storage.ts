@@ -83,6 +83,18 @@ function valid(v: unknown): v is StoredProject {
     return false;
   }
 }
+function idOf(v: unknown): unknown {
+  return (v as Partial<StoredProject> | null | undefined)?.project?.id;
+}
+/** Bytes a stored record uses, measured as far as a damaged record allows */
+function bytesOf(v: unknown): number {
+  if (!v || typeof v !== "object") return 0;
+  const { image, project } = v as Partial<StoredProject>;
+  return (
+    (image instanceof Blob ? image.size : 0) +
+    new Blob([JSON.stringify(project) ?? ""]).size
+  );
+}
 export async function listProjects(): Promise<ProjectListing> {
   const db = await open();
   try {
@@ -233,19 +245,20 @@ export async function saveProject(
         }
       };
       request.onsuccess = () => {
-        const records: unknown = request.result;
-        if (!Array.isArray(records) || !records.every(valid)) {
-          abortWith(
-            Error(
-              "A saved entry could not be checked safely · No saved entries were changed · Your open project remains available",
-            ),
-          );
-          return;
-        }
         try {
-          const checked = records as StoredProject[],
-            stored = checked.find((s) => s.project.id === value.project.id),
-            others = checked.filter((s) => s.project.id !== value.project.id);
+          // Damaged entries stay untouched and still use library space, so one
+          // unreadable record never blocks saving the others
+          const records: unknown[] = request.result,
+            stored = records.find((v) => idOf(v) === value.project.id),
+            others = records.filter((v) => v !== stored);
+          if (stored !== undefined && !valid(stored)) {
+            abortWith(
+              Error(
+                "The saved copy of this project is damaged and was kept for recovery · Your edits are still here · Download a PNG to keep them",
+              ),
+            );
+            return;
+          }
           if (
             expectedRevision === null
               ? stored !== undefined
@@ -265,15 +278,7 @@ export async function saveProject(
             return;
           }
           const bytes =
-            others.reduce(
-              (s, v) =>
-                s +
-                v.image.size +
-                new Blob([JSON.stringify(v.project)]).size,
-              0,
-            ) +
-            value.image.size +
-            new Blob([JSON.stringify(value.project)]).size;
+            others.reduce<number>((s, v) => s + bytesOf(v), 0) + bytesOf(value);
           if (bytes > MAX_LIBRARY_BYTES) {
             abortWith(
               Error("Private library exceeds 200 MiB · Delete a project first"),
