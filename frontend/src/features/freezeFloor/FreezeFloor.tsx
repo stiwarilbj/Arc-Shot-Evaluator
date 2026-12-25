@@ -32,7 +32,8 @@ import { FloorScene } from "./FloorScene";
 import { TeamDot, TeamKey } from "./TeamKey";
 import {
   byTeam,
-  facesOtherWay,
+  joinColors,
+  sidesAgainst,
   swapSides,
   TEAM_NAMES,
   teamSummary,
@@ -965,13 +966,13 @@ export default function FreezeFloor({ active }: { active: boolean }) {
       const earlier =
           projectValue.teamColors ??
           (projectValue.videoFrame ? clipTeams.current : null),
-        sides = facesOtherWay(result.teamColors, earlier)
-          ? swapSides(result)
-          : result,
+        facing = sidesAgainst(result.teamColors, earlier),
+        sides = facing === "swapped" ? swapSides(result) : result,
         merged = mergeContactProposals(
           projectValue.contacts,
           sides.contacts,
           projectValue,
+          !!facing,
         );
       const next: FloorProject = {
         ...projectValue,
@@ -979,8 +980,11 @@ export default function FreezeFloor({ active }: { active: boolean }) {
         contacts: merged.contacts,
         reviewed: mine ? projectValue.reviewed : false,
       };
-      if (sides.teamColors && !projectValue.teamColors)
-        next.teamColors = (merged.swapped ? swapSides(sides) : sides).teamColors;
+      if (sides.teamColors)
+        next.teamColors = joinColors(
+          projectValue.teamColors,
+          (merged.swapped ? swapSides(sides) : sides).teamColors,
+        );
       if (!mine) {
         if (result.court) next.court = result.court;
         if (found.length && result.recognition)

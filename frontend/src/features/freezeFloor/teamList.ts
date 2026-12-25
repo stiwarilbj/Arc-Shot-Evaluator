@@ -31,15 +31,22 @@ export const swapSides = ({ contacts, teamColors }: Sides): Sides => ({
     ? { teamColors: { home: teamColors.away, away: teamColors.home } }
     : {}),
 });
-/** Whether the same two uniforms sit on opposite sides in another frame */
-export function facesOtherWay(found?: TeamColors, earlier?: TeamColors | null) {
-  if (!found || !earlier) return false;
-  const same = (a?: string, b?: string) => Number(!!a && a === b);
-  return (
-    same(found.home, earlier.away) + same(found.away, earlier.home) >
-    same(found.home, earlier.home) + same(found.away, earlier.away)
-  );
+/** Whether uniforms keep the sides they had before · Undefined when they cannot tell */
+export function sidesAgainst(found?: TeamColors, earlier?: TeamColors | null) {
+  if (!found || !earlier) return undefined;
+  const same = (a?: string, b?: string) => Number(!!a && a === b),
+    kept = same(found.home, earlier.home) + same(found.away, earlier.away),
+    crossed = same(found.home, earlier.away) + same(found.away, earlier.home);
+  return kept === crossed ? undefined : kept > crossed ? "same" : "swapped";
 }
+/** Colors already known stay · A side seen for the first time adds its own */
+export const joinColors = (
+  known?: TeamColors,
+  found?: TeamColors,
+): TeamColors => ({
+  home: known?.home ?? found?.home,
+  away: known?.away ?? found?.away,
+});
 // What the sorting found, for the message after a picture is read
 export function teamSummary({ contacts, teamColors }: Sides) {
   const home = teamCount(contacts, "home"),

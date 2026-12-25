@@ -242,6 +242,15 @@ try {
   assert.deepEqual((await paints()).photo.slice(0, 4).map((v) => v.split(":")[0]), ["away", "away", "home", "home"]);
   for (let i = 0; i < 9; i++) await page.getByRole("button", { name: "Undo floor edit" }).click();
   assert.deepEqual((await paints()).photo.slice(0, 4), [HOME, HOME, RED, RED]);
+  // One corrected player is not a swap · New players keep their own side, and
+  // a side first seen in a later search brings its color
+  await sample();
+  await propose({ contacts: [squad[0]], teamColors: { home: "white" } });
+  await page.getByLabel("Player 1 team").selectOption("away");
+  await propose({ ...answer, contacts: squad.map((c) => ({ ...c, id: `next-${c.id}` })) });
+  assert.deepEqual((await paints()).photo.slice(0, 4), [RED, HOME, RED, RED]);
+  await sample();
+  await propose(answer);
   // One player moved by hand stays moved through saving and reopening
   await page.getByLabel("Player 5 team").selectOption("away");
   await expect(groups.locator("h4")).toHaveText(["Home 2", "Away 3"]);

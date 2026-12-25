@@ -37,6 +37,8 @@ export function mergeContactProposals(
   existing: Contact[],
   proposals: Contact[],
   image: ImageSize,
+  // Uniform colors already settled which side is which
+  sidesKnown = false,
 ) {
   if (
     !Number.isFinite(image.width) ||
@@ -70,14 +72,14 @@ export function mergeContactProposals(
       ? match
       : undefined;
   });
-  // Teams swapped by hand stay swapped for the players a new look adds
+  // Without colors to go by, teams swapped by hand show in the matched players
   const agreement = matched.reduce((sum: number, match, i) => {
     const mine = match === undefined ? undefined : existing[match].team,
       theirs = proposals[i].team;
     if (!mine || !theirs || mine === "other" || theirs === "other") return sum;
     return sum + (mine === theirs ? 1 : -1);
   }, 0);
-  const swapped = agreement < 0;
+  const swapped = !sidesKnown && agreement < 0;
   if (swapped)
     proposals = proposals.map((c) =>
       c.team ? { ...c, team: swapTeam(c.team) } : c,

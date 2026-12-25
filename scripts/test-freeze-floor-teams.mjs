@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mergeContactProposals } from "../frontend/src/features/freezeFloor/contactProposals.ts";
 import { hasProjectChanges } from "../frontend/src/features/freezeFloor/projectChanges.ts";
 import { findPeople } from "../frontend/src/features/freezeFloor/people.ts";
-import { byTeam, facesOtherWay, swapSides, teamSummary } from "../frontend/src/features/freezeFloor/teamList.ts";
+import { byTeam, joinColors, sidesAgainst, swapSides, teamSummary } from "../frontend/src/features/freezeFloor/teamList.ts";
 import { awayPaint, colorName, HOME_PAINT, isTeamColor, readUniforms, sortTeams, swapTeam, teamPaint, toLab } from "../frontend/src/features/freezeFloor/teams.ts";
 import { newProject, validateProject, validResponse } from "../frontend/src/features/freezeFloor/types.ts";
 
@@ -140,12 +140,18 @@ assert.equal(teamSummary({ contacts: [person("1")] }), "");
   assert.equal("teamColors" in swapSides({ contacts: squad }), false);
 }
 // A later frame of the same clip keeps each uniform on its earlier side
-assert.equal(facesOtherWay({ home: "white", away: "blue" }, { home: "blue", away: "white" }), true);
-assert.equal(facesOtherWay({ home: "white", away: "black" }, { home: "blue", away: "white" }), true);
-assert.equal(facesOtherWay({ home: "red", away: "yellow" }, { home: "yellow", away: "red" }), true);
-assert.equal(facesOtherWay({ home: "white", away: "blue" }, { home: "white", away: "blue" }), false);
-assert.equal(facesOtherWay({ home: "white", away: "blue" }, null), false);
-assert.equal(facesOtherWay(undefined, { home: "white" }), false);
+assert.equal(sidesAgainst({ home: "white", away: "blue" }, { home: "blue", away: "white" }), "swapped");
+assert.equal(sidesAgainst({ home: "white", away: "black" }, { home: "blue", away: "white" }), "swapped");
+assert.equal(sidesAgainst({ home: "red", away: "yellow" }, { home: "yellow", away: "red" }), "swapped");
+assert.equal(sidesAgainst({ home: "white", away: "blue" }, { home: "white", away: "blue" }), "same");
+assert.equal(sidesAgainst({ home: "yellow", away: "blue" }, { home: "orange", away: "purple" }), undefined);
+assert.equal(sidesAgainst({ home: "white", away: "blue" }, null), undefined);
+assert.equal(sidesAgainst(undefined, { home: "white" }), undefined);
+// A side first seen in a later search brings its color, and known colors stay
+assert.deepEqual(joinColors({ home: "white" }, { home: "white", away: "red" }), { home: "white", away: "red" });
+assert.deepEqual(joinColors({ home: "white", away: "red" }, { home: "white", away: "orange" }), { home: "white", away: "red" });
+assert.deepEqual(joinColors(undefined, { home: "white", away: "red" }), { home: "white", away: "red" });
+assert.equal(JSON.stringify(joinColors({ home: "white" }, { home: "white" })), JSON.stringify({ home: "white" }), "an unchanged search is no edit");
 
 // Looking again keeps teams picked by hand and follows a swap
 const again = (c, team) => ({ ...c, id: `again-${c.id}`, team });
@@ -159,6 +165,9 @@ const again = (c, team) => ({ ...c, id: `again-${c.id}`, team });
   const added = mergeContactProposals(flipped, [...before.map((c) => again(c, c.team)), person("7", "home"), person("8", "other")], image);
   assert.equal(added.swapped, true);
   assert.deepEqual(added.contacts.map((c) => c.team), ["away", "away", "home", "away", "other"]);
+  // One corrected player is no swap once the colors confirm the sides
+  const lone = [{ ...person("1", "home"), team: "away" }], found = [again(person("1"), "home"), person("5", "home")];
+  assert.deepEqual(mergeContactProposals(lone, found, image, true).contacts.map((c) => c.team), ["away", "home"]);
   // Contacts from before teams existed gain one without losing anything else
   const old = { ...person("1"), status: "grounded" };
   assert.deepEqual(mergeContactProposals([old], [again(old, "away")], image).contacts, [{ ...old, team: "away" }]);
