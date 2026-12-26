@@ -18,7 +18,7 @@ Starting weights: timm mobilenetv3_large_100 and mobilenetv3_small_100 ImageNet 
 https://github.com/huggingface/pytorch-image-models
 Training photographs: Open Images V7 — each photograph Creative Commons Attribution 2.0
 Author, title and source page of every training photograph: scripts/freeze-floor-player-model/credits.csv in the source repository
-Also trained on the Knicks photograph and frames of the video examples credited below
+Also trained on the Knicks photograph and frames of the Kobe Bryant and Mad Ants video examples credited below
 Training and export code: scripts/freeze-floor-player-model in the source repository
 
 The person-pose checkpoint is the existing local Ultralytics YOLO11n-pose asset — GNU Affero General Public License v3.0
@@ -54,8 +54,19 @@ videos/mad-ants-wide.mp4 — 105–110 seconds
 Commons declares the creator's YouTube CC BY license; its external-license review is pending
 Commons documents removal of original music of unknown provenance; the downloaded source has no audio
 
+2012-07-29-olympics-basketball — acme — Creative Commons Attribution 2.0
+https://www.flickr.com/photos/35034350386@N01/7914134908/
+https://creativecommons.org/licenses/by/2.0/
+Prepared files and source intervals
+videos/usa-france-half-court.mp4 — 0–4.5 seconds
+videos/usa-france-packed-paint.mp4 — 12–16.5 seconds
+videos/usa-france-fast-break.mp4 — 17.3–21.8 seconds
+videos/usa-france-screen.mp4 — 22.8–27.3 seconds
+License recorded in the YFCC100M dataset; the file came from the public Multimedia Commons copy of that dataset
+The license covers the footage; event names, logos, and team marks in view belong to their owners
+
 All examples were trimmed, re-encoded as H264 MP4, and stripped of audio and source metadata
 JPEG thumbnails are derived from those examples
 Intervals, source and prepared checksums, and license evidence: provenance.json
-NBA warmup and G League footage are examples for choosing stills, not reviewed automatic alignments
+NBA warmup, G League, and Olympic footage are examples for choosing stills, not reviewed automatic alignments
 Each captured still requires its own alignment and contact review

@@ -223,7 +223,11 @@ export type Look = {
   player: number; // How much someone is dressed to play, from 0 to 1
   kit: number[]; // Teammates get similar numbers here and opponents do not
 };
-export type Standing = Look & { floor: number }; // Court floor near the feet, 0 to 1
+export type Standing = Look & {
+  floor: number; // Court floor near the feet, 0 to 1
+  // Partly covered or found late · Joins a side without deciding what it wears
+  follows?: boolean;
+};
 const DRESSED = 0.5,
   // Without one clear player, a picture shows a crowd and not a game
   CERTAIN = 0.85,
@@ -254,8 +258,10 @@ export function sortTeams(
     ),
     dressed = readable.filter((p) => p.player >= DRESSED),
     standing = dressed.filter((p) => p.floor >= ON_FLOOR),
+    leading = standing.filter((p) => !p.follows),
     // Players clearly on the court show what the teams wear
-    clear = standing.length > 1 ? standing : dressed;
+    clear =
+      leading.length > 3 ? leading : standing.length > 1 ? standing : dressed;
   if (dressed.length < 2 || !dressed.some((p) => p.player >= CERTAIN))
     return null;
   // One player stands for each side · The picks leave everyone else closest

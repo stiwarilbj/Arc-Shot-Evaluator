@@ -76,10 +76,25 @@ Every player on a photograph or paused frame carries a small label that says whe
 - **The number** matches the player’s marker, the overhead court, and the player list
 - **The spot** is one of Restricted area, Paint, Free-throw line, High post, Left or Right elbow, baseline, mid-range, corner, or wing, Top of the key, or Near half court · Left and right are seen facing the basket · People just past a line read Baseline or Left or Right sideline, and those farther away Other half or Off the court
 - **The distance** from the hoop, in feet or meters, appears once you confirm the overlay
-- **A question mark**, on a label with a dashed outline, means that the spot is a rough guess: the feet are marked hidden or airborne, or the player stands outside the floor enclosed by the landmarks · No distance is shown
+- **A question mark**, on a label with a dashed outline, means that the spot is a rough guess: the feet are hidden behind someone or marked airborne, or the player stands outside the floor enclosed by the landmarks · No distance is shown
 - **A number alone** means that no court is matched yet, so the spot is unknown
 
 A label can only be as good as the alignment and the foot marker behind it · Moving either one updates it at once · Labels sit above the head, move aside when players bunch up, and turn see-through while you point at them, so you can still reach what is underneath · They never count as an edit · The PNG download includes them while they are on, but moving video never does
+
+## Players who overlap
+
+Players bunched under the basket or set for a screen are looked at again, larger, in up to five places in the picture, busiest first · Each body counts once, so a closer look can add a player and never moves anyone already found
+
+- **When a player hides another player’s feet**, the spot is worked out from the shoulders, hips, and any visible knees · The marker is a hollow ring in the team’s color, the label gets a question mark without a distance, and a notice names the players · Drag the marker to correct the spot, then set the contact to grounded if you are sure
+- **Only a player of about the same size counts as standing in front** · Someone seated behind the court, or anyone who is not clearly dressed to play, is not placed this way
+- **A player seen late or half covered joins a team** without changing what the app thinks each team wears
+
+Compared with a slower and more accurate person detector on 67 frames from seven game and practice clips on 26 December 2026, the search now finds 126 of 136 overlapping players · The previous version found 120 · The rules were developed on these frames, so new footage may do worse · By eye, nearly all of the added players were placed sensibly and put on the right team
+
+- **Someone almost completely covered** can still be missed · Try the frame just before or after
+- **When the player in front covers most of a shirt**, the hidden player can be put on that player’s team · Change it in **Player contacts**
+- **Players whose feet are outside the picture** are left out, because there is no floor spot to mark
+- **Someone on the bench right behind the play** can be counted as a player
 
 ## Teams
 
@@ -103,24 +118,24 @@ The search first judges who is dressed to play · The players standing on the co
 
 Players are left unsorted, without team colors, when fewer than two people are dressed to play, when nobody clearly is, or when the team model could not be loaded, which a notice reports · Players you add by hand, and projects saved before teams existed, also start unsorted
 
-Checked by eye on 25 December 2026 on 111 basketball photographs that were set aside from training and labeled before any sorting result was seen:
+Checked by eye on 26 December 2026 on 111 basketball photographs that were set aside from training and labeled before any sorting result was seen · The same photographs have been used for earlier checks, and one mistake they showed was corrected before this count:
 
 | Version | Players on the right team | Others put on a team by mistake | Pictures without a mistake |
 | --- | --- | --- | --- |
-| Current | 326 of 345 | 30 of 200 | 85 of 111 |
+| Current | 326 of 345 | 30 of 200 | 84 of 111 |
 | Previous, by clothing colors alone | 297 of 345 | 135 of 200 | 45 of 111 |
 
-The counts cover people the previous version already found · The current one left out 93 of the 200 others as spectators and none of the players, and found 21 more people, about 15 of them players · Where neither team wears white, only the split between the teams was judged · People who could not be judged by eye, players in unclear uniforms, and substitutes on the bench are not counted
+The counts cover people the previous version already found · The current one left out 94 of the 200 others as spectators and one of the players, and found 55 more people, a little over half of them players · Where neither team wears white, only the split between the teams was judged · People who could not be judged by eye, players in unclear uniforms, and substitutes on the bench are not counted
 
 - **Cheerleaders, photographers in bibs, and children in gym clothes** can look dressed to play · They are the most common mistake now
-- **Players in warm-ups or T-shirts, and dark, blurred, or half-hidden players**, can be taken for bystanders
+- **Players in warm-ups or T-shirts, and dark or blurred players**, can be taken for bystanders
 - **Two teams in similar colors** and colored light still cause mistakes
 
 Sorting runs on your device as part of the same search · It asks whether someone is dressed to play and in which uniform, and never who they are
 
 ## Pause a video and inspect the court
 
-Open **Example videos** for four short, locally hosted clips, or **Upload video** for your own · The video plays in the photograph panel, beside the overhead court
+Open **Example videos** for eight short, locally hosted clips, or **Upload video** for your own · The video plays in the photograph panel, beside the overhead court
 
 | Example | Length | Source |
 | --- | --- | --- |
@@ -128,8 +143,12 @@ Open **Example videos** for four short, locally hosted clips, or **Upload video*
 | Mad Ants vs Drive · Possession | 4.5 seconds | Tamara Chaos-Events · [CC BY 3.0](https://commons.wikimedia.org/wiki/File:Mad_Ants_VS_Drive.webm) · source 16.5–21 seconds |
 | Mad Ants vs Drive · Free throw | 3.5 seconds | Same source · 30.5–34 seconds |
 | Mad Ants vs Drive · Wide view | 5 seconds | Same source · 105–110 seconds |
+| USA vs France · Half-court set | 4.5 seconds | acme · [CC BY 2.0](https://www.flickr.com/photos/35034350386@N01/7914134908/) · source 0–4.5 seconds |
+| USA vs France · Crowded paint | 4.5 seconds | Same source · 12–16.5 seconds |
+| USA vs France · Fast break | 4.5 seconds | Same source · 17.3–21.8 seconds |
+| USA vs France · Ball screen | 4.5 seconds | Same source · 22.8–27.3 seconds |
 
-The Mad Ants–Drive footage is a G League game, with NBA-sized court markings · Examples are trimmed, muted H264 copies of two source videos, totaling approximately 4.8 MiB · They are playback examples, not reviewed calibrations or independent benchmark samples · The source pages, license evidence, modifications, source intervals, and pinned file checksums are recorded in `frontend/public/freeze-floor/provenance.json` and `NOTICE.txt`
+The Mad Ants–Drive footage is a G League game, with NBA-sized court markings · The USA–France footage is a 2012 Olympic game on a FIBA court, with the USA in white, and **Crowded paint** and **Ball screen** show how overlapping players are handled · Examples are trimmed, muted H264 copies of three source videos, totaling approximately 8.4 MiB · They are playback examples, not reviewed calibrations or independent benchmark samples · The source pages, license evidence, modifications, source intervals, and pinned file checksums are recorded in `frontend/public/freeze-floor/provenance.json` and `NOTICE.txt`
 
 Only the selected clip downloads · Downloads are size-bounded and checksum-verified · Interrupted or invalid downloads leave the current project intact and can be retried · Source credits carry into inspected frames and combined PNG exports
 
@@ -176,7 +195,7 @@ Court-to-image fitting uses normalized DLT and SVD through pinned `ml-matrix` 6.
 
 - Court model: a compact network trained for this app, about 6 million parameters and 12 MB · For every small patch of the picture it answers whether that is court floor, which painted line runs through it, and where on the court it lies · Input is RGB with a 512-pixel long side
 - The app then looks for the one camera view of the six court types that explains those answers, pulls it onto the detected lines, and sharpens it on the paint in the picture itself · When the court fills only part of a photograph, a second closer look follows · With too little agreement the app reports that no reliable lines were found instead of guessing · NBA and FIBA courts differ by about 2%, so when another type fits nearly as well the notice names it
-- Person model: the existing local YOLO11n pose ONNX asset at 640 pixels square, with neutral 114 letterbox padding · A matched court says how tall a player should look, so distant players get up to six closer looks · Ankles suggest contacts and never establish grounding
+- Person model: the existing local YOLO11n pose ONNX asset at 640 pixels square, with neutral 114 letterbox padding · A matched court says how tall a player should look, so distant players get up to six closer looks, and overlapping players up to five more · Ankles suggest contacts and never establish grounding · Feet hidden behind another player are placed about 1.2 torso lengths plus half the thigh below the hips, and saved as hidden
 - Player model: two compact networks trained for this app and joined in one file, about 6 million parameters and 12 MB · It sees each person found, cut out at 96 by 160 pixels, says how much they are dressed to play, and describes the uniform in sixteen numbers that are close for teammates and far apart for opponents · Outside a matched court, a faint detection counts only when this model finds someone dressed to play · If it cannot be loaded, players and court still appear, without teams
 - The court model learned from courts drawn by a program and photographs from [Open Images V7](https://storage.googleapis.com/openimages/web/index.html) · None of the supplied sample photographs, clips, or test photographs were used for its training · The code, the reviewed court views, and every photo credit are in [`scripts/freeze-floor-court-model`](../scripts/freeze-floor-court-model/README.md)
 - The player model learned from 2,697 people labeled by eye in 436 Open Images photographs and 25 pictures supplied with Freeze Floor · The code, the labels, and every photo credit are in [`scripts/freeze-floor-player-model`](../scripts/freeze-floor-player-model/README.md)
@@ -232,7 +251,7 @@ pnpm --dir frontend build
 VITE_DEPLOY_TARGET=github-pages pnpm --dir frontend build
 ```
 
-The team checks, part of `test:freeze-floor`, sort painted figures in known uniforms, with referees, benches, and a missing model · The proposal and video browser tests cover the team colors, swaps, and corrections in the app
+The team checks, part of `test:freeze-floor`, sort painted figures in known uniforms, with referees, benches, and a missing model · The overlap checks place hidden feet, reject doubles and stray legs, and keep the bench out · The proposal and video browser tests cover the team colors, swaps, and corrections in the app
 
 The video test pauses, scrubs, steps, and replays a real clip, and checks that each inspected frame keeps its own corrections and never searches twice
 

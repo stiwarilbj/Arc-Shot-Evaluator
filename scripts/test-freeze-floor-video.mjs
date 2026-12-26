@@ -71,7 +71,15 @@ try {
   await page.goto(url);
   await expect(status).toContainText("Alignment ready");
   await button("Example videos").click();
-  await page.locator(".ff-video-samples button").first().click();
+  // Every example shows with its name, without scrolling the chooser
+  const examples = page.locator(".ff-video-samples button");
+  await expect(examples).toHaveCount(VIDEO_SAMPLES.length);
+  for (const [width, height] of [[1366, 768], [1536, 730], [1440, 900]]) {
+    await page.setViewportSize({ width, height });
+    assert.ok(await page.locator("#ff-video-chooser").evaluate((e) => e.scrollHeight <= e.clientHeight), `the examples fit at ${width} by ${height}`);
+    await fits();
+  }
+  await examples.first().click();
   // The opening frame is inspected straight away, in the photo stage
   await settled(1);
   await expect(video).toBeVisible();

@@ -15,7 +15,7 @@ They see one person at a time, cut out of the picture, and answer with 17 number
 People who could not be judged are left out · After the letter come the left, top, right, and bottom of the person as fractions of the picture
 
 - **436 photographs** from [Open Images V7](https://storage.googleapis.com/openimages/web/index.html) under [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) · `credits.csv` names the author, title, and source page of every one
-- **25 pictures supplied with Freeze Floor** · The `game` photograph and frames of the example clips, named after the clip and the tenths of a second · Their credits are in `frontend/public/freeze-floor/NOTICE.txt`
+- **25 pictures supplied with Freeze Floor** · The `game` photograph and frames of the Kobe Bryant and Mad Ants example clips, named after the clip and the tenths of a second · Their credits are in `frontend/public/freeze-floor/NOTICE.txt`
 
 None of the pictures is stored in this folder · Before training, a third of the newly collected photographs were set aside by a hash of their name and never used for it
 

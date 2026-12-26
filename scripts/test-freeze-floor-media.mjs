@@ -418,7 +418,11 @@ try {
     assert.equal(file.size, bytes.length);
     assert.equal(file.type, "video/mp4");
   }
-  assert.equal(VIDEO_SAMPLES.length, 4);
+  assert.equal(VIDEO_SAMPLES.length, 8);
+  assert.equal(provenance.videoSamples.length, VIDEO_SAMPLES.length);
+  const notice = readFileSync(new URL("NOTICE.txt", publicRoot), "utf8");
+  for (const { file, attribution } of VIDEO_SAMPLES)
+    assert.ok(notice.includes(`videos/${file}`) && notice.includes(attribution.url), `${file} is credited`);
   const sample = { ...VIDEO_SAMPLES[0], ...asset };
   const read = (signal) =>
     readSampleVideo(sample, "/", signal ?? new AbortController().signal);
@@ -487,5 +491,5 @@ try {
   globalThis.fetch = originalFetch;
 }
 console.log(
-  "Freeze Floor examples: four distinct assets, provenance, thumbnails, checksums, bounded downloads, aborts and recoverable failures passed",
+  "Freeze Floor examples: eight distinct assets, provenance, thumbnails, checksums, bounded downloads, aborts and recoverable failures passed",
 );

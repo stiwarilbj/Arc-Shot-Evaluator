@@ -16,6 +16,7 @@ import {
   teamRank,
   type Body,
   type Look,
+  type Quad,
   type TeamColors,
 } from "./teams.ts";
 import {
@@ -31,11 +32,24 @@ export const PERSON_CHANNELS = 56;
 export const MAX_PEOPLE = 40;
 const ANKLE_KEYPOINT_CONFIDENCE = 0.5,
   BODY_KEYPOINT_CONFIDENCE = 0.3,
+  // Hidden feet are placed from the body, so the body must be seen clearly
+  TORSO_KEYPOINT_CONFIDENCE = 0.5,
   PERSON_CONFIDENCE = 0.4,
   // A matched court rules out the crowd, so fainter players can count there
   // Elsewhere someone this faint must also be dressed to play
   FAINT_CONFIDENCE = 0.25,
   FAINT_PLAYER = 0.6,
+  // Someone placed without visible feet must clearly be a player
+  COVERED_PLAYER = 0.9,
+  // Only a player of about the same size hides another player's feet
+  FRONT_PLAYER = 0.5,
+  SMALLER_BODY = 0.6,
+  // Legs this short beside the shoulders and hips end behind someone in front
+  SHORT_LEGS = 1.25,
+  // Two bodies this close are one person, in torso lengths
+  SAME_TORSO = 0.45,
+  // The crowd overlaps everywhere, so only likely players earn a closer look
+  PACK_PLAYER = 0.3,
   // Neither dressed to play nor on the floor means a spectator
   SPECTATOR = 0.1,
   OFF_FLOOR = 0.2,
@@ -48,7 +62,11 @@ type Candidate = {
   order: number;
   box: Box;
   score: number;
-  ankles: Point[];
+  ankles: Point[]; // Empty when someone in front hides the feet
+  foot: Point;
+  // Shoulders and hips, when all four show
+  torso: Quad | null;
+  knees: (Point | null)[];
   body: Body;
   outside: boolean;
   edges: PhotoEdge[];
@@ -187,10 +205,22 @@ export function readPeople(
         ? [p]
         : [];
     });
-    if (!ankles.length) {
-      if (score >= PERSON_CONFIDENCE) tally.withoutAnkles++;
-      continue;
-    }
+    const spot = (j: number) => map(at(5 + j * 3, i), at(6 + j * 3, i)),
+      joint = (j: number, least = BODY_KEYPOINT_CONFIDENCE) => {
+        const p = spot(j);
+        return at(7 + j * 3, i) >= least &&
+          Number.isFinite(p.x) &&
+          Number.isFinite(p.y)
+          ? p
+          : null;
+      },
+      torso = [5, 6, 12, 11].map((j) => joint(j, TORSO_KEYPOINT_CONFIDENCE)),
+      clearTorso = torso.every((p) => p !== null) ? (torso as Quad) : null;
+    if (!ankles.length && score >= PERSON_CONFIDENCE) tally.withoutAnkles++;
+    const foot = ankles.length
+      ? footPoint(ankles, box)
+      : clearTorso && hiddenFoot(clearTorso, [joint(13), joint(14)], photo);
+    if (!foot) continue;
     // Allow a small 5% of box size for keypoint and box edge disagreement
     const marginX = (box[2] - box[0]) * 0.05,
       marginY = (box[3] - box[1]) * 0.05,
@@ -207,15 +237,7 @@ export function readPeople(
       continue;
     }
     // Shoulders, hips, and knees frame the uniform · A box alone is a rough guide
-    const joint = (j: number) => {
-        const p = map(at(5 + j * 3, i), at(6 + j * 3, i));
-        return at(7 + j * 3, i) >= BODY_KEYPOINT_CONFIDENCE &&
-          Number.isFinite(p.x) &&
-          Number.isFinite(p.y)
-          ? p
-          : null;
-      },
-      [ls, rs, lh, rh, lk, rk] = [5, 6, 11, 12, 13, 14].map(joint),
+    const [ls, rs, lh, rh, lk, rk] = [5, 6, 11, 12, 13, 14].map((j) => joint(j)),
       row = (v: number): [Point, Point] => [
         {
           x: box[0] + (box[2] - box[0]) * 0.3,
@@ -228,13 +250,26 @@ export function readPeople(
       ],
       [chestLeft, chestRight] = ls && rs ? [ls, rs] : row(0.2),
       [hipLeft, hipRight] = lh && rh ? [lh, rh] : row(0.5),
-      [kneeLeft, kneeRight] = lk && rk ? [lk, rk] : row(0.75);
+      // Without feet the box stops short, so the body shows where knees would be
+      down = (hip: Point, shoulder: Point): Point => ({
+        x: hip.x + (hip.x - shoulder.x) * 0.65,
+        y: hip.y + (hip.y - shoulder.y) * 0.65,
+      }),
+      [kneeLeft, kneeRight] =
+        lk && rk
+          ? [lk, rk]
+          : ankles.length
+            ? row(0.75)
+            : [down(hipLeft, chestLeft), down(hipRight, chestRight)];
     found.push({
       look,
       order: look * 1e5 + i,
       box,
       score,
       ankles,
+      foot,
+      torso: clearTorso,
+      knees: [lk, rk],
       body: {
         shirt: [chestLeft, chestRight, hipRight, hipLeft],
         shorts: [hipLeft, hipRight, kneeRight, kneeLeft],
@@ -258,6 +293,53 @@ export function footPoint(ankles: Point[], box: Box): Point {
     x: Math.max(0, Math.min(1, x)),
     y: Math.max(0, Math.min(1, y + drop)),
   };
+}
+const torsoMiddles = (
+  [leftShoulder, rightShoulder, rightHip, leftHip]: Quad,
+  photo: { width: number; height: number },
+) =>
+  [
+    [leftShoulder, rightShoulder],
+    [leftHip, rightHip],
+  ].map(([a, b]) => ({
+    x: ((a.x + b.x) / 2) * photo.width,
+    y: ((a.y + b.y) / 2) * photo.height,
+  }));
+function torsoLength(torso: Quad, photo: { width: number; height: number }) {
+  const [chest, hips] = torsoMiddles(torso, photo);
+  return Math.max(1, Math.hypot(hips.x - chest.x, hips.y - chest.y));
+}
+/** How far the feet are below the hips, in torso lengths */
+const legLength = (
+  torso: Quad,
+  foot: Point,
+  photo: { width: number; height: number },
+) =>
+  (foot.y * photo.height - torsoMiddles(torso, photo)[1].y) /
+  torsoLength(torso, photo);
+/**
+ * About where the feet stand when someone in front hides them, from how far the
+ * legs usually reach below the shoulders and hips
+ */
+export function hiddenFoot(
+  torso: Quad,
+  knees: (Point | null)[],
+  photo: { width: number; height: number },
+): Point | null {
+  const [chest, hips] = torsoMiddles(torso, photo),
+    seen = knees.filter((p) => p !== null),
+    long = torsoLength(torso, photo);
+  if (!(hips.y > chest.y) || long < 4) return null;
+  const mean = (key: "x" | "y", span: number) =>
+      (seen.reduce((s, p) => s + p[key], 0) / seen.length) * span,
+    thigh = seen.length
+      ? Math.max(0, mean("y", photo.height) - hips.y)
+      : long * 0.65,
+    x = hips.x + (seen.length ? (mean("x", photo.width) - hips.x) * 0.3 : 0),
+    y = hips.y + long * 1.2 + thigh * 0.55;
+  return x >= 0 && x <= photo.width && y <= photo.height
+    ? { x: x / photo.width, y: y / photo.height }
+    : null;
 }
 // Photo pixels per foot at a floor position on a matched court
 // The longest floor foot is nearly unforeshortened, as an upright foot is, so
@@ -414,6 +496,87 @@ export function closerWindows(
   }
   return [];
 }
+// Players who overlap are easier to tell apart about 240 model pixels tall
+const PACK_LOOKS = 5,
+  PACK_TALL = 240,
+  touching = (a: Box, b: Box) =>
+    overlap(a, b) > 0.02 * Math.min(size(a), size(b));
+/** Closer looks where players stand in front of one another, busiest first */
+export function packWindows(
+  players: { box: Box }[],
+  photo: { width: number; height: number },
+): Window[] {
+  type Pack = {
+    left: number;
+    right: number;
+    top: number;
+    bottom: number;
+    tall: number;
+    players: number;
+  };
+  const packs: Pack[] = [];
+  for (const p of players) {
+    if (!players.some((q) => q !== p && touching(q.box, p.box))) continue;
+    const tall = (p.box[3] - p.box[1]) * photo.height,
+      x = ((p.box[0] + p.box[2]) / 2) * photo.width,
+      y = ((p.box[1] + p.box[3]) / 2) * photo.height,
+      around = {
+        left: x - tall * 0.5,
+        right: x + tall * 0.5,
+        top: y - tall * 0.6,
+        bottom: y + tall * 0.6,
+      },
+      side = (tall * PERSON_SIZE) / PACK_TALL,
+      pack = packs.find(
+        (k) =>
+          Math.max(k.right, around.right) - Math.min(k.left, around.left) <
+            side &&
+          Math.max(k.bottom, around.bottom) - Math.min(k.top, around.top) <
+            side &&
+          tall < k.tall * 1.7 &&
+          k.tall < tall * 1.7,
+      );
+    if (pack) {
+      pack.left = Math.min(pack.left, around.left);
+      pack.right = Math.max(pack.right, around.right);
+      pack.top = Math.min(pack.top, around.top);
+      pack.bottom = Math.max(pack.bottom, around.bottom);
+      pack.players++;
+    } else packs.push({ ...around, tall, players: 1 });
+  }
+  return packs
+    .sort((a, b) => b.players - a.players)
+    .slice(0, PACK_LOOKS)
+    .map((k) => {
+      const side = (k.tall * PERSON_SIZE) / PACK_TALL,
+        width = Math.min(side, photo.width),
+        height = Math.min(side, photo.height),
+        within = (middle: number, span: number, limit: number) =>
+          Math.max(0, Math.min(limit - span, middle - span / 2));
+      return {
+        left: within((k.left + k.right) / 2, width, photo.width),
+        top: within((k.top + k.bottom) / 2, height, photo.height),
+        width,
+        height,
+      };
+    });
+}
+// How far apart two people's shoulders and hips are, in torso lengths
+function torsosApart(
+  a: Quad,
+  b: Quad,
+  photo: { width: number; height: number },
+) {
+  const gap = (p: Point, q: Point) =>
+      Math.hypot((p.x - q.x) * photo.width, (p.y - q.y) * photo.height),
+    // The same person can be read as facing toward or away
+    turned: Quad = [b[1], b[0], b[3], b[2]],
+    between = (other: Quad) => a.reduce((s, p, i) => s + gap(p, other[i]), 0) / 4;
+  return (
+    Math.min(between(b), between(turned)) /
+    ((torsoLength(a, photo) + torsoLength(b, photo)) / 2)
+  );
+}
 export async function findPeople(
   pixels: Pixels,
   run: PersonRun,
@@ -444,7 +607,9 @@ export async function findPeople(
     whole = { left: 0, top: 0, width: pixels.width, height: pixels.height },
     candidates: Candidate[] = [],
     sure = options.onCourt ? FAINT_CONFIDENCE : PERSON_CONFIDENCE;
-  let looks = 0;
+  let looks = 0,
+    // Looks from this one on were taken for players who overlap
+    packed = Infinity;
   const look = async (window: Window) => {
     const { data } = personInput(pixels, window);
     candidates.push(
@@ -467,85 +632,216 @@ export async function findPeople(
       options.playerHeight,
     ))
       await look(window);
-  candidates.sort((a, b) => b.score - a.score || a.order - b.order);
-  type Found = { candidate: Candidate; foot: Point };
-  const kept: Found[] = [],
-    doubtful = new Set<Found>();
-  let repeated = 0,
-    offCourt = 0,
-    spectators = 0,
-    unsorted = false;
-  for (const c of candidates) {
-    const foot = footPoint(c.ankles, c.box),
-      same = kept.flatMap((k) => {
-        const shared = overlap(k.candidate.box, c.box),
-          union = size(k.candidate.box) + size(c.box) - shared,
-          inside = shared / Math.min(size(k.candidate.box), size(c.box)),
-          gap = Math.hypot(
-            (k.foot.x - foot.x) * pixels.width,
-            (k.foot.y - foot.y) * pixels.height,
-          ),
-          tall = (c.box[3] - c.box[1]) * pixels.height;
-        return shared / union > 0.45 || (inside > 0.8 && gap < tall * 0.12)
-          ? [{ k, twin: gap < tall * 0.12 }]
-          : [];
-      });
-    if (same.length) {
-      // The same feet seen twice need no review,
-      // and a second look often draws one person's box or stride differently
-      const rivals = same.filter(
-        (s) =>
-          s.k.candidate.look === c.look &&
-          s.k.candidate.score < c.score * 1.5,
-      );
-      if (
-        c.score >= PERSON_CONFIDENCE &&
-        rivals.length &&
-        !same.some((s) => s.twin)
-      ) {
-        repeated++;
-        rivals.forEach((s) => doubtful.add(s.k));
+  type Found = { candidate: Candidate; foot: Point; hidden?: boolean };
+  const late = (c: Candidate) => c.look >= packed,
+    samePerson = (a: Candidate, b: Candidate) => {
+      if (a.torso && b.torso)
+        return torsosApart(a.torso, b.torso, pixels) < SAME_TORSO;
+      const shared = overlap(a.box, b.box);
+      return shared / (size(a.box) + size(b.box) - shared) > 0.45;
+    },
+    // A leg alone can pass for a narrow person · It has no body of its own,
+    // unless the photo simply ends before the body does
+    limbOf = (a: Candidate, b: Candidate) =>
+      !a.torso &&
+      !a.edges.length &&
+      !!b.torso &&
+      overlap(a.box, b.box) > 0.7 * size(a.box);
+  // One person per body among those whose feet show, surest first
+  // A look at overlapping players adds people and replaces nobody
+  const settle = () => {
+    candidates.sort(
+      (a, b) =>
+        +late(a) - +late(b) || b.score - a.score || a.order - b.order,
+    );
+    const kept: Found[] = [],
+      doubtful = new Set<Candidate>();
+    let repeated = 0,
+      offCourt = 0;
+    for (const c of candidates) {
+      if (!c.ankles.length) continue;
+      const foot = c.foot,
+        same = kept.flatMap((k) => {
+          const shared = overlap(k.candidate.box, c.box),
+            union = size(k.candidate.box) + size(c.box) - shared,
+            inside = shared / Math.min(size(k.candidate.box), size(c.box)),
+            gap = Math.hypot(
+              (k.foot.x - foot.x) * pixels.width,
+              (k.foot.y - foot.y) * pixels.height,
+            ),
+            tall = (c.box[3] - c.box[1]) * pixels.height,
+            twin = gap < tall * 0.12,
+            again =
+              limbOf(c, k.candidate) ||
+              (!!c.torso && !!k.candidate.torso && samePerson(c, k.candidate));
+          return again || shared / union > 0.45 || (inside > 0.8 && twin)
+            ? [{ k: k.candidate, twin: twin || again }]
+            : [];
+        });
+      if (same.length) {
+        // The same feet seen twice need no review,
+        // and a second look often draws one person's box or stride differently
+        const rivals = same.filter(
+          (s) => s.k.look === c.look && s.k.score < c.score * 1.5,
+        );
+        if (
+          c.score >= PERSON_CONFIDENCE &&
+          rivals.length &&
+          !same.some((s) => s.twin)
+        ) {
+          repeated++;
+          rivals.forEach((s) => doubtful.add(s.k));
+        }
+        continue;
       }
-      continue;
+      if (options.onCourt && !options.onCourt(foot, c.box[3] - c.box[1])) {
+        if (c.score >= PERSON_CONFIDENCE) offCourt++;
+        continue;
+      }
+      if (kept.length === MAX_LOOKED) break;
+      kept.push({ candidate: c, foot });
     }
-    if (options.onCourt && !options.onCourt(foot, c.box[3] - c.box[1])) {
-      if (c.score >= PERSON_CONFIDENCE) offCourt++;
-      continue;
-    }
-    if (kept.length === MAX_LOOKED) break;
-    kept.push({ candidate: c, foot });
-  }
-  let seen: Look[] | null = null;
-  if (options.look)
+    return {
+      kept: kept.filter(
+        (k) => !kept.some((o) => limbOf(k.candidate, o.candidate)),
+      ),
+      doubtful,
+      repeated,
+      offCourt,
+    };
+  };
+  const looked = new Map<Candidate, Look>(),
+    // Whether a player nearer the camera stands where these feet would be
+    covered = (foot: Point, top: number, others: Found[], margin = 0.15) =>
+      others.some(({ candidate: c, foot: theirs }) => {
+        const reach = (c.box[2] - c.box[0]) * margin;
+        return (
+          (looked.get(c)?.player ?? 1) >= FRONT_PLAYER &&
+          foot.x >= c.box[0] - reach &&
+          foot.x <= c.box[2] + reach &&
+          foot.y > c.box[1] &&
+          theirs.y >= foot.y - (foot.y - top) * 0.08
+        );
+      }),
+    // Bodies whose feet nobody can see, because one of these people hides them
+    behind = (others: Found[]) => {
+      const bodies: Found[] = [];
+      for (const c of candidates) {
+        if (c.ankles.length || !c.torso || bodies.length === MAX_LOOKED) continue;
+        const long = torsoLength(c.torso, pixels),
+          near = others.filter(
+            ({ candidate: { torso } }) =>
+              !torso || long >= SMALLER_BODY * torsoLength(torso, pixels),
+          );
+        if (
+          (!options.onCourt ||
+            options.onCourt(c.foot, Math.max(c.box[3], c.foot.y) - c.box[1])) &&
+          covered(c.foot, c.box[1], near) &&
+          ![...others, ...bodies].some((o) => samePerson(o.candidate, c))
+        )
+          bodies.push({ candidate: c, foot: c.foot, hidden: true });
+      }
+      return bodies;
+    };
+  let unsorted = false;
+  // What each person looks like · Nobody is looked at twice
+  const study = async (found: Found[]) => {
+    const fresh = found.map((f) => f.candidate).filter((c) => !looked.has(c));
+    if (!options.look || unsorted || !fresh.length) return;
     try {
-      seen = await playerLooks(
+      const seen = await playerLooks(
         pixels,
-        kept.map(({ candidate }) => candidate.box),
+        fresh.map((c) => c.box),
         options.look,
       );
+      fresh.forEach((c, i) => looked.set(c, seen[i]));
     } catch {
       // Everyone found is still worth showing, only without teams
       unsorted = true;
     }
-  const people = kept
-    .map((k, i) => ({
+  };
+  let found = settle();
+  await study(found.kept);
+  if (options.look && options.closer !== false) {
+    const everyone = [...found.kept, ...behind(found.kept)];
+    await study(everyone);
+    const packs = packWindows(
+      everyone
+        .map((k) => k.candidate)
+        .filter((c) => (looked.get(c)?.player ?? 0) >= PACK_PLAYER),
+      pixels,
+    );
+    packed = looks;
+    for (const window of packs) await look(window);
+    if (packs.length) {
+      found = settle();
+      await study(found.kept);
+    }
+  }
+  const { doubtful, repeated, offCourt } = found,
+    known = options.look && !unsorted,
+    describe = (k: Found) => ({
       ...k,
-      k,
-      ...(seen?.[i] ?? { player: 1, kit: [] }),
+      ...(looked.get(k.candidate) ?? { player: 1, kit: [] }),
       floor:
         options.floor?.(k.foot, k.candidate.box[3] - k.candidate.box[1]) ?? 1,
-    }))
-    .filter(({ candidate, player, floor }) => {
-      if (candidate.score < sure) return seen && player >= FAINT_PLAYER;
-      if (player >= SPECTATOR || floor >= OFF_FLOOR) return true;
-      spectators++;
+      follows: k.hidden || late(k.candidate),
+    }),
+    // Whether an earlier look saw any of someone found late
+    glimpsed = (c: Candidate) =>
+      candidates.some(
+        (o) =>
+          !late(o) &&
+          o.score >= sure &&
+          (samePerson(o, c) ||
+            overlap(o.box, c.box) > 0.6 * Math.min(size(o.box), size(c.box))),
+      );
+  let spectators = 0;
+  const people = found.kept.map(describe).filter((p, _, all) => {
+    // A closer look at a pack also shows the crowd and the bench behind it
+    if (
+      late(p.candidate) &&
+      ((p.player < FAINT_PLAYER && !glimpsed(p.candidate)) ||
+        (!options.onCourt &&
+          !all.some((o) => o !== p && touching(o.candidate.box, p.candidate.box))))
+    )
       return false;
-    });
+    if (p.candidate.score < sure) return known && p.player >= FAINT_PLAYER;
+    if (p.player >= SPECTATOR || p.floor >= OFF_FLOOR) return true;
+    spectators++;
+    return false;
+  });
+  if (known) {
+    const standing = [...people];
+    // Feet drawn on the back of the person in front belong further down
+    for (const p of people) {
+      const { torso, knees, box } = p.candidate,
+        below = torso && hiddenFoot(torso, knees, pixels),
+        others = standing.filter((o) => o !== p);
+      if (
+        below &&
+        legLength(torso, p.foot, pixels) < SHORT_LEGS &&
+        covered(p.foot, box[1], others, 0) &&
+        covered(below, box[1], others)
+      ) {
+        p.foot = below;
+        p.hidden = true;
+      }
+    }
+    const veiled = behind(standing);
+    await study(veiled);
+    people.push(
+      ...veiled
+        .filter((k) => looked.has(k.candidate))
+        .map(describe)
+        .filter((p) => p.player >= COVERED_PLAYER),
+    );
+  }
   const full = people.length > MAX_PEOPLE;
   // Players matter most when not everyone fits
   if (full) people.sort((a, b) => b.player - a.player).splice(MAX_PEOPLE);
   const contacts: Contact[] = [];
-  const sorted = seen
+  const sorted = known
     ? sortTeams(
         readUniforms(
           pixels,
@@ -561,18 +857,30 @@ export async function findPeople(
       (a, b) => teamRank(sorted?.teams[a]) - teamRank(sorted?.teams[b]) || a - b,
     );
   for (const i of order) {
-    const { candidate: c, foot } = people[i],
+    const { candidate: c, foot, hidden } = people[i],
       team = sorted?.teams[i];
     contacts.push({
       id: id(),
       label: nextContactLabel(contacts),
       ...(team ? { team } : {}),
       image: foot,
-      status: "uncertain",
-      box: c.box,
-      proposalAnkles: c.ankles,
-      proposalAnkleKeypointCount: c.ankles.length === 1 ? 1 : 2,
-      proposalAnkleOutsideBoxWithinMargin: c.outside,
+      ...(hidden
+        ? {
+            status: "hidden",
+            box: [
+              Math.min(c.box[0], foot.x),
+              c.box[1],
+              Math.max(c.box[2], foot.x),
+              Math.max(c.box[3], foot.y),
+            ],
+          }
+        : {
+            status: "uncertain",
+            box: c.box,
+            proposalAnkles: c.ankles,
+            proposalAnkleKeypointCount: c.ankles.length === 1 ? 1 : 2,
+            proposalAnkleOutsideBoxWithinMargin: c.outside,
+          }),
       boxImageEdges: c.edges,
       boxTouchesImageEdge: c.edges.length > 0,
     });
@@ -596,7 +904,7 @@ export async function findPeople(
       `More people were found than the ${MAX_PEOPLE}-contact limit · Remove spectators and add missing court players manually`,
     );
   const marked = order.flatMap((i, at) =>
-    doubtful.has(people[i].k) ? [contacts[at].label] : [],
+    doubtful.has(people[i].candidate) ? [contacts[at].label] : [],
   );
   if (marked.length)
     warnings.push(
@@ -609,6 +917,11 @@ export async function findPeople(
         : tally.withoutAnkles
           ? "People were found but no visible feet · Add player contacts by hand"
           : "No people found · Add player contacts by hand",
+    );
+  const hiding = contacts.filter((c) => c.status === "hidden");
+  if (hiding.length)
+    warnings.push(
+      `Hidden feet · ${plural(hiding.length, "Player", "Players")} ${hiding.map((c) => c.label).join(", ")} ${plural(hiding.length, "stands", "stand")} behind someone · ${plural(hiding.length, "That spot is an estimate", "Those spots are estimates")} from the body`,
     );
   const bottom = contacts.filter((c) => c.boxImageEdges?.includes("bottom"));
   if (bottom.length)

@@ -108,6 +108,27 @@ try {
   await expect(statuses()).toHaveCount(2);
   assert.equal(await page.evaluate(() => window.proposalRuns), 0, "reopening and corrections must not run inference");
 
+  // Feet hidden behind someone stay marked, on the label and in the list
+  await sample();
+  // In the lane, where only the hidden feet can make the spot unsure
+  const inLane = { ...right, image: { x: 520 / 800, y: 385 / 600 }, box: [0.63, 0.5, 0.67, 0.65] };
+  await propose([left, { ...inLane, status: "hidden" }]);
+  await expect(page.getByLabel("Player 2 contact status")).toHaveValue("hidden");
+  const tag = page.locator('.ff-photo [data-player-label="right"]');
+  await expect(tag).toHaveAttribute("data-sure", "false");
+  await expect(tag).toContainText("?");
+  // A hidden player keeps the team's color as a hollow ring
+  await page.getByLabel("Player 2 team").selectOption("home");
+  const rings = page.locator('[data-contact="right"] circle[fill="#ffffff"]');
+  await expect(rings).toHaveCount(0);
+  await expect(page.locator('[data-contact="right"][opacity="1"] circle[stroke="#ffffff"]')).toHaveCount(4);
+  await page.getByRole("button", { name: "Mark uncertain feet as grounded", exact: true }).click();
+  await expect(page.getByLabel("Player 1 contact status")).toHaveValue("grounded");
+  await expect(page.getByLabel("Player 2 contact status")).toHaveValue("hidden");
+  await page.getByLabel("Player 2 contact status").selectOption("grounded");
+  await expect(tag).toHaveAttribute("data-sure", "true");
+  await expect(rings).toHaveCount(2);
+
   // A manually added contact has no box; proximity cannot establish identity
   await sample();
   await page.getByRole("button", { name: "Add player contact", exact: true }).click();
@@ -280,5 +301,5 @@ try {
   assert.deepEqual(errors, []);
   assert.deepEqual(consoleIssues, []);
   assert.deepEqual(uploads, []);
-  console.log("Freeze Floor proposal UI passed: nearby players, box-based retries, ambiguous overlap warnings, exact capacity counts, spectator-removal retries, preserved corrections/identities, save/reload, undo/redo, missing boxes, team colors in both views, team swaps, corrected and saved teams, mobile/light layout, no errors or uploads");
+  console.log("Freeze Floor proposal UI passed: nearby players, box-based retries, ambiguous overlap warnings, hidden feet, exact capacity counts, spectator-removal retries, preserved corrections/identities, save/reload, undo/redo, missing boxes, team colors in both views, team swaps, corrected and saved teams, mobile/light layout, no errors or uploads");
 } finally { await browser.close(); }
