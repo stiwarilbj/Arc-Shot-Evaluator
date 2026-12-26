@@ -300,6 +300,8 @@ export const FloorScene = forwardRef<SVGSVGElement, SceneProps>(
               uncertain = c.status !== "grounded",
               // White for the home team, the other side's own color for the away team
               paint = teamPaint(c.team, p.project.teamColors),
+              // Hidden feet are hollow · Fading a team color would look like neither team
+              hidden = c.status === "hidden",
               dash = uncertain ? `${2 * unit} ${2 * unit}` : undefined,
               reach = r * (active ? 2 : 1.5) * (paint && !photo ? 1.3 : 1),
               ankleEvidence = c.proposalAnkles
@@ -310,7 +312,7 @@ export const FloorScene = forwardRef<SVGSVGElement, SceneProps>(
                 key={c.id}
                 data-contact={c.id}
                 data-team={c.team}
-                opacity={c.status === "hidden" ? 0.65 : 1}
+                opacity={hidden && !paint ? 0.65 : 1}
               >
                 {photo && active && c.box ? (
                   <rect
@@ -381,7 +383,14 @@ export const FloorScene = forwardRef<SVGSVGElement, SceneProps>(
                       strokeWidth={(active ? 1.8 : 1.2) * unit}
                       strokeDasharray={dash}
                     />
-                    <circle cx={q.x} cy={q.y} r={reach} fill={paint} />
+                    <circle
+                      cx={q.x}
+                      cy={q.y}
+                      r={hidden ? reach - unit : reach}
+                      fill={hidden ? colors.ink : paint}
+                      stroke={hidden ? paint : undefined}
+                      strokeWidth={hidden ? 2 * unit : undefined}
+                    />
                   </>
                 ) : (
                   <circle

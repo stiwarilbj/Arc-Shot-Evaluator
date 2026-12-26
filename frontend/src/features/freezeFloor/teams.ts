@@ -223,7 +223,11 @@ export type Look = {
   player: number; // How much someone is dressed to play, from 0 to 1
   kit: number[]; // Teammates get similar numbers here and opponents do not
 };
-export type Standing = Look & { floor: number }; // Court floor near the feet, 0 to 1
+export type Standing = Look & {
+  floor: number; // Court floor near the feet, 0 to 1
+  // Partly covered or found late · Joins a side without deciding what it wears
+  follows?: boolean;
+};
 const DRESSED = 0.5,
   // Without one clear player, a picture shows a crowd and not a game
   CERTAIN = 0.85,
@@ -254,8 +258,10 @@ export function sortTeams(
     ),
     dressed = readable.filter((p) => p.player >= DRESSED),
     standing = dressed.filter((p) => p.floor >= ON_FLOOR),
+    leading = standing.filter((p) => !p.follows),
     // Players clearly on the court show what the teams wear
-    clear = standing.length > 1 ? standing : dressed;
+    clear =
+      leading.length > 3 ? leading : standing.length > 1 ? standing : dressed;
   if (dressed.length < 2 || !dressed.some((p) => p.player >= CERTAIN))
     return null;
   // One player stands for each side · The picks leave everyone else closest
@@ -294,6 +300,11 @@ export function sortTeams(
             : 0;
     if (d[k] < reach) sides[k].push(p);
   }
+  // Followers speak for a side only when fewer than two others are on it
+  const known = sides.map((side) => {
+    const led = side.filter((p) => !p.follows);
+    return led.length > 1 ? led : side;
+  });
   // White is home · Without white, the lighter side is
   const white = (side: Person[]) => median(side.map((p) => p.white)),
     light = (side: Person[]) =>
@@ -301,11 +312,17 @@ export function sortTeams(
         side.flatMap(({ u }) => [u.shirt, u.shorts].flatMap((c) => (c ? [c.l] : []))),
       );
   if (sides.length === 1) {
-    if (white(sides[0]) <= WHITE) sides.unshift([]);
+    if (white(known[0]) <= WHITE && teamColor(known[0].map((p) => p.u)) !== "white") {
+      sides.unshift([]);
+      known.unshift([]);
+    }
   } else {
-    const [p, q] = sides,
+    const [p, q] = known,
       whiter = white(p) - white(q);
-    if (Math.abs(whiter) > 0.12 ? whiter < 0 : light(p) < light(q)) sides.reverse();
+    if (Math.abs(whiter) > 0.12 ? whiter < 0 : light(p) < light(q)) {
+      sides.reverse();
+      known.reverse();
+    }
   }
   const teams = uniforms.map((): Team | undefined => undefined),
     colors: TeamColors = {};
@@ -315,7 +332,9 @@ export function sortTeams(
     const team = TEAMS[k];
     for (const p of side) teams[p.i] = team;
     colors[team as "home" | "away"] =
-      k === 0 && white(side) > WHITE ? "white" : teamColor(side.map((p) => p.u));
+      k === 0 && white(known[k]) > WHITE
+        ? "white"
+        : teamColor(known[k].map((p) => p.u));
   });
   return { teams, colors };
 }

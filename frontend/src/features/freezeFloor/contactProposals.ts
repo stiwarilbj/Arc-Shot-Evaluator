@@ -132,7 +132,8 @@ export function mergeContactProposals(
       addition = {
         ...proposal,
         label: nextContactLabel(contacts),
-        status: "uncertain",
+        // Feet behind someone stay marked as hidden · Nothing else is settled yet
+        status: proposal.status === "hidden" ? "hidden" : "uncertain",
       };
       contacts.push(addition);
     } else omitted++;
