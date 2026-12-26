@@ -300,10 +300,10 @@ export function sortTeams(
             : 0;
     if (d[k] < reach) sides[k].push(p);
   }
-  // Followers speak for a side only when nobody else is on it
+  // Followers speak for a side only when fewer than two others are on it
   const known = sides.map((side) => {
     const led = side.filter((p) => !p.follows);
-    return led.length ? led : side;
+    return led.length > 1 ? led : side;
   });
   // White is home · Without white, the lighter side is
   const white = (side: Person[]) => median(side.map((p) => p.white)),
@@ -312,7 +312,7 @@ export function sortTeams(
         side.flatMap(({ u }) => [u.shirt, u.shorts].flatMap((c) => (c ? [c.l] : []))),
       );
   if (sides.length === 1) {
-    if (white(known[0]) <= WHITE) {
+    if (white(known[0]) <= WHITE && teamColor(known[0].map((p) => p.u)) !== "white") {
       sides.unshift([]);
       known.unshift([]);
     }

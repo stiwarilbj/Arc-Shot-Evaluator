@@ -179,8 +179,9 @@ for (const [why, people, options] of [
   const paler = sort([...two(WHITE, 0), ...two(GRAY, 1), ...Array(3).fill(late(WHITE.map((v) => v - 6), 1))]);
   assert.deepEqual(paler.teams.slice(0, 4), ["home", "home", "away", "away"]);
   assert.equal(paler.colors.away, "gray");
-  // With nobody else to go by, they still give their side a color
+  // With fewer than two others to go by, they still give their side a color
   assert.equal(sort([...two(WHITE, 0), late(BLUE, 1), late(BLUE, 1)]).colors.away, "blue");
+  assert.equal(sort([...two(WHITE, 0), { shirt: TEAL, kit: 1 }, late(BLUE, 1), late(BLUE, 1)]).colors.away, "blue");
 }
 
 // Adding to earlier contacts keeps the hidden mark and every earlier choice
