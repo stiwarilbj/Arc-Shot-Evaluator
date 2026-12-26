@@ -159,16 +159,28 @@ for (const [why, people, options] of [
 }
 // Someone partly covered joins a side without deciding what it wears
 {
-  const people = [WHITE, WHITE, BLUE, BLUE, GREEN, GREEN, GREEN].map((shirt, i) => ({ x: 50 + i * 80, y: 300, shirt })),
-    spot = (x, y) => ({ x: x / WIDTH, y: y / HEIGHT }),
-    uniforms = readUniforms(picture(people), people.map(({ x, y }) => ({
-      shirt: [spot(x - 14, y - 60), spot(x + 14, y - 60), spot(x + 11, y), spot(x - 11, y)],
-      shorts: [spot(x - 11, y), spot(x + 11, y), spot(x + 9, y + 30), spot(x - 9, y + 30)],
-    }))),
-    standing = people.map(({ shirt }) => ({ player: 0.95, floor: 1, kit: Array.from({ length: 16 }, (_, i) => (i === shirt[0] % 16 ? 2 : 0)), follows: shirt === GREEN }));
-  const { teams, colors } = sortTeams(uniforms, standing);
-  assert.deepEqual(teams, ["home", "home", "away", "away", "other", "other", "other"]);
-  assert.deepEqual(colors, { home: "white", away: "blue" });
+  const TEAL = [0, 130, 140], sort = (list) => {
+    const people = list.map((p, i) => ({ x: 50 + i * 80, y: 300, ...p })), spot = (x, y) => ({ x: x / WIDTH, y: y / HEIGHT }),
+      uniforms = readUniforms(picture(people), people.map(({ x, y }) => ({
+        shirt: [spot(x - 14, y - 60), spot(x + 14, y - 60), spot(x + 11, y), spot(x - 11, y)],
+        shorts: [spot(x - 11, y), spot(x + 11, y), spot(x + 9, y + 30), spot(x - 9, y + 30)],
+      })));
+    return sortTeams(uniforms, people.map(({ kit, follows }) => ({ player: 0.95, floor: 1, kit: Array.from({ length: 16 }, (_, i) => (i === kit ? 2 : 0)), follows })));
+  }, two = (shirt, kit) => [{ shirt, kit }, { shirt, kit }], late = (shirt, kit) => ({ shirt, kit, follows: true });
+  // Strangers found late never replace a team
+  const strangers = sort([...two(WHITE, 0), ...two(BLUE, 1), ...Array(3).fill(late(GREEN, 2))]);
+  assert.deepEqual(strangers.teams, ["home", "home", "away", "away", "other", "other", "other"]);
+  assert.deepEqual(strangers.colors, { home: "white", away: "blue" });
+  // Teammates whose shirts are misread keep their side and leave its color alone
+  const misread = sort([...two(WHITE, 0), ...two(TEAL, 1), ...Array(3).fill(late(BLUE, 1))]);
+  assert.deepEqual(misread.teams, ["home", "home", ...Array(5).fill("away")]);
+  assert.deepEqual(misread.colors, { home: "white", away: "teal" });
+  // They cannot turn the sides around either
+  const paler = sort([...two(WHITE, 0), ...two(GRAY, 1), ...Array(3).fill(late(WHITE.map((v) => v - 6), 1))]);
+  assert.deepEqual(paler.teams.slice(0, 4), ["home", "home", "away", "away"]);
+  assert.equal(paler.colors.away, "gray");
+  // With nobody else to go by, they still give their side a color
+  assert.equal(sort([...two(WHITE, 0), late(BLUE, 1), late(BLUE, 1)]).colors.away, "blue");
 }
 
 // Adding to earlier contacts keeps the hidden mark and every earlier choice

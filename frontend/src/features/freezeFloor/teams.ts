@@ -300,6 +300,11 @@ export function sortTeams(
             : 0;
     if (d[k] < reach) sides[k].push(p);
   }
+  // Followers speak for a side only when nobody else is on it
+  const known = sides.map((side) => {
+    const led = side.filter((p) => !p.follows);
+    return led.length ? led : side;
+  });
   // White is home · Without white, the lighter side is
   const white = (side: Person[]) => median(side.map((p) => p.white)),
     light = (side: Person[]) =>
@@ -307,11 +312,17 @@ export function sortTeams(
         side.flatMap(({ u }) => [u.shirt, u.shorts].flatMap((c) => (c ? [c.l] : []))),
       );
   if (sides.length === 1) {
-    if (white(sides[0]) <= WHITE) sides.unshift([]);
+    if (white(known[0]) <= WHITE) {
+      sides.unshift([]);
+      known.unshift([]);
+    }
   } else {
-    const [p, q] = sides,
+    const [p, q] = known,
       whiter = white(p) - white(q);
-    if (Math.abs(whiter) > 0.12 ? whiter < 0 : light(p) < light(q)) sides.reverse();
+    if (Math.abs(whiter) > 0.12 ? whiter < 0 : light(p) < light(q)) {
+      sides.reverse();
+      known.reverse();
+    }
   }
   const teams = uniforms.map((): Team | undefined => undefined),
     colors: TeamColors = {};
@@ -321,7 +332,9 @@ export function sortTeams(
     const team = TEAMS[k];
     for (const p of side) teams[p.i] = team;
     colors[team as "home" | "away"] =
-      k === 0 && white(side) > WHITE ? "white" : teamColor(side.map((p) => p.u));
+      k === 0 && white(known[k]) > WHITE
+        ? "white"
+        : teamColor(known[k].map((p) => p.u));
   });
   return { teams, colors };
 }
